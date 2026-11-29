@@ -14,8 +14,8 @@ was used for local cross-checks.
 | `Cipher::avx2_prefix` | Same as `Cipher::avx2` | Adds shared word transformations for the fixed 96-bit counter prefix |
 | `Cipher::gfni` | SSSE3, AVX2, GFNI, OS support for YMM state | 32-block cached CTR using GFNI for the S-box and MixWords |
 | `Cipher::vbmi` | SSSE3, AVX2, GFNI, AVX-512F, AVX-512BW, AVX-512VBMI, OS support for ZMM and opmask state | 64-block cached CTR with the S-box held in four registers and GFNI for MixWords. Smaller batches use the GFNI and SSSE3 kernels |
-| `Hash::pclmul` | PCLMULQDQ | Four-block folding with precomputed powers of H |
-| `Hash::vpclmul` | AVX2, VPCLMULQDQ, PCLMULQDQ, OS support for YMM state | Two parallel 128-bit lanes for four-block folding. Short updates use PCLMULQDQ |
+| `Hash::pclmul` | SSSE3, PCLMULQDQ | Eight-block folding for long updates and four-block folding for shorter ones |
+| `Hash::vpclmul` | AVX2, VPCLMULQDQ, PCLMULQDQ, SSSE3, OS support for YMM state | Two parallel 128-bit lanes for four-block folding. Short updates use the PCLMULQDQ backend |
 
 Cipher and hash dispatch independently. Automatic selection prefers
 `Cipher::avx2_prefix` and `Hash::vpclmul` when available. GFNI and VBMI can
@@ -25,8 +25,14 @@ real-hardware performance measurements.
 A cached CTR batch reuses three nonce-dependent word transformations in its
 first round pair and one in its second. Full batches XOR data while writing
 blocks out of the SIMD registers. Sealing can compute the tag mask from a
-spare counter lane. Opening authenticates the ciphertext before starting CTR
-decryption. All backends use one caller thread.
+spare counter lane. Opening verifies the full tag before writing any plaintext.
+For AVX2 prefix opens of at least 256 bytes, the default build computes the tag
+mask and the first 31 payload keystream blocks in one batch. This speeds up
+valid packets and adds work to rejection. Set `-DMKV_GCM_FAST_REJECT=ON` in
+CMake to compute the tag mask separately and generate payload keystream only
+after authentication succeeds. With other build systems, define
+`MKV_GCM_FAST_REJECT` when compiling `gcm.cpp` to select that behavior.
+All backends use one caller thread.
 
 ## Use as a library
 
@@ -74,7 +80,7 @@ dispatch. OpenSSL is used by the optional benchmark.
 | `avx2.cpp` | `-mavx2` |
 | `gfni.cpp` | `-mavx2 -mgfni` |
 | `vbmi.cpp` | `-mavx512f -mavx512bw -mavx512vbmi -mgfni` |
-| `pclmul.cpp` | `-mpclmul` |
+| `pclmul.cpp` | `-mssse3 -mpclmul` |
 | `vpclmul.cpp` | `-mavx2 -mpclmul -mvpclmulqdq` |
 
 To build and run the standalone tests, enable `BUILD_TESTING`.

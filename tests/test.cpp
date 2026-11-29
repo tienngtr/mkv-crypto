@@ -137,8 +137,9 @@ void packets() {
                 candidates.push_back(std::make_unique<Gcm>(key, cipher, hash));
 
     for (unsigned size :
-         {1u,   63u,  64u,  65u,  79u,  80u,  81u,   239u,  240u,  241u,  255u,  256u,  257u, 511u,
-          512u, 513u, 575u, 576u, 577u, 768u, 1023u, 1024u, 1025u, 1200u, 1536u, 2048u, 4097u}) {
+         {1u,    63u,   64u,   65u,   79u,   80u,   81u,   239u,  240u,  241u,  255u,  256u,
+          257u,  495u,  496u,  497u,  511u,  512u,  513u,  575u,  576u,  577u,  768u,  1007u,
+          1008u, 1009u, 1023u, 1024u, 1025u, 1200u, 1536u, 2048u, 4097u}) {
         std::vector<Byte> expected(size);
         // Vary the AAD length and deliberately use unaligned input and output.
         const auto associated = size % (aad.size() - 1);
@@ -199,6 +200,8 @@ int main() try {
             }
         }
     }
+    if (available(Cipher::avx2_prefix))
+        require(detail::avx2_sbox_selftest(), "AVX2 S-box mismatch");
     packets();
     std::cout << "Passed " << checked << " cipher/hash configurations\n";
     return 0;

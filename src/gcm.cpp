@@ -28,6 +28,29 @@ void wipe(void* address, std::size_t size) noexcept {
     while (size--)
         *out++ = 0;
 }
+
+// Fast wipe of stack buffers on the packet path. The asm barrier keeps the
+// compiler from eliding the stores to a dead object.
+void clear(void* address, std::size_t size) noexcept {
+    std::memset(address, 0, size);
+    asm volatile("" : : "r"(address) : "memory");
+}
+
+void xor_bytes(Byte* out, const Byte* in, const Byte* stream, std::size_t size) noexcept {
+    std::size_t i = 0;
+    for (; i + 16 <= size; i += 16) {
+        const auto x = _mm_loadu_si128(reinterpret_cast<const __m128i*>(in + i)) ^
+                       _mm_loadu_si128(reinterpret_cast<const __m128i*>(stream + i));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(out + i), x);
+    }
+    for (; i < size; ++i)
+        out[i] = in[i] ^ stream[i];
+}
+
+bool tag_matches(__m128i expected, const Tag& tag) noexcept {
+    const auto received = _mm_loadu_si128(reinterpret_cast<const __m128i*>(tag.data()));
+    return _mm_movemask_epi8(_mm_cmpeq_epi8(expected, received)) == 0xffff;
+}
 } // namespace
 
 bool available(Cipher cipher) noexcept {
@@ -55,7 +78,7 @@ bool available(Hash hash) noexcept {
     case Hash::scalar:
         return true;
     case Hash::pclmul:
-        return __builtin_cpu_supports("pclmul");
+        return __builtin_cpu_supports("pclmul") && __builtin_cpu_supports("ssse3");
     case Hash::vpclmul:
         return available(Hash::pclmul) && __builtin_cpu_supports("avx2") &&
                __builtin_cpu_supports("vpclmulqdq");
@@ -232,11 +255,66 @@ bool Gcm::open(const Nonce& nonce, const Byte* aad, std::size_t aad_size, const 
                Byte* plaintext, std::size_t size, const Tag& tag) const noexcept {
     if (!valid(aad, aad_size, ciphertext, plaintext, size))
         return false;
+    if (cipher_ == Cipher::avx2_prefix && size >= 16 * 16) {
+        const auto hash = authenticate(aad, aad_size, ciphertext, size);
+        const auto hash_vector = _mm_loadu_si128(reinterpret_cast<const __m128i*>(hash.data()));
+#ifdef MKV_GCM_FAST_REJECT
+        // A forged packet costs only GHASH and one block in this build.
+        const auto j0 = block_(keys_.data(), detail::counter_block(nonce, 1));
+        const auto mask = _mm_loadu_si128(reinterpret_cast<const __m128i*>(j0.data()));
+        if (!tag_matches(hash_vector ^ mask, tag))
+            return false;
+#endif
+        alignas(32) std::uint32_t wide[16 * 19];
+        detail::avx2_wide_keys(keys_.data(), wide);
+        const auto prefix = detail::prepare_prefix(keys_.data(), nonce);
+        alignas(32) std::array<Byte, 512> stream;
+#ifdef MKV_GCM_FAST_REJECT
+        constexpr bool good = true;
+        constexpr std::size_t first = 0;
+        std::uint32_t counter = 2;
+#else
+        // The first batch holds E(J0) and 31 payload keystream blocks.
+        detail::avx2_wide_ctr32(wide, prefix, 1, stream.data(), nullptr);
+        const auto mask = _mm_load_si128(reinterpret_cast<const __m128i*>(stream.data()));
+        const bool good = tag_matches(hash_vector ^ mask, tag);
+        constexpr std::size_t first = 16 * 31;
+        std::uint32_t counter = 33;
+#endif
+        if (good) {
+            auto chunk = std::min(size, first);
+            if constexpr (first != 0)
+                xor_bytes(plaintext, ciphertext, stream.data() + 16, chunk);
+            for (size -= chunk; size >= 512; size -= 512, counter += 32) {
+                ciphertext += chunk;
+                plaintext += chunk;
+                chunk = 512;
+                detail::avx2_wide_ctr32(wide, prefix, counter, plaintext, ciphertext);
+            }
+            ciphertext += chunk;
+            plaintext += chunk;
+            if (size > 16 * 4) {
+                detail::avx2_wide_ctr32(wide, prefix, counter, stream.data(), nullptr);
+                xor_bytes(plaintext, ciphertext, stream.data(), size);
+            } else {
+                for (; size; counter++) {
+                    const auto block = block_(keys_.data(), detail::counter_block(nonce, counter));
+                    chunk = std::min(size, block.size());
+                    xor_bytes(plaintext, ciphertext, block.data(), chunk);
+                    ciphertext += chunk;
+                    plaintext += chunk;
+                    size -= chunk;
+                }
+            }
+        }
+        clear(wide, sizeof(wide));
+        clear(stream.data(), stream.size());
+        return good;
+    }
     const auto expected = detail::xor_block(authenticate(aad, aad_size, ciphertext, size),
                                             block_(keys_.data(), detail::counter_block(nonce, 1)));
     const auto want = _mm_loadu_si128(reinterpret_cast<const __m128i*>(expected.data()));
-    const auto got = _mm_loadu_si128(reinterpret_cast<const __m128i*>(tag.data()));
-    if (_mm_movemask_epi8(_mm_cmpeq_epi8(want, got)) != 0xffff)
+    if (!tag_matches(want, tag))
         return false;
     ctr(nonce, ciphertext, plaintext, size);
     return true;

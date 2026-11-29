@@ -53,6 +53,11 @@ void ssse3_prefix_ctr16(const Tag*, const Nonce&, const Tag&, std::uint32_t, Byt
 void avx2_ctr32(const Tag*, const Nonce&, const Tag&, std::uint32_t, Byte*, const Byte*) noexcept;
 void avx2_prefix_ctr32(const Tag*, const Nonce&, const Tag&, std::uint32_t, Byte*,
                        const Byte*) noexcept;
+bool avx2_sbox_selftest() noexcept;
+// Round keys with each byte replicated to 32 bits (19 * 16 words), and the
+// AVX2 cached CTR kernel that takes them.
+void avx2_wide_keys(const Tag*, std::uint32_t*) noexcept;
+void avx2_wide_ctr32(const std::uint32_t*, const Tag&, std::uint32_t, Byte*, const Byte*) noexcept;
 void gfni_prefix_ctr32(const Tag*, const Nonce&, const Tag&, std::uint32_t, Byte*,
                        const Byte*) noexcept;
 void vbmi_prefix_ctr64(const Tag*, const Nonce&, const Tag&, std::uint32_t, Byte*,

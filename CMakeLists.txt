@@ -26,9 +26,14 @@ set_source_files_properties(src/avx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2")
 set_source_files_properties(src/gfni.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mgfni")
 set_source_files_properties(src/vbmi.cpp PROPERTIES
   COMPILE_OPTIONS "-mavx512f;-mavx512bw;-mavx512vbmi;-mgfni")
-set_source_files_properties(src/pclmul.cpp PROPERTIES COMPILE_OPTIONS "-mpclmul")
+set_source_files_properties(src/pclmul.cpp PROPERTIES COMPILE_OPTIONS "-mssse3;-mpclmul")
 set_source_files_properties(src/vpclmul.cpp PROPERTIES
   COMPILE_OPTIONS "-mavx2;-mpclmul;-mvpclmulqdq")
+
+option(MKV_GCM_FAST_REJECT "Verify AVX2 tags before generating payload keystream" OFF)
+if(MKV_GCM_FAST_REJECT)
+  target_compile_definitions(mkv_gcm PRIVATE MKV_GCM_FAST_REJECT)
+endif()
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
   set(mkv_gcm_standalone ON)
