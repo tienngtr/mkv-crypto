@@ -1,0 +1,81 @@
+name: Benchmark
+# Manually triggered benchmarks on a hosted runner. Runner CPUs vary between
+# runs and share their host, so compare backends within one run rather than
+# across runs. Each result is stored next to the CPU it ran on.
+on:
+  workflow_dispatch:
+    inputs:
+      workload:
+        description: Benchmarks to run
+        type: choice
+        options: [packet, records, both]
+        default: packet
+      seed:
+        description: Decimal seed for the trial order
+        default: "14263"
+permissions:
+  contents: read
+
+jobs:
+  x86-64:
+    runs-on: ubuntu-24.04
+    env:
+      WORKLOAD: ${{ inputs.workload }}
+      SEED: ${{ inputs.seed }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libssl-dev
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+            -DMKV_BUILD_BENCHMARK=ON
+          cmake --build build --parallel
+          cmake -S . -B build-fast -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+            -DMKV_BUILD_BENCHMARK=ON -DMKV_GCM_FAST_REJECT=ON
+          cmake --build build-fast --parallel
+      - name: Record the CPU
+        run: |
+          mkdir results
+          { lscpu; echo; grep -m1 '^flags' /proc/cpuinfo; } > results/cpu.txt
+          cat results/cpu.txt
+      - name: Run benchmarks
+        run: |
+          [[ "$SEED" =~ ^[0-9]+$ ]] || { echo "seed must be decimal" >&2; exit 1; }
+          has() { grep -m1 '^flags' /proc/cpuinfo | grep -qw "$1"; }
+          # Interleave every x86 cipher this CPU supports in one packet run.
+          ciphers=()
+          has ssse3 && ciphers+=(--cipher x86-ssse3)
+          has avx2 && ciphers+=(--cipher x86-avx2 --cipher x86-avx2-prefix)
+          has avx2 && has gfni && ciphers+=(--cipher x86-gfni)
+          has avx2 && has gfni && has avx512f && has avx512bw && has avx512vbmi &&
+            ciphers+=(--cipher x86-avx512-vbmi)
+          if [[ "$WORKLOAD" != records ]]; then
+            taskset -c 1 build/mkv_bench --packet "${ciphers[@]}" "$SEED" \
+              > results/packet-default.csv
+            taskset -c 1 build-fast/mkv_bench --packet "${ciphers[@]}" "$SEED" \
+              > results/packet-fast-reject.csv
+          fi
+          if [[ "$WORKLOAD" != packet ]]; then
+            taskset -c 1 build/mkv_bench "$SEED" > results/records.csv
+          fi
+      - name: Summarize
+        run: |
+          {
+            echo "### $(lscpu | sed -n 's/^Model name: *//p')"
+            for csv in results/*.csv; do
+              echo
+              echo "#### $(basename "$csv")"
+              echo
+              echo '| Backend | Operation | Bytes | Median ns | MiB/s |'
+              echo '|---|---|---|---|---|'
+              tail -n +2 "$csv" | cut -d, -f1-5 | sed 's/,/ | /g; s/^/| /; s/$/ |/'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: benchmark-${{ github.run_id }}
+          path: results/
