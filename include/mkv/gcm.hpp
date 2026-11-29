@@ -51,7 +51,7 @@ class Gcm {
                           const Byte*) noexcept;
     using Update = void (*)(Tag&, const Tag*, const Byte*, std::size_t) noexcept;
     Block block_;
-    Bulk bulk_;
+    [[maybe_unused]] Bulk bulk_;
     Update update_;
 
     Tag authenticate(const Byte*, std::size_t, const Byte*, std::size_t) const noexcept;

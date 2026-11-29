@@ -8,9 +8,8 @@ if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$"
   message(FATAL_ERROR "Use x86-64 with GCC or Clang and a GNU-style driver")
 endif()
 
-add_library(mkv_gcm STATIC
-  src/gcm.cpp src/scalar.cpp src/ssse3.cpp src/avx2.cpp
-  src/gfni.cpp src/vbmi.cpp src/pclmul.cpp src/vpclmul.cpp)
+option(MKV_GCM_SCALAR_ONLY "Build only the scalar MKV and GHASH backends" OFF)
+add_library(mkv_gcm STATIC src/gcm.cpp src/scalar.cpp)
 add_library(mkv::gcm ALIAS mkv_gcm)
 target_include_directories(mkv_gcm PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")
@@ -21,18 +20,23 @@ set_target_properties(mkv_gcm PROPERTIES
   EXPORT_NAME gcm
   INTERPROCEDURAL_OPTIMIZATION OFF
   POSITION_INDEPENDENT_CODE ON)
-set_source_files_properties(src/ssse3.cpp PROPERTIES COMPILE_OPTIONS "-mssse3")
-set_source_files_properties(src/avx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2")
-set_source_files_properties(src/gfni.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mgfni")
-set_source_files_properties(src/vbmi.cpp PROPERTIES
-  COMPILE_OPTIONS "-mavx512f;-mavx512bw;-mavx512vbmi;-mgfni")
-set_source_files_properties(src/pclmul.cpp PROPERTIES COMPILE_OPTIONS "-mssse3;-mpclmul")
-set_source_files_properties(src/vpclmul.cpp PROPERTIES
-  COMPILE_OPTIONS "-mavx2;-mpclmul;-mvpclmulqdq")
-
 option(MKV_GCM_FAST_REJECT "Verify AVX2 tags before generating payload keystream" OFF)
-if(MKV_GCM_FAST_REJECT)
-  target_compile_definitions(mkv_gcm PRIVATE MKV_GCM_FAST_REJECT)
+if(MKV_GCM_SCALAR_ONLY)
+  target_compile_definitions(mkv_gcm PRIVATE MKV_GCM_SCALAR_ONLY)
+else()
+  target_sources(mkv_gcm PRIVATE
+    src/ssse3.cpp src/avx2.cpp src/gfni.cpp src/vbmi.cpp src/pclmul.cpp src/vpclmul.cpp)
+  set_source_files_properties(src/ssse3.cpp PROPERTIES COMPILE_OPTIONS "-mssse3")
+  set_source_files_properties(src/avx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2")
+  set_source_files_properties(src/gfni.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mgfni")
+  set_source_files_properties(src/vbmi.cpp PROPERTIES
+    COMPILE_OPTIONS "-mavx512f;-mavx512bw;-mavx512vbmi;-mgfni")
+  set_source_files_properties(src/pclmul.cpp PROPERTIES COMPILE_OPTIONS "-mssse3;-mpclmul")
+  set_source_files_properties(src/vpclmul.cpp PROPERTIES
+    COMPILE_OPTIONS "-mavx2;-mpclmul;-mvpclmulqdq")
+  if(MKV_GCM_FAST_REJECT)
+    target_compile_definitions(mkv_gcm PRIVATE MKV_GCM_FAST_REJECT)
+  endif()
 endif()
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
@@ -49,6 +53,9 @@ if(mkv_gcm_build_tests)
   enable_testing()
   add_executable(mkv_tests tests/test.cpp)
   target_include_directories(mkv_tests PRIVATE src)
+  if(MKV_GCM_SCALAR_ONLY)
+    target_compile_definitions(mkv_tests PRIVATE MKV_GCM_SCALAR_ONLY)
+  endif()
   target_link_libraries(mkv_tests PRIVATE mkv::gcm)
   add_test(NAME mkv_gcm COMMAND mkv_tests)
 endif()

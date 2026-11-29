@@ -53,6 +53,11 @@ Source integration builds the library by default. Parent projects can opt in
 to the benchmark, tests or install rules with `MKV_BUILD_BENCHMARK`,
 `MKV_GCM_BUILD_TESTS` or `MKV_GCM_INSTALL`, respectively.
 
+Set `-DMKV_GCM_SCALAR_ONLY=ON` to build only `gcm.cpp` and `scalar.cpp` on
+x86-64. Automatic dispatch selects the scalar cipher and hash, and
+`mkv::available` reports accelerated backends as unavailable. With another
+build system, define `MKV_GCM_SCALAR_ONLY` when compiling those two sources.
+
 For an installed package, build and install to a prefix of your choice.
 
 ```sh

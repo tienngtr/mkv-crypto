@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cstring>
+#ifndef MKV_GCM_SCALAR_ONLY
 #include <emmintrin.h>
+#endif
 #include <limits>
 #include <stdexcept>
 
@@ -29,6 +31,7 @@ void wipe(void* address, std::size_t size) noexcept {
         *out++ = 0;
 }
 
+#ifndef MKV_GCM_SCALAR_ONLY
 // Fast wipe of stack buffers on the packet path. The asm barrier keeps the
 // compiler from eliding the stores to a dead object.
 void clear(void* address, std::size_t size) noexcept {
@@ -51,6 +54,7 @@ bool tag_matches(__m128i expected, const Tag& tag) noexcept {
     const auto received = _mm_loadu_si128(reinterpret_cast<const __m128i*>(tag.data()));
     return _mm_movemask_epi8(_mm_cmpeq_epi8(expected, received)) == 0xffff;
 }
+#endif
 } // namespace
 
 bool available(Cipher cipher) noexcept {
@@ -58,6 +62,7 @@ bool available(Cipher cipher) noexcept {
     case Cipher::automatic:
     case Cipher::scalar:
         return true;
+#ifndef MKV_GCM_SCALAR_ONLY
     case Cipher::ssse3:
         return __builtin_cpu_supports("ssse3");
     case Cipher::avx2:
@@ -68,6 +73,10 @@ bool available(Cipher cipher) noexcept {
     case Cipher::vbmi:
         return available(Cipher::gfni) && __builtin_cpu_supports("avx512f") &&
                __builtin_cpu_supports("avx512bw") && __builtin_cpu_supports("avx512vbmi");
+#else
+    default:
+        return false;
+#endif
     }
     return false;
 }
@@ -77,11 +86,16 @@ bool available(Hash hash) noexcept {
     case Hash::automatic:
     case Hash::scalar:
         return true;
+#ifndef MKV_GCM_SCALAR_ONLY
     case Hash::pclmul:
         return __builtin_cpu_supports("pclmul") && __builtin_cpu_supports("ssse3");
     case Hash::vpclmul:
         return available(Hash::pclmul) && __builtin_cpu_supports("avx2") &&
                __builtin_cpu_supports("vpclmulqdq");
+#else
+    default:
+        return false;
+#endif
     }
     return false;
 }
@@ -122,6 +136,12 @@ const char* name(Hash hash) noexcept {
 
 Gcm::Gcm(const Key& key, Cipher cipher, Hash hash)
     : keys_{}, powers_{}, cipher_(cipher), hash_(hash), block_{}, bulk_{}, update_{} {
+#ifdef MKV_GCM_SCALAR_ONLY
+    if (cipher_ == Cipher::automatic)
+        cipher_ = Cipher::scalar;
+    if (hash_ == Hash::automatic)
+        hash_ = Hash::scalar;
+#else
     if (cipher_ == Cipher::automatic)
         cipher_ = available(Cipher::avx2_prefix) ? Cipher::avx2_prefix
                   : available(Cipher::ssse3)     ? Cipher::ssse3
@@ -130,9 +150,15 @@ Gcm::Gcm(const Key& key, Cipher cipher, Hash hash)
         hash_ = available(Hash::vpclmul)  ? Hash::vpclmul
                 : available(Hash::pclmul) ? Hash::pclmul
                                           : Hash::scalar;
+#endif
     if (!available(cipher_) || !available(hash_))
         throw std::invalid_argument("requested MKV-GCM backend is unavailable");
 
+#ifdef MKV_GCM_SCALAR_ONLY
+    block_ = detail::scalar_block;
+    update_ = detail::scalar_hash;
+    detail::expand(key, keys_.data(), detail::scalar_twice);
+#else
     block_ = cipher_ == Cipher::scalar ? detail::scalar_block : detail::ssse3_block;
     if (cipher_ == Cipher::avx2)
         bulk_ = detail::avx2_ctr32;
@@ -147,9 +173,12 @@ Gcm::Gcm(const Key& key, Cipher cipher, Hash hash)
                    cipher_ == Cipher::scalar ? detail::scalar_twice : detail::ssse3_twice);
     if (cipher_ != Cipher::scalar)
         detail::fold_box_constant(keys_.data());
+#endif
     powers_[0] = block_(keys_.data(), Tag{});
+#ifndef MKV_GCM_SCALAR_ONLY
     if (hash_ != Hash::scalar)
         detail::pclmul_powers(powers_.data());
+#endif
 }
 
 Gcm::~Gcm() noexcept {
@@ -181,6 +210,7 @@ Tag Gcm::authenticate(const Byte* aad, std::size_t aad_size, const Byte* data,
 void Gcm::ctr(const Nonce& nonce, const Byte* in, Byte* out, std::size_t size,
               Tag* tag_mask) const noexcept {
     std::uint32_t counter = 2;
+#ifndef MKV_GCM_SCALAR_ONLY
     auto blocks = (size + 15) / 16;
     constexpr unsigned sse_threshold = 6;
     if (cipher_ != Cipher::scalar && blocks >= sse_threshold) {
@@ -228,6 +258,7 @@ void Gcm::ctr(const Nonce& nonce, const Byte* in, Byte* out, std::size_t size,
             blocks -= chunk / 16;
         }
     }
+#endif
     if (tag_mask)
         *tag_mask = block_(keys_.data(), detail::counter_block(nonce, 1));
     while (size) {
@@ -255,6 +286,7 @@ bool Gcm::open(const Nonce& nonce, const Byte* aad, std::size_t aad_size, const 
                Byte* plaintext, std::size_t size, const Tag& tag) const noexcept {
     if (!valid(aad, aad_size, ciphertext, plaintext, size))
         return false;
+#ifndef MKV_GCM_SCALAR_ONLY
     if (cipher_ == Cipher::avx2_prefix && size >= 16 * 16) {
         const auto hash = authenticate(aad, aad_size, ciphertext, size);
         const auto hash_vector = _mm_loadu_si128(reinterpret_cast<const __m128i*>(hash.data()));
@@ -316,6 +348,17 @@ bool Gcm::open(const Nonce& nonce, const Byte* aad, std::size_t aad_size, const 
     const auto want = _mm_loadu_si128(reinterpret_cast<const __m128i*>(expected.data()));
     if (!tag_matches(want, tag))
         return false;
+#else
+    const auto mask = block_(keys_.data(), detail::counter_block(nonce, 1));
+    const auto hash = authenticate(aad, aad_size, ciphertext, size);
+    unsigned difference = 0;
+    for (std::size_t i = 0; i < tag.size(); ++i)
+        difference |= hash[i] ^ mask[i] ^ tag[i];
+    // Require the complete reduction before using the authentication result.
+    asm("" : "+r"(difference));
+    if (difference != 0)
+        return false;
+#endif
     ctr(nonce, ciphertext, plaintext, size);
     return true;
 }

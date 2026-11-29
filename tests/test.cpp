@@ -36,7 +36,9 @@ void test(Cipher cipher, Hash hash) {
         aad[i] = static_cast<Byte>(0x40 + i);
 
     Gcm gcm(key, cipher, hash);
+#ifndef MKV_GCM_SCALAR_ONLY
     cipher = gcm.cipher();
+#endif
     for (const auto& sample : fixtures) {
         std::vector<Byte> input(sample.size);
         for (unsigned i = 0; i < sample.size; ++i)
@@ -83,11 +85,16 @@ void test(Cipher cipher, Hash hash) {
 
     // MKV-128-256 block test vector also used by the reference implementation.
     std::array<Tag, 19> round_keys;
+#ifdef MKV_GCM_SCALAR_ONLY
+    const auto block = detail::scalar_block;
+    detail::expand(key, round_keys.data(), detail::scalar_twice);
+#else
     const auto block = cipher == Cipher::scalar ? detail::scalar_block : detail::ssse3_block;
     detail::expand(key, round_keys.data(),
                    cipher == Cipher::scalar ? detail::scalar_twice : detail::ssse3_twice);
     if (cipher != Cipher::scalar)
         detail::fold_box_constant(round_keys.data());
+#endif
     Tag plaintext;
     for (unsigned i = 0; i < plaintext.size(); ++i)
         plaintext[i] = static_cast<Byte>(255 - 17 * i);
@@ -95,6 +102,7 @@ void test(Cipher cipher, Hash hash) {
     const auto known = hex("893f15625e29414002725c12781a7a34");
     require(std::equal(ciphertext.begin(), ciphertext.end(), known.begin()), "block KAT mismatch");
 
+#ifndef MKV_GCM_SCALAR_ONLY
     if (cipher != Cipher::scalar) {
         const auto cache = detail::prepare_prefix(round_keys.data(), nonce);
         const auto bulk = cipher == Cipher::avx2_prefix ? detail::avx2_prefix_ctr32
@@ -116,7 +124,31 @@ void test(Cipher cipher, Hash hash) {
             }
         }
     }
+#endif
 }
+
+#ifdef MKV_GCM_SCALAR_ONLY
+void scalar_only_dispatch() {
+    const Gcm automatic(Key{});
+    require(automatic.cipher() == Cipher::scalar && automatic.hash() == Hash::scalar,
+            "automatic dispatch must select scalar backends");
+    const auto rejects_backend = [](Cipher cipher, Hash hash) {
+        try {
+            const Gcm unsupported(Key{}, cipher, hash);
+        } catch (const std::invalid_argument&) {
+            return true;
+        }
+        return false;
+    };
+    for (auto cipher :
+         {Cipher::ssse3, Cipher::avx2, Cipher::avx2_prefix, Cipher::gfni, Cipher::vbmi})
+        require(!available(cipher) && rejects_backend(cipher, Hash::scalar),
+                "scalar-only build exposed an accelerated cipher");
+    for (auto hash : {Hash::pclmul, Hash::vpclmul})
+        require(!available(hash) && rejects_backend(Cipher::scalar, hash),
+                "scalar-only build exposed an accelerated hash");
+}
+#endif
 void packets() {
     Key key{};
     Nonce nonce{};
@@ -205,8 +237,12 @@ int main(int argc, char** argv) try {
             }
         }
     }
+#ifdef MKV_GCM_SCALAR_ONLY
+    scalar_only_dispatch();
+#else
     if (available(Cipher::avx2_prefix))
         require(detail::avx2_sbox_selftest(), "AVX2 S-box mismatch");
+#endif
     packets();
     std::cout << "Passed " << checked << " cipher/hash configurations\n";
     return 0;
