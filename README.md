@@ -1,10 +1,10 @@
-# MKV-128-256-GCM for x86-64
+# MKV Crypto
 
-A standalone C++20 implementation of MKV-GCM with 128-bit blocks, a 256-bit
-key, a 96-bit nonce and a 128-bit tag. The library has no external dependency.
-It grew out of the libmkvpp benchmarking work. This repository contains the
-x86 implementation and synthetic test fixtures. The reference implementation
-was used for local cross-checks.
+A standalone C++20 implementation of MKV-GCM for x86-64 with 128-bit blocks,
+a 256-bit key, a 96-bit nonce and a 128-bit tag. The library has no external
+dependencies. It grew out of the libmkvpp benchmarking work. This repository
+contains the x86 implementation and synthetic test fixtures. The reference
+implementation was used for local cross-checks.
 
 | Component | Minimum hardware | Implementation |
 |---|---|---|
@@ -42,10 +42,10 @@ integration methods provide the `mkv::gcm` static library target, which can
 also be linked into a shared library.
 
 `add_subdirectory` compiles the sources as part of your project. For example,
-put the checkout in `third_party/mkv-gcm-x86` and link your existing target.
+put the checkout in `third_party/mkv-crypto` and link your existing target.
 
 ```cmake
-add_subdirectory(third_party/mkv-gcm-x86)
+add_subdirectory(third_party/mkv-crypto)
 target_link_libraries(my_app PRIVATE mkv::gcm)
 ```
 
