@@ -107,7 +107,9 @@ if(mkv_build_tests)
 
   add_executable(mkv_tests
     tests/main.cpp
+    tests/aes.cpp
     tests/backend_test.cpp
+    tests/gcm_aes_test.cpp
     tests/gcm_test.cpp
     tests/mkv128_test.cpp)
   if(mkv_arch STREQUAL "x86")

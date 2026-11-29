@@ -44,3 +44,7 @@ M. Dworkin, *Recommendation for Block Cipher Modes of Operation:
 Galois/Counter Mode (GCM) and GMAC*, NIST SP 800-38D, 2007.
 Sections 6–7 describe GHASH and the authenticated encryption construction.
 [NIST publication](https://csrc.nist.gov/pubs/sp/800/38/d/final)
+
+The AES-GCM test vectors come from the NIST Cryptographic Algorithm
+Validation Program (CAVS 14.0 GCM files).
+[CAVP block cipher modes](https://csrc.nist.gov/projects/cryptographic-algorithm-validation-program/cavp-testing-block-cipher-modes)

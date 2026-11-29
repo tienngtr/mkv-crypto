@@ -23,15 +23,16 @@ inline assembly or compiler builtins except through `src/common/compiler.hpp`.
    `setup_cipher` fills the key schedule and the `detail::CipherEngine`:
    the block function, CTR batches with their widths, an optional per-nonce
    prefix and an optional fast open path. `setup_ghash` fills `ghash` and
-   any extra powers of H. Use compile-time detection where the platform has no runtime
-   feature detection.
+   any extra powers of H. Use compile-time detection where the platform has
+   no runtime feature detection.
 3. Select the sources and per-file compiler flags for the target in
    `CMakeLists.txt`, falling back to `src/arch/portable/` otherwise.
 4. Add `tests/arch/<arch>_test.cpp` for direct kernel checks, compiled only
    for that architecture, and add a CI job that runs the tests on it.
 
 The GCM code reaches the cipher only through the engine, so the architecture
-code holds no mode logic. The `mkv::Gcm` key context must fit in its fixed
+code holds no mode logic. The tests run the same GCM code with AES engines
+against NIST vectors. The `mkv::Gcm` key context must fit in its fixed
 storage, which a `static_assert` in `src/gcm/gcm.cpp` checks.
 
 ### Adding a mode

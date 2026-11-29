@@ -46,11 +46,14 @@ build/mkv_tests --gtest_filter='Gcm.*'
 
 | File | Covers |
 |---|---|
-| `tests/mkv128_test.cpp` | MKV-128 block function |
-| `tests/gcm_test.cpp` | GCM fixtures, rejection, argument checks and agreement with the portable implementation |
+| `tests/mkv128_test.cpp` | MKV-128 key schedule and block function against TCVN 14263:2024 |
+| `tests/gcm_aes_test.cpp` | The GCM code with AES engines against NIST CAVP AES-GCM vectors |
+| `tests/gcm_test.cpp` | MKV-128-GCM fixtures, rejection, argument checks and agreement with the portable implementation |
 | `tests/backend_test.cpp` | Implementation lists, availability and selection |
 | `tests/arch/<arch>_test.cpp` | Architecture kernels, compiled only for that architecture |
 | `tests/support.hpp` | Shared helpers, including iteration over every available implementation |
+| `tests/aes.cpp` | A portable AES used only by the tests |
+| `tests/tcvn_vectors.hpp`, `tests/aes_gcm_vectors.hpp` | The TCVN and NIST test vectors |
 
 Tests must stay portable to other test runners, such as Zephyr's Ztest and
 a minimal runner for bare-metal microcontrollers. Use only `TEST`, `TEST_F`,
@@ -138,17 +141,22 @@ the file to the fuzzer.
 
 ## Backend validation
 
-The repository includes synthetic fixtures generated independently of this
-code. The tests cover a block known-answer vector, the AEAD fixtures,
-counter carries, unaligned buffers, batch boundaries, invalid lengths and
-rejection of altered ciphertext and tags. They check that successful
-in-place opening recovers the plaintext and that failed authentication
-leaves the output untouched. Baseline and SSSE3 ran under QEMU. GFNI and
-VBMI ran under
+The block cipher and the mode are tested separately. The MKV-128 key
+schedule and block function are checked against TCVN 14263:2024, including
+every round key. The GCM code is checked against 168 NIST CAVP AES-GCM
+vectors by running it with AES engines that also exercise its CTR batching
+and fast open paths, so mode bugs show up independently of MKV-128.
+MKV-128-GCM itself is checked with synthetic fixtures generated
+independently of this code. The tests cover the AEAD fixtures, counter
+carries, unaligned buffers, batch boundaries, invalid lengths and rejection
+of altered ciphertext and tags. They check that successful in-place opening
+recovers the plaintext and that failed authentication leaves the output
+untouched. Baseline and SSSE3 ran under QEMU. GFNI and VBMI ran under
 [Intel SDE](https://www.intel.com/content/www/us/en/download/684897/intel-software-development-emulator.html).
 
-The unit tests run every implementation listed by `mkv::backend::ciphers()` and
-`mkv::backend::ghashes()` that the machine supports. Use `--require-cipher`
+The unit tests run every implementation listed by
+`mkv::backend::ciphers()` and `mkv::backend::ghashes()` that the machine
+supports. Use `--require-cipher`
 or `--require-ghash` to fail the run when a named implementation is
 unavailable. For example, use an accelerated Release build to test both
 GFNI and AVX-512 VBMI under Intel SDE.
