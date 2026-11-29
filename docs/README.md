@@ -4,12 +4,14 @@
 
 - N. B. Cuong and D. V. Truong, *Encryption algorithms – Block cipher MKV*.
   Internet-Draft `draft-nbcuong-mkv-block-cipher-00`, July 2026, work in
-  progress. Appendix A.1.3 gives a test vector for the 128-bit block,
-  256-bit key variant used here.
+  progress. See [Test vectors](#test-vectors) for its errors.
   [Local text](draft-nbcuong-mkv-block-cipher-00.txt) ·
   [IETF archive](https://www.ietf.org/archive/id/draft-nbcuong-mkv-block-cipher-00.html) ·
   [Draft status](https://datatracker.ietf.org/doc/draft-nbcuong-mkv-block-cipher/)
-- *TCVN 14263:2024*, Vietnam's national MKV block cipher standard.
+- *TCVN 14263:2024*, Vietnam's national MKV block cipher standard. Annex A
+  gives test vectors for all six variants, with every round key and the
+  state after each step. The standard is not freely redistributable, so it
+  is not part of this repository.
   [VSQI catalog](https://tieuchuan.vsqi.gov.vn/tieuchuan/view?sohieu=TCVN+14263%3A2024)
 
 The local draft is the unmodified IETF text. Its own copyright notice and
@@ -18,13 +20,13 @@ apply to that file. Its SHA-256 is
 `0d7690796a43e6c17f54701ca5033273ccacc52ef46457b49b033f1582af1be9`.
 The repository's MIT license applies to the project source.
 
-### Appendix A.1.3 discrepancy
+### Test vectors
 
-For the 256-bit key and plaintext printed in Appendix A.1.3, this
-implementation produces `b4f6ac1b9fdcb1506cf10f5cf84881a1`. The draft lists
-`8a6f9bbc745bfee7005f04054dd1ff8e` for that input. The cause remains
-unresolved. The library tests use a separate block test vector and GCM
-fixtures generated independently of this code.
+The block cipher test vectors in this repository come from TCVN
+14263:2024. The Internet-Draft describes the same algorithm, but its
+Appendix A test vectors are incorrect, and its displayed M₄ matrix has a
+typo: `0x0C` for two entries that its component-wise definition and the
+standard give as `0x0D`.
 
 ## Design paper
 
