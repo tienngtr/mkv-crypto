@@ -1,5 +1,5 @@
-#include "avx2_ops.hpp"
-#include "byte_planes.hpp"
+#include "arch/x86/avx2_ops.hpp"
+#include "arch/x86/byte_planes.hpp"
 #include "common/compiler.hpp"
 
 namespace mkv::detail {

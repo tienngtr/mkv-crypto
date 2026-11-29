@@ -1,5 +1,5 @@
 #pragma once
-#include "shuffle_box.hpp"
+#include "arch/x86/shuffle_box.hpp"
 
 namespace mkv::detail {
 struct Avx2 {

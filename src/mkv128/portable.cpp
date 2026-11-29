@@ -1,0 +1,44 @@
+#include "mkv128/mkv128.hpp"
+
+namespace mkv::detail {
+namespace {
+
+Tag round(Tag input, const Tag& first, const Tag& second) noexcept {
+    Tag words;
+    for (unsigned word = 0; word < 4; ++word) {
+        Byte x[4];
+        for (unsigned i = 0; i < 4; ++i) {
+            unsigned index = 4 * word + ((word + i) & 3);
+            x[i] = box(input[index] ^ first[index]);
+        }
+        for (unsigned step = 0; step < 4; ++step) {
+            unsigned feedback = x[1] ^ x[3];
+            unsigned twice = (feedback << 1) ^ (0x2bu & (0u - (feedback >> 7)));
+            Byte next = static_cast<Byte>(x[0] ^ x[2] ^ x[3] ^ twice);
+            x[0] = x[1];
+            x[1] = x[2];
+            x[2] = x[3];
+            x[3] = next;
+        }
+        for (unsigned i = 0; i < 4; ++i)
+            words[4 * word + i] = box(x[i] ^ second[4 * word + i]);
+    }
+    for (unsigned i = 0; i < 4; ++i) {
+        Byte sum = words[i] ^ words[i + 4] ^ words[i + 8] ^ words[i + 12];
+        for (unsigned j = i; j < 16; j += 4)
+            words[j] ^= sum;
+    }
+    return words;
+}
+} // namespace
+
+Tag scalar_twice(const Tag* schedule, Tag state) noexcept {
+    return round(round(state, schedule[0], Tag{}), Tag{}, Tag{});
+}
+
+Tag scalar_block(const Tag* schedule, Tag state) noexcept {
+    for (unsigned i = 0; i < 18; i += 2)
+        state = round(state, schedule[i], schedule[i + 1]);
+    return xor_block(state, schedule[18]);
+}
+} // namespace mkv::detail

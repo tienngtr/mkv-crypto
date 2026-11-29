@@ -1,5 +1,5 @@
-#include "byte_planes.hpp"
-#include "gfni_matrix.hpp"
+#include "arch/x86/byte_planes.hpp"
+#include "arch/x86/gfni_matrix.hpp"
 #include <immintrin.h>
 
 namespace mkv::detail {

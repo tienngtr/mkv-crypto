@@ -1,5 +1,5 @@
 #pragma once
-#include "internal.hpp"
+#include "arch/x86/kernels.hpp"
 
 namespace mkv::detail {
 

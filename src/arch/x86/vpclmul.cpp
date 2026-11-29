@@ -1,4 +1,4 @@
-#include "pclmul_common.hpp"
+#include "arch/x86/pclmul_common.hpp"
 
 namespace mkv::detail {
 using namespace clmul;

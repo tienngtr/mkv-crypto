@@ -1,5 +1,5 @@
-#include "byte_planes.hpp"
-#include "shuffle_box.hpp"
+#include "arch/x86/byte_planes.hpp"
+#include "arch/x86/shuffle_box.hpp"
 
 namespace mkv::detail {
 namespace {

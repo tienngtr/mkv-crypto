@@ -1,5 +1,8 @@
 #include "common/compiler.hpp"
-#include "internal.hpp"
+#include "gcm/ghash.hpp"
+#ifndef MKV_GCM_SCALAR_ONLY
+#include "arch/x86/kernels.hpp"
+#endif
 
 #include <algorithm>
 #include <cstring>

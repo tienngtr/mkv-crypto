@@ -1,5 +1,9 @@
 #include "fixtures.hpp"
-#include "internal.hpp"
+#include "gcm/ghash.hpp"
+#include "mkv128/mkv128.hpp"
+#ifndef MKV_GCM_SCALAR_ONLY
+#include "arch/x86/kernels.hpp"
+#endif
 
 #include <algorithm>
 #include <array>
