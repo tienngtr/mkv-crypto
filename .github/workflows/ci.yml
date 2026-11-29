@@ -36,7 +36,7 @@ jobs:
       - name: Test vendored source integration
         run: |
           cmake -S tests/consumer -B build-vendored -DCMAKE_BUILD_TYPE=Release \
-            -DMKV_GCM_SOURCE_DIR="${GITHUB_WORKSPACE}"
+            -DMKV_SOURCE_DIR="${GITHUB_WORKSPACE}"
           cmake --build build-vendored --parallel
           ctest --test-dir build-vendored --output-on-failure
       - name: Test installed package integration
@@ -61,9 +61,9 @@ jobs:
           persist-credentials: false
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMKV_GCM_FAST_REJECT=ON
       - run: cmake --build build --parallel
-      - run: build/mkv_tests --require-cipher avx2-prefix
+      - run: build/mkv_tests --require-cipher x86-avx2-prefix
 
-  scalar-only:
+  portable-only:
     runs-on: ubuntu-24.04
     strategy:
       matrix:
@@ -74,6 +74,58 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMKV_GCM_SCALAR_ONLY=ON
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMKV_PORTABLE_ONLY=ON
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
+      - name: Build the library without exceptions or RTTI
+        run: |
+          cmake -S . -B build-noexcept -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+            -DCMAKE_CXX_FLAGS="-fno-exceptions -fno-rtti"
+          cmake --build build-noexcept --parallel
+
+  # Portable builds for other architectures, run under QEMU user emulation.
+  # s390x covers a big-endian target and arm a 32-bit one.
+  cross:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - processor: aarch64
+            triple: aarch64-linux-gnu
+          - processor: riscv64
+            triple: riscv64-linux-gnu
+          - processor: s390x
+            triple: s390x-linux-gnu
+          - processor: arm
+            triple: arm-linux-gnueabihf
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++-${{ matrix.triple }} qemu-user
+      - run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=Linux \
+            -DCMAKE_SYSTEM_PROCESSOR=${{ matrix.processor }} \
+            -DCMAKE_CXX_COMPILER=${{ matrix.triple }}-g++ \
+            -DCMAKE_EXE_LINKER_FLAGS=-static \
+            -DCMAKE_CROSSCOMPILING_EMULATOR=qemu-${{ matrix.processor }}
+      - run: cmake --build build --parallel
+      - run: ctest --test-dir build --output-on-failure
+
+  # MSVC and Apple Clang on arm64 both use the portable implementations.
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --config Release --parallel
+      - run: ctest --test-dir build --build-config Release --output-on-failure
