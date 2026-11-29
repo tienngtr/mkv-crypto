@@ -1,33 +1,63 @@
 cmake_minimum_required(VERSION 3.20)
-project(mkv_gcm_x86 VERSION 0.1.0 LANGUAGES CXX)
+project(mkv_crypto VERSION 0.1.0 LANGUAGES CXX)
 
-if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$"
-   OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8
-   OR NOT CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$"
-   OR MSVC)
-  message(FATAL_ERROR "Use x86-64 with GCC or Clang and a GNU-style driver")
+option(MKV_PORTABLE_ONLY "Build only the portable implementations" OFF)
+option(MKV_GCM_FAST_REJECT "Verify AVX2 tags before generating payload keystream" OFF)
+
+# Pick the architecture-specific implementations for the target. Anything
+# without them, or with a compiler they do not support, uses the portable code.
+set(mkv_arch portable)
+if(NOT MKV_PORTABLE_ONLY)
+  list(LENGTH CMAKE_OSX_ARCHITECTURES mkv_osx_arch_count)
+  if(mkv_osx_arch_count GREATER 0)
+    set(mkv_target_processor "${CMAKE_OSX_ARCHITECTURES}")
+  else()
+    set(mkv_target_processor "${CMAKE_SYSTEM_PROCESSOR}")
+  endif()
+  if(mkv_target_processor MATCHES "^(x86_64|amd64|AMD64)$"
+     AND CMAKE_SIZEOF_VOID_P EQUAL 8
+     AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
+    set(mkv_arch x86)
+  endif()
 endif()
+message(STATUS "MKV Crypto: using ${mkv_arch} implementations")
 
-option(MKV_GCM_SCALAR_ONLY "Build only the scalar MKV and GHASH backends" OFF)
-add_library(mkv_gcm STATIC src/backend.cpp
-  src/gcm/gcm.cpp src/gcm/ghash_portable.cpp src/mkv128/key_schedule.cpp src/mkv128/portable.cpp)
-add_library(mkv::gcm ALIAS mkv_gcm)
-target_include_directories(mkv_gcm PUBLIC
+add_library(mkv_crypto STATIC
+  src/backend.cpp
+  src/gcm/gcm.cpp
+  src/gcm/ghash_portable.cpp
+  src/mkv128/key_schedule.cpp
+  src/mkv128/portable.cpp)
+add_library(mkv::crypto ALIAS mkv_crypto)
+target_include_directories(mkv_crypto PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")
-target_include_directories(mkv_gcm PRIVATE src)
-target_compile_features(mkv_gcm PUBLIC cxx_std_20)
-target_compile_options(mkv_gcm PRIVATE -Wall -Wextra -Wpedantic -march=x86-64)
-# Keep the optional instructions out of the baseline dispatch paths.
-set_target_properties(mkv_gcm PROPERTIES
-  EXPORT_NAME gcm
+target_include_directories(mkv_crypto PRIVATE src)
+target_compile_features(mkv_crypto PUBLIC cxx_std_20)
+if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+  target_compile_options(mkv_crypto PRIVATE /W4 /permissive-)
+else()
+  target_compile_options(mkv_crypto PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+# Link-time optimization could inline code built for optional instructions
+# into the baseline dispatch paths.
+set_target_properties(mkv_crypto PROPERTIES
+  EXPORT_NAME crypto
   INTERPROCEDURAL_OPTIMIZATION OFF
   POSITION_INDEPENDENT_CODE ON)
-option(MKV_GCM_FAST_REJECT "Verify AVX2 tags before generating payload keystream" OFF)
-if(MKV_GCM_SCALAR_ONLY)
-  target_sources(mkv_gcm PRIVATE src/arch/portable/dispatch.cpp)
-else()
-  target_sources(mkv_gcm PRIVATE src/arch/x86/dispatch.cpp src/arch/x86/gcm.cpp
-    src/arch/x86/ssse3.cpp src/arch/x86/avx2.cpp src/arch/x86/gfni.cpp src/arch/x86/vbmi.cpp src/arch/x86/pclmul.cpp src/arch/x86/vpclmul.cpp)
+
+if(mkv_arch STREQUAL "x86")
+  # Keep the optional instructions out of the baseline paths, even when the
+  # parent project sets -march.
+  target_compile_options(mkv_crypto PRIVATE -march=x86-64)
+  target_sources(mkv_crypto PRIVATE
+    src/arch/x86/dispatch.cpp
+    src/arch/x86/gcm.cpp
+    src/arch/x86/ssse3.cpp
+    src/arch/x86/avx2.cpp
+    src/arch/x86/gfni.cpp
+    src/arch/x86/vbmi.cpp
+    src/arch/x86/pclmul.cpp
+    src/arch/x86/vpclmul.cpp)
   set_source_files_properties(src/arch/x86/ssse3.cpp PROPERTIES COMPILE_OPTIONS "-mssse3")
   set_source_files_properties(src/arch/x86/avx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2")
   set_source_files_properties(src/arch/x86/gfni.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mgfni")
@@ -37,59 +67,60 @@ else()
   set_source_files_properties(src/arch/x86/vpclmul.cpp PROPERTIES
     COMPILE_OPTIONS "-mavx2;-mpclmul;-mvpclmulqdq")
   if(MKV_GCM_FAST_REJECT)
-    target_compile_definitions(mkv_gcm PRIVATE MKV_GCM_FAST_REJECT)
+    target_compile_definitions(mkv_crypto PRIVATE MKV_GCM_FAST_REJECT)
   endif()
+else()
+  target_sources(mkv_crypto PRIVATE src/arch/portable/dispatch.cpp)
 endif()
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
-  set(mkv_gcm_standalone ON)
+  set(mkv_standalone ON)
   include(CTest)
-  set(mkv_gcm_build_tests "${BUILD_TESTING}")
+  set(mkv_build_tests "${BUILD_TESTING}")
 else()
-  set(mkv_gcm_standalone OFF)
-  option(MKV_GCM_BUILD_TESTS "Build MKV-GCM tests in the parent project" OFF)
-  set(mkv_gcm_build_tests "${MKV_GCM_BUILD_TESTS}")
+  set(mkv_standalone OFF)
+  option(MKV_BUILD_TESTS "Build MKV Crypto tests in the parent project" OFF)
+  set(mkv_build_tests "${MKV_BUILD_TESTS}")
 endif()
 
-if(mkv_gcm_build_tests)
+if(mkv_build_tests)
   enable_testing()
   add_executable(mkv_tests tests/test.cpp)
   target_include_directories(mkv_tests PRIVATE src)
-  if(NOT MKV_GCM_SCALAR_ONLY)
+  if(mkv_arch STREQUAL "x86")
     target_compile_definitions(mkv_tests PRIVATE MKV_ARCH_X86)
   endif()
-  target_link_libraries(mkv_tests PRIVATE mkv::gcm)
-  add_test(NAME mkv_gcm COMMAND mkv_tests)
+  target_link_libraries(mkv_tests PRIVATE mkv::crypto)
+  add_test(NAME mkv_tests COMMAND mkv_tests)
 endif()
 
-option(MKV_GCM_INSTALL "Install the MKV-GCM library and CMake package" "${mkv_gcm_standalone}")
-if(MKV_GCM_INSTALL)
+option(MKV_INSTALL "Install the MKV Crypto library and CMake package" "${mkv_standalone}")
+if(MKV_INSTALL)
   include(GNUInstallDirs)
   include(CMakePackageConfigHelpers)
-  target_include_directories(mkv_gcm PUBLIC "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
-  set(mkv_gcm_package_dir "${CMAKE_INSTALL_LIBDIR}/cmake/mkv_gcm")
-  configure_package_config_file(cmake/mkv_gcmConfig.cmake.in
-    "${CMAKE_CURRENT_BINARY_DIR}/mkv_gcmConfig.cmake"
-    INSTALL_DESTINATION "${mkv_gcm_package_dir}")
+  target_include_directories(mkv_crypto PUBLIC "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+  set(mkv_package_dir "${CMAKE_INSTALL_LIBDIR}/cmake/mkv_crypto")
+  configure_package_config_file(cmake/mkv_cryptoConfig.cmake.in
+    "${CMAKE_CURRENT_BINARY_DIR}/mkv_cryptoConfig.cmake"
+    INSTALL_DESTINATION "${mkv_package_dir}")
   write_basic_package_version_file(
-    "${CMAKE_CURRENT_BINARY_DIR}/mkv_gcmConfigVersion.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/mkv_cryptoConfigVersion.cmake"
     VERSION "${PROJECT_VERSION}" COMPATIBILITY SameMinorVersion)
 
-  install(TARGETS mkv_gcm EXPORT mkv_gcmTargets
+  install(TARGETS mkv_crypto EXPORT mkv_cryptoTargets
     ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
-  install(FILES include/mkv/backend.hpp include/mkv/gcm.hpp include/mkv/types.hpp
-  DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/mkv")
-  install(FILES LICENSE DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/mkv_gcm")
-  install(EXPORT mkv_gcmTargets NAMESPACE mkv:: DESTINATION "${mkv_gcm_package_dir}")
+  install(DIRECTORY include/mkv DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+  install(FILES LICENSE DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/mkv_crypto")
+  install(EXPORT mkv_cryptoTargets NAMESPACE mkv:: DESTINATION "${mkv_package_dir}")
   install(FILES
-    "${CMAKE_CURRENT_BINARY_DIR}/mkv_gcmConfig.cmake"
-    "${CMAKE_CURRENT_BINARY_DIR}/mkv_gcmConfigVersion.cmake"
-    DESTINATION "${mkv_gcm_package_dir}")
+    "${CMAKE_CURRENT_BINARY_DIR}/mkv_cryptoConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/mkv_cryptoConfigVersion.cmake"
+    DESTINATION "${mkv_package_dir}")
 endif()
 
 option(MKV_BUILD_BENCHMARK "Build the OpenSSL comparison benchmark" OFF)
 if(MKV_BUILD_BENCHMARK)
   find_package(OpenSSL REQUIRED COMPONENTS Crypto)
   add_executable(mkv_bench bench/bench.cpp)
-  target_link_libraries(mkv_bench PRIVATE mkv::gcm OpenSSL::Crypto)
+  target_link_libraries(mkv_bench PRIVATE mkv::crypto OpenSSL::Crypto)
 endif()
