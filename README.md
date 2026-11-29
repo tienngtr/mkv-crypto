@@ -1,8 +1,17 @@
 # MKV Crypto
 
-A standalone C++20 implementation of MKV-GCM for x86-64 with 128-bit blocks,
-a 256-bit key, a 96-bit nonce and a 128-bit tag. The library has no external
-dependencies. It grew out of the libmkvpp benchmarking work.
+A standalone, dependency-free C++20 library that aims to provide optimized
+implementations of the MKV block cipher across many platforms and modes of
+operation. It grew out of the libmkvpp benchmarking work.
+
+The goal is to support additional architectures, operating systems and modes
+of operation over time.
+
+## Current status
+
+The first supported mode is MKV-GCM on x86-64, with 128-bit blocks, a 256-bit
+key, a 96-bit nonce and a 128-bit tag. Other architectures, platforms and
+modes are planned but not yet implemented.
 
 Cipher and hash backends are selected independently at runtime. Automatic
 selection prefers `Cipher::avx2_prefix` and `Hash::vpclmul` when available.
@@ -12,9 +21,9 @@ for hardware requirements and implementation details.
 ## Use as a library
 
 Use CMake 3.20 or later, a C++20-capable GCC or Clang, and an x86-64 target.
-Linux is the tested platform. The public API is in `<mkv/gcm.hpp>`. Both
-integration methods provide the `mkv::gcm` static library target, which can
-also be linked into a shared library.
+Linux is currently the only tested platform. The GCM API is in
+`<mkv/gcm.hpp>`. Both integration methods provide the `mkv::gcm` static
+library target, which can also be linked into a shared library.
 
 `add_subdirectory` compiles the sources as part of your project. For example,
 put the checkout in `third_party/mkv-crypto` and link your existing target.
