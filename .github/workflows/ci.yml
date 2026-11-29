@@ -7,7 +7,7 @@ jobs:
   format:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Check C++ formatting
@@ -27,7 +27,7 @@ jobs:
     env:
       CXX: ${{ matrix.compiler }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMKV_BUILD_BENCHMARK=ON
@@ -56,7 +56,7 @@ jobs:
     env:
       CXX: ${{ matrix.compiler }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMKV_GCM_FAST_REJECT=ON
@@ -71,7 +71,7 @@ jobs:
     env:
       CXX: ${{ matrix.compiler }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMKV_PORTABLE_ONLY=ON
@@ -96,7 +96,7 @@ jobs:
           - processor: s390x
             triple: s390x-linux-gnu
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - run: |
@@ -128,7 +128,7 @@ jobs:
     env:
       EMULATOR: ${{ matrix.emulator }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - if: matrix.emulator
@@ -152,7 +152,7 @@ jobs:
     env:
       EMSDK_VERSION: 7.0.0
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Install Emscripten
@@ -186,7 +186,7 @@ jobs:
         os: [windows-2025, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
