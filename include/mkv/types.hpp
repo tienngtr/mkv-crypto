@@ -1,4 +1,5 @@
-#pragma once
+#ifndef INCLUDED_MKV_TYPES_HPP_AJHXcS
+#define INCLUDED_MKV_TYPES_HPP_AJHXcS
 
 #include <array>
 #include <cstdint>
@@ -14,3 +15,5 @@ using Block = std::array<Byte, 16>;
 // 256-bit key is implemented so far.
 using Key256 = std::array<Byte, 32>;
 } // namespace mkv
+
+#endif // INCLUDED_MKV_TYPES_HPP_AJHXcS

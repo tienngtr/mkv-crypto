@@ -1,4 +1,5 @@
-#pragma once
+#ifndef INCLUDED_MKV128_MKV128_HPP_qqdeLd
+#define INCLUDED_MKV128_MKV128_HPP_qqdeLd
 // The MKV-128 block cipher shared by every mode: S-box arithmetic, key
 // schedule and portable block functions.
 #include <mkv/types.hpp>
@@ -69,3 +70,5 @@ inline Block counter_block(const Iv96& nonce, std::uint32_t count) noexcept {
     return block;
 }
 } // namespace mkv::detail
+
+#endif // INCLUDED_MKV128_MKV128_HPP_qqdeLd

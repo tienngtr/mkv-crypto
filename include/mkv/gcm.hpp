@@ -1,4 +1,5 @@
-#pragma once
+#ifndef INCLUDED_MKV_GCM_HPP_8S93HA
+#define INCLUDED_MKV_GCM_HPP_8S93HA
 
 #include <mkv/types.hpp>
 
@@ -79,3 +80,5 @@ class Gcm {
     alignas(64) std::byte storage_[storage_size];
 };
 } // namespace mkv
+
+#endif // INCLUDED_MKV_GCM_HPP_8S93HA

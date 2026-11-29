@@ -1,4 +1,5 @@
-#pragma once
+#ifndef INCLUDED_ARCH_X86_BYTE_PLANES_HPP_TVJdkk
+#define INCLUDED_ARCH_X86_BYTE_PLANES_HPP_TVJdkk
 #include "arch/x86/kernels.hpp"
 
 namespace mkv::detail {
@@ -84,3 +85,5 @@ void ctr_planes(const Block* keys, const Iv96& nonce, const Block& prefix, std::
     }
 }
 } // namespace mkv::detail
+
+#endif // INCLUDED_ARCH_X86_BYTE_PLANES_HPP_TVJdkk

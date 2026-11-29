@@ -1,4 +1,5 @@
-#pragma once
+#ifndef INCLUDED_GCM_STATE_HPP_sXpgFV
+#define INCLUDED_GCM_STATE_HPP_sXpgFV
 // Internal key context behind mkv::Gcm and the hooks through which an
 // architecture accelerates it.
 
@@ -53,3 +54,5 @@ Block gcm_authenticate(const GcmState&, std::span<const Byte> aad, const Byte* d
                        std::size_t size) noexcept;
 bool gcm_lengths_valid(std::uint64_t aad_size, std::uint64_t size) noexcept;
 } // namespace mkv::detail
+
+#endif // INCLUDED_GCM_STATE_HPP_sXpgFV

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef INCLUDED_MKV_BACKEND_HPP_H2lVRI
+#define INCLUDED_MKV_BACKEND_HPP_H2lVRI
 // Advanced API for choosing specific implementations, mainly for tests and
 // benchmarks. Applications normally use the automatic selection made by the
 // Gcm(key) constructor.
@@ -44,3 +45,5 @@ enum class Ghash : std::uint8_t {
 [[nodiscard]] std::span<const Cipher> ciphers() noexcept;
 [[nodiscard]] std::span<const Ghash> ghashes() noexcept;
 } // namespace mkv::backend
+
+#endif // INCLUDED_MKV_BACKEND_HPP_H2lVRI

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef INCLUDED_COMMON_COMPILER_HPP_YkZosb
+#define INCLUDED_COMMON_COMPILER_HPP_YkZosb
 // Compiler-specific primitives used by the portable code. Each one has a
 // GNU-compatible (GCC, Clang) implementation and a fallback for other
 // compilers such as MSVC.
@@ -57,3 +58,5 @@ inline void store_be64(std::uint8_t* bytes, std::uint64_t value) noexcept {
         bytes[i] = static_cast<std::uint8_t>(value >> (56 - 8 * i));
 }
 } // namespace mkv::detail
+
+#endif // INCLUDED_COMMON_COMPILER_HPP_YkZosb

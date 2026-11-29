@@ -1,4 +1,5 @@
-#pragma once
+#ifndef INCLUDED_FIXTURES_HPP_ztxDZ4
+#define INCLUDED_FIXTURES_HPP_ztxDZ4
 
 // Synthetic regression fixtures independently generated with libmkvpp.
 struct Fixture {
@@ -33,3 +34,5 @@ constexpr Fixture fixtures[] = {
      "dccbcd3f9c",
      "264850b81d3f837e29a4fde6be75af01"},
 };
+
+#endif // INCLUDED_FIXTURES_HPP_ztxDZ4

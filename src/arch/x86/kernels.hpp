@@ -1,4 +1,5 @@
-#pragma once
+#ifndef INCLUDED_ARCH_X86_KERNELS_HPP_nKYrkY
+#define INCLUDED_ARCH_X86_KERNELS_HPP_nKYrkY
 // x86-64 MKV-128 and GHASH kernels. Each is compiled with the instruction
 // set extensions it needs and must only be called after runtime detection.
 #include "mkv128/mkv128.hpp"
@@ -43,3 +44,5 @@ void vpclmul_hash(Block&, const Block*, const Byte*, std::size_t) noexcept;
 void pclmul_powers(Block*) noexcept;
 
 } // namespace mkv::detail
+
+#endif // INCLUDED_ARCH_X86_KERNELS_HPP_nKYrkY

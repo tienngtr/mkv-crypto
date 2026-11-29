@@ -1,4 +1,5 @@
-#pragma once
+#ifndef INCLUDED_ARCH_X86_SHUFFLE_BOX_HPP_MIF5vV
+#define INCLUDED_ARCH_X86_SHUFFLE_BOX_HPP_MIF5vV
 #include "arch/x86/kernels.hpp"
 #include <immintrin.h>
 
@@ -49,3 +50,5 @@ inline typename Ops::Vector substitute(typename Ops::Vector x) noexcept {
     return result;
 }
 } // namespace mkv::detail
+
+#endif // INCLUDED_ARCH_X86_SHUFFLE_BOX_HPP_MIF5vV

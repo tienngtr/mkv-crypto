@@ -1,4 +1,5 @@
-#pragma once
+#ifndef INCLUDED_ARCH_X86_PCLMUL_COMMON_HPP_q66UB0
+#define INCLUDED_ARCH_X86_PCLMUL_COMMON_HPP_q66UB0
 #include "arch/x86/kernels.hpp"
 #include <immintrin.h>
 
@@ -33,3 +34,5 @@ inline V finish(Product p) {
     return lower ^ _mm_clmulepi64_si128(upper, polynomial, 0) ^ _mm_slli_si128(high, 8) ^ overflow;
 }
 } // namespace mkv::detail::clmul
+
+#endif // INCLUDED_ARCH_X86_PCLMUL_COMMON_HPP_q66UB0

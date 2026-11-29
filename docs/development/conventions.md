@@ -17,6 +17,22 @@ CI checks formatting with the clang-format version pinned in the
 [CI workflow](../../.github/workflows/ci.yml). If another version formats
 differently, follow CI and update the pin when moving to a newer release.
 
+### Header guards
+
+Use include guards instead of `#pragma once`, which is not part of standard
+C++. Name the guard `INCLUDED_`, then the header path in upper case with
+every other character replaced by `_`, then `_` and six random letters or
+digits. Public header paths start at `mkv/`, and internal and test header
+paths start below `src/` or `tests/`. Close the guard with a comment.
+
+```cpp
+// include/mkv/gcm.hpp
+#ifndef INCLUDED_MKV_GCM_HPP_8S93HA
+#define INCLUDED_MKV_GCM_HPP_8S93HA
+...
+#endif // INCLUDED_MKV_GCM_HPP_8S93HA
+```
+
 ## Commit messages
 
 - Use an imperative subject of up to 72 characters.

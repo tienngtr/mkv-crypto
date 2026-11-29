@@ -1,4 +1,5 @@
-#pragma once
+#ifndef INCLUDED_ARCH_DISPATCH_HPP_sXggDU
+#define INCLUDED_ARCH_DISPATCH_HPP_sXggDU
 // Interface implemented once per target architecture: src/arch/<arch>/ for
 // accelerated targets, or src/arch/portable/ when the build has none.
 
@@ -32,3 +33,5 @@ backend::Ghash best_ghash() noexcept;
 void setup_cipher(GcmState& state, const Key256& key) noexcept;
 void setup_ghash(GcmState& state) noexcept;
 } // namespace mkv::detail::arch
+
+#endif // INCLUDED_ARCH_DISPATCH_HPP_sXggDU

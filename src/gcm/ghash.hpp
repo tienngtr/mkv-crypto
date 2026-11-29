@@ -1,4 +1,5 @@
-#pragma once
+#ifndef INCLUDED_GCM_GHASH_HPP_KBGPO0
+#define INCLUDED_GCM_GHASH_HPP_KBGPO0
 #include "mkv128/mkv128.hpp"
 
 #include <cstddef>
@@ -12,3 +13,5 @@ using GhashFunction = void (*)(Block& state, const Block* powers, const Byte* da
 // Portable GHASH in NIST bit order.
 void portable_ghash(Block&, const Block*, const Byte*, std::size_t) noexcept;
 } // namespace mkv::detail
+
+#endif // INCLUDED_GCM_GHASH_HPP_KBGPO0
