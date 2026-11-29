@@ -20,11 +20,11 @@ The repository's MIT license applies to the project source.
 
 ### Appendix A.1.3 discrepancy
 
-For the 256-bit key and plaintext printed in Appendix A.1.3, both this
-implementation and libmkvpp produce `b4f6ac1b9fdcb1506cf10f5cf84881a1`.
-The draft lists `8a6f9bbc745bfee7005f04054dd1ff8e` for that input.
-The cause remains unresolved. The library tests use the reference
-implementation's block fixture and independently generated GCM fixtures.
+For the 256-bit key and plaintext printed in Appendix A.1.3, this
+implementation produces `b4f6ac1b9fdcb1506cf10f5cf84881a1`. The draft lists
+`8a6f9bbc745bfee7005f04054dd1ff8e` for that input. The cause remains
+unresolved. The library tests use a separate block test vector and GCM
+fixtures generated independently of this code.
 
 ## Design paper
 

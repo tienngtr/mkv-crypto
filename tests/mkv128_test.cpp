@@ -7,7 +7,7 @@
 namespace mkv::test {
 namespace {
 
-// MKV-128-256 block test vector also used by the reference implementation.
+// MKV-128-256 block known-answer vector.
 TEST(Mkv128, PortableBlockMatchesReferenceVector) {
     Key256 key;
     Block plaintext;

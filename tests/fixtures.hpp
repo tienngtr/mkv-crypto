@@ -2,7 +2,7 @@
 #ifndef INCLUDED_FIXTURES_HPP_ztxDZ4
 #define INCLUDED_FIXTURES_HPP_ztxDZ4
 
-// Synthetic regression fixtures independently generated with libmkvpp.
+// Synthetic regression fixtures generated independently of this code.
 struct Fixture {
     unsigned size;
     const char* ciphertext;

@@ -2,7 +2,7 @@
 
 A standalone, dependency-free C++20 library that aims to provide optimized
 implementations of the MKV-128 block cipher across many platforms and modes
-of operation. It grew out of the libmkvpp benchmarking work.
+of operation.
 
 The goal is to support additional architectures, operating systems and modes
 of operation over time.
