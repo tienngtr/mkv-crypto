@@ -137,12 +137,12 @@ void packets() {
                 candidates.push_back(std::make_unique<Gcm>(key, cipher, hash));
 
     for (unsigned size :
-         {1u,   63u,   64u,   65u,   79u,   80u,   81u,   239u,  240u,  241u,  255u,
-          256u, 257u,  495u,  496u,  497u,  511u,  512u,  513u,  575u,  576u,  577u,
-          768u, 1007u, 1008u, 1009u, 1023u, 1024u, 1025u, 1200u, 1536u, 2048u, 4097u}) {
+         {1u,    63u,   64u,   65u,   79u,   80u,   81u,   239u,  240u,  241u, 255u, 256u,
+          257u,  495u,  496u,  497u,  511u,  512u,  513u,  575u,  576u,  577u, 768u, 1007u,
+          1008u, 1009u, 1023u, 1024u, 1025u, 1200u, 1400u, 1536u, 2048u, 4097u}) {
         std::vector<Byte> expected(size);
         // Vary the AAD length and deliberately use unaligned input and output.
-        const auto associated = size % (aad.size() - 1);
+        const auto associated = size == 1400 ? 12 : size % (aad.size() - 1);
         nonce = {
             0xa5, 0, 0, 0, 0, 0, 0, 0, 0, 0, static_cast<Byte>(size >> 8), static_cast<Byte>(size)};
         Tag expected_tag;
@@ -189,7 +189,12 @@ void packets() {
 }
 } // namespace
 
-int main() try {
+int main(int argc, char** argv) try {
+    if (argc == 2 && std::string_view(argv[1]) == "--require-avx2") {
+        require(available(Cipher::avx2_prefix), "AVX2 prefix backend is required for this run");
+    } else {
+        require(argc == 1, "usage: mkv_tests [--require-avx2]");
+    }
     unsigned checked = 0;
     for (auto cipher : {Cipher::automatic, Cipher::scalar, Cipher::ssse3, Cipher::avx2,
                         Cipher::avx2_prefix, Cipher::gfni, Cipher::vbmi}) {

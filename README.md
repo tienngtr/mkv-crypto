@@ -157,6 +157,20 @@ cmake --build build --parallel
 build/mkv_bench 14263 > results.csv
 ```
 
+Use `--packet` to measure 1,400-byte packets with 12 bytes of AAD using the
+AVX2 prefix cipher with PCLMUL and VPCLMUL where available. The CSV reports
+sealing, valid opens, forged-tag rejection, and opens that construct and
+destroy the key context on every iteration. Use the same seed and CPU for
+the default and fast-reject builds. The individual trials use elapsed time.
+
+```sh
+cmake -S . -B build-fast -DCMAKE_BUILD_TYPE=Release -DMKV_BUILD_BENCHMARK=ON \
+  -DMKV_GCM_FAST_REJECT=ON
+cmake --build build-fast --parallel
+taskset -c 3 build/mkv_bench --packet 14263 > packet-default.csv
+taskset -c 3 build-fast/mkv_bench --packet 14263 > packet-fast-reject.csv
+```
+
 See [Ryzen 7 PRO 6850HS results](bench/ryzen-6850hs.csv) for a single-worker Linux
 run pinned with `taskset -c 3`. GCC 16.2.1, OpenSSL 4.1.0, six trials per case
 with at least 35 ms per trial, seed 14263. These figures measure the listed
