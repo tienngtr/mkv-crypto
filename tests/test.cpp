@@ -2,14 +2,19 @@
 #include "internal.hpp"
 
 #include <algorithm>
+#include <array>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <vector>
 
 namespace {
 using namespace mkv;
+
+constexpr std::array ciphers{Cipher::automatic,   Cipher::scalar, Cipher::ssse3, Cipher::avx2,
+                             Cipher::avx2_prefix, Cipher::gfni,   Cipher::vbmi};
 
 void require(bool good, const char* message) {
     if (!good)
@@ -222,14 +227,26 @@ void packets() {
 } // namespace
 
 int main(int argc, char** argv) try {
-    if (argc == 2 && std::string_view(argv[1]) == "--require-avx2") {
-        require(available(Cipher::avx2_prefix), "AVX2 prefix backend is required for this run");
-    } else {
-        require(argc == 1, "usage: mkv_tests [--require-avx2]");
+    for (int argument = 1; argument < argc; ++argument) {
+        const std::string_view option(argv[argument]);
+        if (option == "--require-avx2") {
+            require(available(Cipher::avx2_prefix), "AVX2 prefix backend is required for this run");
+        } else {
+            require(option == "--require-cipher" && argument + 1 < argc,
+                    "usage: mkv_tests [--require-avx2] [--require-cipher NAME]...");
+            const std::string_view required(argv[++argument]);
+            const auto cipher = std::ranges::find_if(ciphers, [=](Cipher candidate) {
+                return candidate != Cipher::automatic && required == name(candidate);
+            });
+            if (cipher == ciphers.end())
+                throw std::invalid_argument("unknown cipher backend: " + std::string(required));
+            if (!available(*cipher))
+                throw std::runtime_error("required cipher backend unavailable: " +
+                                         std::string(required));
+        }
     }
     unsigned checked = 0;
-    for (auto cipher : {Cipher::automatic, Cipher::scalar, Cipher::ssse3, Cipher::avx2,
-                        Cipher::avx2_prefix, Cipher::gfni, Cipher::vbmi}) {
+    for (auto cipher : ciphers) {
         for (auto hash : {Hash::scalar, Hash::pclmul, Hash::vpclmul}) {
             if (available(cipher) && available(hash)) {
                 test(cipher, hash);

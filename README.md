@@ -128,6 +128,14 @@ in-place opening recovers the plaintext and that failed authentication leaves
 the output untouched. Baseline and SSSE3 ran under QEMU. GFNI and VBMI ran under
 [Intel SDE](https://www.intel.com/content/www/us/en/download/684897/intel-software-development-emulator.html).
 
+Use `--require-cipher` to fail the test run when a requested backend is
+unavailable. For example, use an accelerated Release build to test both
+GFNI and VBMI under Intel SDE.
+
+```sh
+sde64 -icx -- build/mkv_tests --require-cipher gfni --require-cipher vbmi
+```
+
 The optional Memcheck probe checks key expansion and sealing for secret-dependent
 branches or addresses in backends supported by Memcheck’s CPU emulation.
 Local SDE trace comparisons checked instruction and memory-address sequences
@@ -162,11 +170,11 @@ cmake --build build --parallel
 build/mkv_bench 14263 > results.csv
 ```
 
-Use `--packet` to measure 1,400-byte packets with 12 bytes of AAD using the
-AVX2 prefix cipher with PCLMUL and VPCLMUL where available. The CSV reports
-sealing, valid opens, forged-tag rejection, and opens that construct and
-destroy the key context on every iteration. Use the same seed and CPU for
-the default and fast-reject builds. The individual trials use elapsed time.
+Use `--packet` to measure 1,400-byte packets with 12 bytes of AAD. The default
+uses the AVX2 prefix cipher with PCLMUL and VPCLMUL where available. The CSV
+reports sealing, valid opens, forged-tag rejection, and opens that construct
+and destroy the key context on every iteration. Use the same seed and CPU
+for the default and fast-reject builds. The individual trials use elapsed time.
 
 ```sh
 cmake -S . -B build-fast -DCMAKE_BUILD_TYPE=Release -DMKV_BUILD_BENCHMARK=ON \
@@ -174,6 +182,15 @@ cmake -S . -B build-fast -DCMAKE_BUILD_TYPE=Release -DMKV_BUILD_BENCHMARK=ON \
 cmake --build build-fast --parallel
 taskset -c 3 build/mkv_bench --packet 14263 > packet-default.csv
 taskset -c 3 build-fast/mkv_bench --packet 14263 > packet-fast-reject.csv
+```
+
+Repeat `--cipher` to interleave several backends in one run. Use `--hash`
+to hold the GHASH backend fixed. Explicit selections must be available on
+the CPU. Run timing comparisons natively on a host with the requested features.
+
+```sh
+taskset -c 3 build/mkv_bench --packet \
+  --cipher avx2-prefix --cipher gfni --cipher vbmi --hash pclmul 14263 > packet-ciphers.csv
 ```
 
 See [Ryzen 7 PRO 6850HS results](bench/ryzen-6850hs.csv) for a single-worker Linux

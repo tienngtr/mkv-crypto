@@ -2,6 +2,7 @@
 #include <openssl/evp.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <functional>
 #include <iomanip>
@@ -21,6 +22,54 @@ using namespace mkv;
 using Clock = std::chrono::steady_clock;
 using Operation = std::function<void(const Nonce&, const Byte*, Byte*, std::size_t, Tag&)>;
 using Aad = std::span<const Byte>;
+
+constexpr std::array ciphers{Cipher::scalar,      Cipher::ssse3, Cipher::avx2,
+                             Cipher::avx2_prefix, Cipher::gfni,  Cipher::vbmi};
+constexpr std::array hashes{Hash::scalar, Hash::pclmul, Hash::vpclmul};
+constexpr auto usage = "usage: mkv_bench [--packet [--cipher NAME]... [--hash NAME]] [seed]";
+
+struct PacketBackends {
+    std::vector<Cipher> ciphers;
+    Hash hash = Hash::automatic;
+};
+
+template <class Backend, std::size_t N>
+Backend parse_backend(std::string_view value, const std::array<Backend, N>& backends,
+                      const char* kind) {
+    const auto backend = std::ranges::find_if(backends, [=](auto b) { return value == name(b); });
+    if (backend == backends.end())
+        throw std::invalid_argument(std::string("unknown ") + kind +
+                                    " backend: " + std::string(value));
+    if (!available(*backend))
+        throw std::invalid_argument(std::string(kind) +
+                                    " backend unavailable: " + std::string(value));
+    return *backend;
+}
+
+PacketBackends parse_packet_backends(int& argument, int argc, char** argv) {
+    PacketBackends backends;
+    while (argument < argc && std::string_view(argv[argument]).starts_with("--")) {
+        const std::string_view option(argv[argument++]);
+        if (argument == argc || (option != "--cipher" && option != "--hash"))
+            throw std::invalid_argument(usage);
+        const std::string_view value(argv[argument++]);
+        if (option == "--cipher") {
+            const auto cipher = parse_backend(value, ciphers, "cipher");
+            if (std::ranges::find(backends.ciphers, cipher) != backends.ciphers.end())
+                throw std::invalid_argument("duplicate --cipher: " + std::string(value));
+            backends.ciphers.push_back(cipher);
+        } else {
+            if (backends.hash != Hash::automatic)
+                throw std::invalid_argument("--hash can only be given once");
+            backends.hash = parse_backend(value, hashes, "GHASH");
+        }
+    }
+    if (backends.ciphers.empty())
+        backends.ciphers.push_back(parse_backend("avx2-prefix", ciphers, "cipher"));
+    if (backends.hash == Hash::automatic && !available(Hash::pclmul))
+        throw std::invalid_argument("default packet GHASH is unavailable; select a --hash backend");
+    return backends;
+}
 
 enum class Work { seal, open, reject, open_with_key_setup };
 
@@ -143,8 +192,8 @@ Candidate mkv_candidate(const Key& key, Aad aad, Cipher cipher, Hash hash, Work 
             {}};
 }
 
-void run_case(std::size_t size, Work work, Aad aad, bool packet, unsigned rounds, int milliseconds,
-              std::mt19937& random) {
+void run_case(std::size_t size, Work work, Aad aad, const PacketBackends* packet, unsigned rounds,
+              int milliseconds, std::mt19937& random) {
     Key key{};
     // Synthetic keys, distinct across record sizes and operations.
     key[0] = static_cast<Byte>(work);
@@ -154,12 +203,16 @@ void run_case(std::size_t size, Work work, Aad aad, bool packet, unsigned rounds
     for (std::size_t i = 0; i < size; ++i)
         input[i] = static_cast<Byte>(7 + 13 * i);
     std::vector<Candidate> candidates;
-    for (auto cipher : {Cipher::scalar, Cipher::ssse3, Cipher::avx2, Cipher::avx2_prefix,
-                        Cipher::gfni, Cipher::vbmi}) {
-        if (!available(cipher) || (packet && cipher != Cipher::avx2_prefix))
+    const auto selected_ciphers =
+        packet ? std::span<const Cipher>(packet->ciphers) : std::span<const Cipher>(ciphers);
+    for (auto cipher : selected_ciphers) {
+        if (!available(cipher))
             continue;
-        for (auto hash : {Hash::scalar, Hash::pclmul, Hash::vpclmul}) {
-            if (!available(hash) || (packet && hash == Hash::scalar))
+        for (auto hash : hashes) {
+            if (!available(hash))
+                continue;
+            if (packet &&
+                (packet->hash == Hash::automatic ? hash == Hash::scalar : hash != packet->hash))
                 continue;
             candidates.push_back(mkv_candidate(key, aad, cipher, hash, work));
         }
@@ -227,11 +280,9 @@ void run_case(std::size_t size, Work work, Aad aad, bool packet, unsigned rounds
 int main(int argc, char** argv) try {
     int argument = 1;
     const bool packet = argc > argument && std::string_view(argv[argument]) == "--packet";
-    argument += packet;
+    const auto backends = packet ? parse_packet_backends(++argument, argc, argv) : PacketBackends{};
     if (argc > argument + 1)
-        throw std::invalid_argument("usage: mkv_bench [--packet] [32-bit decimal seed]");
-    if (packet && (!available(Cipher::avx2_prefix) || !available(Hash::pclmul)))
-        throw std::invalid_argument("--packet requires AVX2 and PCLMULQDQ backends");
+        throw std::invalid_argument(usage);
     std::uint32_t seed = 0;
     if (argc > argument) {
         std::string input(argv[argument]);
@@ -269,7 +320,8 @@ int main(int argc, char** argv) try {
         std::cout << ",trial_" << round << "_ns";
     std::cout << '\n';
     for (auto [size, work] : cases)
-        run_case(size, work, associated, packet, rounds, milliseconds, random);
+        run_case(size, work, associated, packet ? &backends : nullptr, rounds, milliseconds,
+                 random);
     return 0;
 } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

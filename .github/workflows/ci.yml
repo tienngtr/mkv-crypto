@@ -61,7 +61,7 @@ jobs:
           persist-credentials: false
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMKV_GCM_FAST_REJECT=ON
       - run: cmake --build build --parallel
-      - run: build/mkv_tests --require-avx2
+      - run: build/mkv_tests --require-cipher avx2-prefix
 
   scalar-only:
     runs-on: ubuntu-24.04
