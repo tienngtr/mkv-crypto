@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: MIT
+#include "fixtures.hpp"
+#include "gcm/state.hpp"
+#include "support.hpp"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+
+namespace mkv::test {
+namespace {
+
+struct FixtureInputs {
+    Key256 key;
+    Nonce nonce;
+    std::array<Byte, 20> aad;
+    FixtureInputs() {
+        for (unsigned i = 0; i < key.size(); ++i)
+            key[i] = static_cast<Byte>(i);
+        for (unsigned i = 0; i < nonce.size(); ++i)
+            nonce[i] = static_cast<Byte>(0x20 + i);
+        for (unsigned i = 0; i < aad.size(); ++i)
+            aad[i] = static_cast<Byte>(0x40 + i);
+    }
+    std::span<const Byte> aad_for(const Fixture& sample) const {
+        return std::span<const Byte>(aad).first(sample.size ? aad.size() : 0);
+    }
+};
+
+constexpr std::size_t max_fixture = 545;
+
+std::span<Byte> fixture_plaintext(const Fixture& sample, std::array<Byte, max_fixture>& buffer) {
+    for (unsigned i = 0; i < sample.size; ++i)
+        buffer[i] = static_cast<Byte>(7 + 13 * i);
+    return std::span<Byte>(buffer).first(sample.size);
+}
+
+TEST(Gcm, SealMatchesReferenceFixtures) {
+    const FixtureInputs in;
+    for_each_backend(in.key, [&](Cipher cipher, Ghash ghash, const Gcm& gcm) {
+        const Label label(cipher, ghash);
+        for (const auto& sample : fixtures) {
+            std::array<Byte, max_fixture> buffer, expected;
+            const auto data = fixture_plaintext(sample, buffer);
+            const auto tag = gcm.seal_in_place(in.nonce, data, in.aad_for(sample));
+            ASSERT_TRUE(tag.has_value()) << label.c_str() << " size " << sample.size;
+            EXPECT_TRUE(same_bytes(data, hex(sample.ciphertext, expected)))
+                << label.c_str() << " size " << sample.size;
+            EXPECT_TRUE(same_bytes(*tag, hex_array<16>(sample.tag)))
+                << label.c_str() << " size " << sample.size;
+        }
+    });
+}
+
+TEST(Gcm, OpenRecoversFixturePlaintextInPlace) {
+    const FixtureInputs in;
+    for_each_backend(in.key, [&](Cipher cipher, Ghash ghash, const Gcm& gcm) {
+        const Label label(cipher, ghash);
+        for (const auto& sample : fixtures) {
+            std::array<Byte, max_fixture> buffer, plaintext;
+            const auto data = std::span<Byte>(buffer).first(sample.size);
+            hex(sample.ciphertext, data);
+            EXPECT_TRUE(
+                gcm.open_in_place(in.nonce, data, hex_array<16>(sample.tag), in.aad_for(sample)))
+                << label.c_str() << " size " << sample.size;
+            EXPECT_TRUE(same_bytes(data, fixture_plaintext(sample, plaintext)))
+                << label.c_str() << " size " << sample.size;
+        }
+    });
+}
+
+TEST(Gcm, RejectsAlteredTagCiphertextAndAadWithoutWriting) {
+    const FixtureInputs in;
+    for_each_backend(in.key, [&](Cipher cipher, Ghash ghash, const Gcm& gcm) {
+        const Label label(cipher, ghash);
+        for (const auto& sample : fixtures) {
+            std::array<Byte, max_fixture> buffer, original;
+            const auto data = std::span<Byte>(buffer).first(sample.size);
+            hex(sample.ciphertext, data);
+            original = buffer;
+            const auto aad = in.aad_for(sample);
+            auto tag = hex_array<16>(sample.tag);
+            tag.back() ^= 1;
+            EXPECT_FALSE(gcm.open_in_place(in.nonce, data, tag, aad))
+                << label.c_str() << " forged tag, size " << sample.size;
+            EXPECT_EQ(buffer, original) << label.c_str() << " forged tag wrote output";
+            tag.back() ^= 1;
+            if (sample.size == 0)
+                continue;
+            data[0] ^= 1;
+            auto changed = buffer;
+            EXPECT_FALSE(gcm.open_in_place(in.nonce, data, tag, aad))
+                << label.c_str() << " altered ciphertext, size " << sample.size;
+            EXPECT_EQ(buffer, changed) << label.c_str() << " altered ciphertext wrote output";
+            buffer = original;
+            EXPECT_FALSE(gcm.open_in_place(in.nonce, data, tag, aad.first(aad.size() - 1)))
+                << label.c_str() << " altered AAD, size " << sample.size;
+            EXPECT_EQ(buffer, original) << label.c_str() << " altered AAD wrote output";
+        }
+    });
+}
+
+TEST(Gcm, RejectsInvalidBuffers) {
+    const Gcm gcm(Key256{});
+    const Nonce nonce{};
+    std::array<Byte, 64> bytes{};
+    const auto whole = std::span<Byte>(bytes);
+    EXPECT_FALSE(gcm.seal(nonce, whole.first(32), whole.last(31))) << "mismatched sizes";
+    EXPECT_FALSE(gcm.seal(nonce, whole.first(48), whole.last(48))) << "partial overlap";
+    EXPECT_FALSE(gcm.open(nonce, whole.first(48), whole.subspan(1, 48), Tag{}))
+        << "partial overlap in open";
+    EXPECT_TRUE(gcm.seal(nonce, whole.first(32), whole.last(32))) << "adjacent buffers";
+    EXPECT_TRUE(gcm.seal_in_place(nonce, {})) << "empty record";
+}
+
+TEST(Gcm, EnforcesLengthLimits) {
+    constexpr std::uint64_t max_payload = (std::uint64_t{0xffffffff} - 1) * 16;
+    EXPECT_TRUE(detail::gcm_lengths_valid(0, max_payload));
+    EXPECT_FALSE(detail::gcm_lengths_valid(0, max_payload + 1));
+    EXPECT_FALSE(detail::gcm_lengths_valid(std::uint64_t{1} << 61, 0));
+}
+
+TEST(Gcm, CopiesAreIndependentOfTheirSource) {
+    Key256 key{};
+    key[0] = 1;
+    const Nonce nonce{};
+    std::array<Byte, 100> data{};
+    std::optional<Gcm> original(std::in_place, key);
+    const auto tag = original->seal_in_place(nonce, data);
+    ASSERT_TRUE(tag.has_value());
+    Gcm copy = *original;
+    original.reset();
+    EXPECT_TRUE(copy.open_in_place(nonce, data, *tag));
+    Gcm assigned(Key256{});
+    assigned = copy;
+    EXPECT_EQ(assigned.seal_in_place(nonce, data), tag);
+}
+
+// Every implementation must agree with the portable one on packets around
+// batch and tail boundaries, with unaligned buffers, and must not write
+// outside its output.
+TEST(Gcm, PacketsMatchPortableImplementation) {
+    Key256 key{};
+    for (unsigned i = 0; i < key.size(); ++i)
+        key[i] = static_cast<Byte>(i * 13 + 71);
+    static std::array<Byte, 4098> input;
+    static std::array<Byte, 96> aad;
+    for (unsigned i = 0; i < input.size(); ++i)
+        input[i] = static_cast<Byte>((i * 137) ^ (i >> 3));
+    for (unsigned i = 0; i < aad.size(); ++i)
+        aad[i] = static_cast<Byte>(i * 19 + 11);
+    const auto portable = Gcm::create(key, Cipher::portable, Ghash::portable);
+    ASSERT_TRUE(portable.has_value());
+
+    for (unsigned size :
+         {1u,    63u,   64u,   65u,   79u,   80u,   81u,   239u,  240u,  241u, 255u, 256u,
+          257u,  495u,  496u,  497u,  511u,  512u,  513u,  575u,  576u,  577u, 768u, 1007u,
+          1008u, 1009u, 1023u, 1024u, 1025u, 1200u, 1400u, 1536u, 2048u, 4097u}) {
+        const auto associated =
+            std::span<const Byte>(aad).subspan(1, size == 1400 ? 12 : size % (aad.size() - 1));
+        const auto message = std::span<const Byte>(input).subspan(1, size);
+        const Nonce nonce{
+            0xa5, 0, 0, 0, 0, 0, 0, 0, 0, 0, static_cast<Byte>(size >> 8), static_cast<Byte>(size)};
+        static std::array<Byte, 4098> expected;
+        const auto expected_ciphertext = std::span<Byte>(expected).first(size);
+        const auto expected_tag = portable->seal(nonce, message, expected_ciphertext, associated);
+        ASSERT_TRUE(expected_tag.has_value());
+
+        const auto check = [&](const char* label, const Gcm& gcm) {
+            static std::array<Byte, 4100> ciphertext, plaintext;
+            ciphertext.fill(0xb3);
+            plaintext.fill(0xc7);
+            const auto sealed = std::span<Byte>(ciphertext).subspan(1, size);
+            const auto opened = std::span<Byte>(plaintext).subspan(1, size);
+            const auto tag = gcm.seal(nonce, message, sealed, associated);
+            ASSERT_TRUE(tag.has_value()) << label << " size " << size;
+            EXPECT_EQ(*tag, *expected_tag) << label << " size " << size;
+            EXPECT_TRUE(same_bytes(sealed, expected_ciphertext)) << label << " size " << size;
+            EXPECT_TRUE(ciphertext[0] == 0xb3 && ciphertext[size + 1] == 0xb3)
+                << label << " seal wrote outside, size " << size;
+            for (unsigned i = 0; i < tag->size(); ++i) {
+                auto forged = *tag;
+                forged[i] ^= 1;
+                EXPECT_FALSE(gcm.open(nonce, sealed, opened, forged, associated))
+                    << label << " forged byte " << i << ", size " << size;
+            }
+            EXPECT_TRUE(std::all_of(plaintext.begin(), plaintext.begin() + size + 2,
+                                    [](Byte x) { return x == 0xc7; }))
+                << label << " forgery wrote output, size " << size;
+            EXPECT_TRUE(gcm.open(nonce, sealed, opened, *tag, associated))
+                << label << " size " << size;
+            EXPECT_TRUE(same_bytes(opened, message)) << label << " size " << size;
+            EXPECT_TRUE(plaintext[0] == 0xc7 && plaintext[size + 1] == 0xc7)
+                << label << " open wrote outside, size " << size;
+            EXPECT_TRUE(gcm.open_in_place(nonce, sealed, *tag, associated))
+                << label << " in place, size " << size;
+            EXPECT_TRUE(same_bytes(sealed, message)) << label << " in place, size " << size;
+        };
+        check("automatic", Gcm(key));
+        for_each_backend(key, [&](Cipher cipher, Ghash ghash, const Gcm& gcm) {
+            check(Label(cipher, ghash).c_str(), gcm);
+        });
+    }
+}
+} // namespace
+} // namespace mkv::test

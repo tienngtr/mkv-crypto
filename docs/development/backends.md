@@ -26,8 +26,8 @@ inline assembly or compiler builtins except through `src/common/compiler.hpp`.
    feature detection.
 3. Select the sources and per-file compiler flags for the target in
    `CMakeLists.txt`, falling back to `src/arch/portable/` otherwise.
-4. Define a test macro like `MKV_ARCH_X86` if `tests/test.cpp` should check the
-   kernels directly, and add a CI job that runs the tests on the architecture.
+4. Add `tests/arch/<arch>_test.cpp` for direct kernel checks, compiled only
+   for that architecture, and add a CI job that runs the tests on it.
 
 The `mkv::Gcm` key context must fit in its fixed storage, which a
 `static_assert` in `src/gcm/gcm.cpp` checks.

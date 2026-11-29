@@ -86,13 +86,39 @@ endif()
 
 if(mkv_build_tests)
   enable_testing()
-  add_executable(mkv_tests tests/test.cpp)
-  target_include_directories(mkv_tests PRIVATE src)
-  if(mkv_arch STREQUAL "x86")
-    target_compile_definitions(mkv_tests PRIVATE MKV_ARCH_X86)
+  option(MKV_SYSTEM_GTEST "Use an installed GoogleTest instead of downloading it" OFF)
+  if(MKV_SYSTEM_GTEST)
+    find_package(GTest 1.14 CONFIG REQUIRED)
+  else()
+    include(FetchContent)
+    set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
+    set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+    # Match the runtime library CMake selects for MSVC targets.
+    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    if(EMSCRIPTEN)
+      set(gtest_disable_pthreads ON CACHE BOOL "" FORCE)
+    endif()
+    FetchContent_Declare(googletest
+      URL https://github.com/google/googletest/archive/refs/tags/v1.18.0.tar.gz
+      URL_HASH SHA256=6e3191c1455468b3fc35a417fb565c1c5071aee1b7e7f85e30cf48a98d37d8b5
+      DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    FetchContent_MakeAvailable(googletest)
   endif()
-  target_link_libraries(mkv_tests PRIVATE mkv::crypto)
-  add_test(NAME mkv_tests COMMAND mkv_tests)
+
+  add_executable(mkv_tests
+    tests/main.cpp
+    tests/backend_test.cpp
+    tests/gcm_test.cpp
+    tests/mkv128_test.cpp)
+  if(mkv_arch STREQUAL "x86")
+    target_sources(mkv_tests PRIVATE tests/arch/x86_test.cpp)
+  endif()
+  target_include_directories(mkv_tests PRIVATE src tests)
+  target_link_libraries(mkv_tests PRIVATE mkv::crypto GTest::gtest)
+  include(GoogleTest)
+  # Discover the test cases when CTest runs, which also works for
+  # cross-compiled tests through CMAKE_CROSSCOMPILING_EMULATOR.
+  gtest_discover_tests(mkv_tests DISCOVERY_MODE PRE_TEST)
 endif()
 
 option(MKV_INSTALL "Install the MKV Crypto library and CMake package" "${mkv_standalone}")

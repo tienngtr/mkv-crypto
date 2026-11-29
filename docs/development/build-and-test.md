@@ -27,6 +27,36 @@ use the portable ones.
 When using `add_subdirectory` from another project, set `MKV_BUILD_TESTS=ON`
 in the parent project to enable the tests.
 
+## Unit tests
+
+The unit tests use [GoogleTest](https://github.com/google/googletest). The
+configure step downloads a pinned release when tests are enabled. Set
+`MKV_SYSTEM_GTEST=ON` to use an installed GoogleTest instead, such as a
+distribution package. The library itself never depends on GoogleTest.
+
+CTest lists each test case separately. Run a subset directly with
+GoogleTest's filter, which helps under slow emulators.
+
+```sh
+build/mkv_tests --gtest_filter='Gcm.*'
+```
+
+| File | Covers |
+|---|---|
+| `tests/mkv128_test.cpp` | MKV-128 block function |
+| `tests/gcm_test.cpp` | GCM fixtures, rejection, argument checks and agreement with the portable implementation |
+| `tests/backend_test.cpp` | Implementation lists, availability and selection |
+| `tests/arch/<arch>_test.cpp` | Architecture kernels, compiled only for that architecture |
+| `tests/support.hpp` | Shared helpers, including iteration over every available implementation |
+
+Tests must stay portable to other test runners, such as Zephyr's Ztest and
+a minimal runner for bare-metal microcontrollers. Use only `TEST`, `TEST_F`,
+`GTEST_SKIP` and the `EXPECT_` and `ASSERT_` macros for booleans, equality
+and comparisons, with `<<` messages. Cover implementations with explicit
+loops instead of parameterized or typed tests, and do not use gMock, death
+tests or exception assertions. Prefer fixed-size buffers to the heap and
+iostreams in test code.
+
 ## Build variants
 
 Use separate build directories for the portable-only and fast-reject
@@ -71,11 +101,10 @@ ctest --test-dir build-android --output-on-failure
 ```
 
 For WebAssembly, configure through `emcmake`. CTest runs the tests with
-Node.js. Enable exceptions so that failing tests print their message.
+Node.js.
 
 ```sh
-emcmake cmake -S . -B build-wasm -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_CXX_FLAGS=-fexceptions -DCMAKE_EXE_LINKER_FLAGS=-fexceptions
+emcmake cmake -S . -B build-wasm -DCMAKE_BUILD_TYPE=Release
 cmake --build build-wasm --parallel
 ctest --test-dir build-wasm --output-on-failure
 ```
@@ -91,7 +120,7 @@ plaintext and that failed authentication leaves the output untouched.
 Baseline and SSSE3 ran under QEMU. GFNI and VBMI ran under
 [Intel SDE](https://www.intel.com/content/www/us/en/download/684897/intel-software-development-emulator.html).
 
-The tests run every implementation listed by `mkv::backend::ciphers()` and
+The unit tests run every implementation listed by `mkv::backend::ciphers()` and
 `mkv::backend::ghashes()` that the machine supports. Use `--require-cipher`
 or `--require-ghash` to fail the run when a named implementation is
 unavailable. For example, use an accelerated Release build to test both
