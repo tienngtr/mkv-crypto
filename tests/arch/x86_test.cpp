@@ -2,26 +2,33 @@
 // Direct checks of the x86 kernels against the portable MKV-128 code.
 #include "arch/x86/kernels.hpp"
 #include "support.hpp"
+#include "tcvn_vectors.hpp"
 
 #include <gtest/gtest.h>
 
 namespace mkv::test {
 namespace {
 
-TEST(X86, Ssse3BlockWithFoldedKeysMatchesReferenceVector) {
+// The SIMD key schedule gives the standard round keys before
+// fold_box_constant adapts them to the SIMD S-boxes.
+TEST(X86, Ssse3KeyScheduleMatchesTcvnA13) {
     if (!backend::available(Cipher::x86_ssse3))
         GTEST_SKIP() << "SSSE3 unavailable";
-    Key256 key;
-    Block plaintext;
-    for (unsigned i = 0; i < key.size(); ++i)
-        key[i] = static_cast<Byte>(i);
-    for (unsigned i = 0; i < plaintext.size(); ++i)
-        plaintext[i] = static_cast<Byte>(255 - 17 * i);
     detail::Schedule keys;
-    detail::expand(key, keys.data(), detail::ssse3_twice);
+    detail::expand(hex_array<32>(tcvn::a13_key), keys.data(), detail::ssse3_twice);
+    for (unsigned i = 0; i < detail::round_keys; ++i)
+        EXPECT_TRUE(same_bytes(keys[i], hex_array<16>(tcvn::a13_round_keys[i])))
+            << "round key " << i;
+}
+
+TEST(X86, Ssse3BlockWithFoldedKeysMatchesTcvnA13) {
+    if (!backend::available(Cipher::x86_ssse3))
+        GTEST_SKIP() << "SSSE3 unavailable";
+    detail::Schedule keys;
+    detail::expand(hex_array<32>(tcvn::a13_key), keys.data(), detail::ssse3_twice);
     detail::fold_box_constant(keys.data());
-    const auto ciphertext = detail::ssse3_block(keys.data(), plaintext);
-    EXPECT_TRUE(same_bytes(ciphertext, hex_array<16>("893f15625e29414002725c12781a7a34")));
+    const auto ciphertext = detail::ssse3_block(keys.data(), hex_array<16>(tcvn::a13_plaintext));
+    EXPECT_TRUE(same_bytes(ciphertext, hex_array<16>(tcvn::a13_ciphertext)));
 }
 
 TEST(X86, Avx2SboxMatchesDefinition) {

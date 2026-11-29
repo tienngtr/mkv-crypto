@@ -1,24 +1,26 @@
 // SPDX-License-Identifier: MIT
 #include "mkv128/mkv128.hpp"
 #include "support.hpp"
+#include "tcvn_vectors.hpp"
 
 #include <gtest/gtest.h>
 
 namespace mkv::test {
 namespace {
 
-// MKV-128-256 block known-answer vector.
-TEST(Mkv128, PortableBlockMatchesReferenceVector) {
-    Key256 key;
-    Block plaintext;
-    for (unsigned i = 0; i < key.size(); ++i)
-        key[i] = static_cast<Byte>(i);
-    for (unsigned i = 0; i < plaintext.size(); ++i)
-        plaintext[i] = static_cast<Byte>(255 - 17 * i);
+TEST(Mkv128, PortableKeyScheduleMatchesTcvnA13) {
     detail::Schedule keys;
-    detail::expand(key, keys.data(), detail::portable_twice);
-    const auto ciphertext = detail::portable_block(keys.data(), plaintext);
-    EXPECT_TRUE(same_bytes(ciphertext, hex_array<16>("893f15625e29414002725c12781a7a34")));
+    detail::expand(hex_array<32>(tcvn::a13_key), keys.data(), detail::portable_twice);
+    for (unsigned i = 0; i < detail::round_keys; ++i)
+        EXPECT_TRUE(same_bytes(keys[i], hex_array<16>(tcvn::a13_round_keys[i])))
+            << "round key " << i;
+}
+
+TEST(Mkv128, PortableBlockMatchesTcvnA13) {
+    detail::Schedule keys;
+    detail::expand(hex_array<32>(tcvn::a13_key), keys.data(), detail::portable_twice);
+    const auto ciphertext = detail::portable_block(keys.data(), hex_array<16>(tcvn::a13_plaintext));
+    EXPECT_TRUE(same_bytes(ciphertext, hex_array<16>(tcvn::a13_ciphertext)));
 }
 } // namespace
 } // namespace mkv::test
