@@ -17,7 +17,7 @@ struct Sse {
     static Vector byte(int b) { return _mm_set1_epi8(static_cast<char>(b)); }
     static Vector shr4(Vector x) { return _mm_srli_epi16(x, 4); }
     static Vector shl4(Vector x) { return _mm_slli_epi16(x, 4); }
-    static Vector table(const Tag& t) {
+    static Vector table(const Block& t) {
         return _mm_load_si128(reinterpret_cast<const __m128i*>(t.data()));
     }
     static constexpr unsigned width = 16;
@@ -47,7 +47,7 @@ struct Sse {
     }
 };
 
-__m128i load(const Tag& block) {
+__m128i load(const Block& block) {
     return _mm_loadu_si128(reinterpret_cast<const __m128i*>(block.data()));
 }
 
@@ -81,16 +81,16 @@ template <bool Canonical = false> __m128i layer(__m128i x, __m128i first, __m128
     return x ^ sum;
 }
 
-Tag save(__m128i x) {
-    Tag result;
+Block save(__m128i x) {
+    Block result;
     _mm_storeu_si128(reinterpret_cast<__m128i*>(result.data()), x);
     return result;
 }
 } // namespace
 
-Tag prepare_prefix(const Tag* keys, const Nonce& nonce) noexcept {
+Block prepare_prefix(const Block* keys, const Iv96& nonce) noexcept {
     auto cached = save(local(load(counter_block(nonce, 0)), load(keys[0]), load(keys[1])));
-    Tag next{};
+    Block next{};
     for (unsigned i = 0; i < 4; ++i)
         next[12 + i] = cached[i] ^ cached[4 + i] ^ cached[8 + i];
     next = save(local(load(next), load(keys[2]), load(keys[3])));
@@ -99,23 +99,23 @@ Tag prepare_prefix(const Tag* keys, const Nonce& nonce) noexcept {
     return cached;
 }
 
-Tag ssse3_twice(const Tag* constant, Tag state) noexcept {
+Block ssse3_twice(const Block* constant, Block state) noexcept {
     const auto zero = _mm_setzero_si128();
     return save(layer<true>(layer<true>(load(state), load(*constant), zero), zero, zero));
 }
 
-Tag ssse3_block(const Tag* schedule, Tag state) noexcept {
+Block ssse3_block(const Block* schedule, Block state) noexcept {
     auto x = load(state);
     for (unsigned round = 0; round < 18; round += 2)
         x = layer(x, load(schedule[round]), load(schedule[round + 1]));
     return save(x ^ load(schedule[18]));
 }
-void ssse3_ctr16(const Tag* keys, const Nonce& nonce, const Tag& prefix, std::uint32_t counter,
+void ssse3_ctr16(const Block* keys, const Iv96& nonce, const Block& prefix, std::uint32_t counter,
                  Byte* out, const Byte* in) noexcept {
     ctr_planes<Sse, false>(keys, nonce, prefix, counter, out, in);
 }
 
-void ssse3_prefix_ctr16(const Tag* keys, const Nonce& nonce, const Tag& prefix,
+void ssse3_prefix_ctr16(const Block* keys, const Iv96& nonce, const Block& prefix,
                         std::uint32_t counter, Byte* out, const Byte* in) noexcept {
     ctr_planes<Sse, true>(keys, nonce, prefix, counter, out, in);
 }

@@ -61,7 +61,7 @@ struct Vbmi {
 };
 } // namespace
 
-void vbmi_prefix_ctr64(const Tag* keys, const Nonce& nonce, const Tag& prefix,
+void vbmi_prefix_ctr64(const Block* keys, const Iv96& nonce, const Block& prefix,
                        std::uint32_t counter, Byte* out, const Byte* in) noexcept {
     ctr_planes<Vbmi, true>(keys, nonce, prefix, counter, out, in);
 }

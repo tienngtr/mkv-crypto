@@ -16,7 +16,7 @@ struct Avx2 {
     static Vector byte(int b) { return _mm256_set1_epi8(static_cast<char>(b)); }
     static Vector shr4(Vector x) { return _mm256_srli_epi16(x, 4); }
     static Vector shl4(Vector x) { return _mm256_slli_epi16(x, 4); }
-    static Vector table(const Tag& t) {
+    static Vector table(const Block& t) {
         return _mm256_broadcastsi128_si256(
             _mm_load_si128(reinterpret_cast<const __m128i*>(t.data())));
     }

@@ -1,13 +1,13 @@
 #include <mkv/gcm.hpp>
 
+#include <array>
+
 bool mkv_round_trip() {
-    const mkv::Gcm gcm(mkv::Key{});
-    const mkv::Nonce nonce{};
+    const mkv::Gcm gcm(mkv::Key256{});
+    const mkv::Gcm::Nonce nonce{};
     auto buffer = std::array<mkv::Byte, 545>{};
     buffer.front() = 17;
     const auto original = buffer;
-    mkv::Tag tag{};
-    return gcm.seal(nonce, nullptr, 0, buffer.data(), buffer.data(), buffer.size(), tag) &&
-           gcm.open(nonce, nullptr, 0, buffer.data(), buffer.data(), buffer.size(), tag) &&
-           buffer == original;
+    const auto tag = gcm.seal_in_place(nonce, buffer);
+    return tag && gcm.open_in_place(nonce, buffer, *tag) && buffer == original;
 }

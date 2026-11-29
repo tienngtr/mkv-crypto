@@ -1,60 +1,81 @@
 #pragma once
 
+#include <mkv/types.hpp>
+
 #include <array>
 #include <cstddef>
-#include <cstdint>
+#include <optional>
+#include <span>
 
 namespace mkv {
+namespace backend {
+// Defined in <mkv/backend.hpp>, which is needed only to choose a specific
+// implementation, for example in tests and benchmarks.
+enum class Cipher : std::uint8_t;
+enum class Ghash : std::uint8_t;
+} // namespace backend
 
-using Byte = std::uint8_t;
-using Key = std::array<Byte, 32>;
-using Nonce = std::array<Byte, 12>;
-using Tag = std::array<Byte, 16>;
-
-enum class Cipher { automatic, scalar, ssse3, avx2, avx2_prefix, gfni, vbmi };
-enum class Hash { automatic, scalar, pclmul, vpclmul };
-
-bool available(Cipher cipher) noexcept;
-bool available(Hash hash) noexcept;
-const char* name(Cipher cipher) noexcept;
-const char* name(Hash hash) noexcept;
-
-// A reusable MKV-128-256-GCM key. Supply a unique nonce for every seal with
-// the same key, including across instances and processes. The caller manages
-// nonce allocation. Concurrent calls are allowed on an initialized object.
+// GCM (NIST SP 800-38D) over MKV-128 with a 256-bit key, a 96-bit nonce and
+// a 128-bit tag.
 //
-// Buffers may be exactly in-place or disjoint. The nonce, tag and AAD must be separate
-// from the output. A null pointer is allowed for a zero-length buffer.
-// Failed authentication leaves the output untouched.
+// Supply a unique nonce for every seal with the same key, including across
+// objects and processes; the caller manages nonce allocation. A constructed
+// object is immutable, so concurrent calls on it are allowed. Copies share
+// no state, and the destructor wipes the key material.
+//
+// Input and output must be either the same buffer or disjoint. Pass the same
+// AAD, if any, to seal and open. Open verifies the full tag before writing
+// any plaintext and leaves the output untouched on failure.
 class Gcm {
   public:
-    explicit Gcm(const Key& key, Cipher cipher = Cipher::automatic, Hash hash = Hash::automatic);
+    using Nonce = std::array<Byte, 12>;
+    using Tag = std::array<Byte, 16>;
+
+    // Uses the fastest implementation available on this machine.
+    explicit Gcm(const Key256& key) noexcept;
+
+    // Uses the requested implementations. Returns nothing if either one is
+    // unavailable in this build or on this machine.
+    [[nodiscard]] static std::optional<Gcm> create(const Key256& key, backend::Cipher cipher,
+                                                   backend::Ghash ghash) noexcept;
+
+    Gcm(const Gcm& other) noexcept;
+    Gcm& operator=(const Gcm& other) noexcept;
     ~Gcm() noexcept;
-    Gcm(const Gcm&) = delete;
-    Gcm& operator=(const Gcm&) = delete;
 
-    bool seal(const Nonce& nonce, const Byte* aad, std::size_t aad_size, const Byte* plaintext,
-              Byte* ciphertext, std::size_t size, Tag& tag) const noexcept;
-    bool open(const Nonce& nonce, const Byte* aad, std::size_t aad_size, const Byte* ciphertext,
-              Byte* plaintext, std::size_t size, const Tag& tag) const noexcept;
+    // Encrypts plaintext into ciphertext, which must have the same size, and
+    // returns the tag. Returns nothing for invalid arguments: mismatched
+    // sizes, partially overlapping buffers or lengths beyond the GCM limits.
+    [[nodiscard]] std::optional<Tag> seal(const Nonce& nonce, std::span<const Byte> plaintext,
+                                          std::span<Byte> ciphertext,
+                                          std::span<const Byte> aad = {}) const noexcept;
+    [[nodiscard]] std::optional<Tag> seal_in_place(const Nonce& nonce, std::span<Byte> data,
+                                                   std::span<const Byte> aad = {}) const noexcept;
 
-    Cipher cipher() const noexcept { return cipher_; }
-    Hash hash() const noexcept { return hash_; }
+    // Verifies the tag and decrypts ciphertext into plaintext, which must
+    // have the same size. Returns false for a wrong tag or invalid arguments.
+    [[nodiscard]] bool open(const Nonce& nonce, std::span<const Byte> ciphertext,
+                            std::span<Byte> plaintext, const Tag& tag,
+                            std::span<const Byte> aad = {}) const noexcept;
+    [[nodiscard]] bool open_in_place(const Nonce& nonce, std::span<Byte> data, const Tag& tag,
+                                     std::span<const Byte> aad = {}) const noexcept;
+
+    // The implementations in use. See <mkv/backend.hpp>.
+    [[nodiscard]] backend::Cipher cipher() const noexcept;
+    [[nodiscard]] backend::Ghash ghash() const noexcept;
+
+    // Only Gcm can make a Passkey; this constructor lets create() build its
+    // result in place.
+    class Passkey {
+        friend class Gcm;
+        Passkey() = default;
+    };
+    explicit Gcm(Passkey) noexcept {}
 
   private:
-    alignas(16) std::array<Tag, 19> keys_;
-    alignas(16) std::array<Tag, 4> powers_;
-    Cipher cipher_;
-    Hash hash_;
-    using Block = Tag (*)(const Tag*, Tag) noexcept;
-    using Bulk = void (*)(const Tag*, const Nonce&, const Tag&, std::uint32_t, Byte*,
-                          const Byte*) noexcept;
-    using Update = void (*)(Tag&, const Tag*, const Byte*, std::size_t) noexcept;
-    Block block_;
-    [[maybe_unused]] Bulk bulk_;
-    Update update_;
-
-    Tag authenticate(const Byte*, std::size_t, const Byte*, std::size_t) const noexcept;
-    void ctr(const Nonce&, const Byte*, Byte*, std::size_t, Tag* tag_mask = nullptr) const noexcept;
+    // Opaque key context. Its size is fixed so that adding implementations
+    // does not change the layout of this class.
+    static constexpr std::size_t storage_size = 512;
+    alignas(64) std::byte storage_[storage_size];
 };
 } // namespace mkv

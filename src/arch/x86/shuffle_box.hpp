@@ -5,7 +5,7 @@
 namespace mkv::detail {
 
 struct BoxTables {
-    Tag log1{}, log11{}, log13{}, inverse{}, exp1{}, exp11{};
+    Block log1{}, log11{}, log13{}, inverse{}, exp1{}, exp11{};
     constexpr BoxTables() {
         // A saturated sum and the subsequent subtraction of 15 both preserve
         // the high bit of a zero operand, so PSHUFB zeros that product.

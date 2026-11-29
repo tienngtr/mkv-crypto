@@ -1,7 +1,11 @@
 #pragma once
 // The MKV-128 block cipher shared by every mode: S-box arithmetic, key
 // schedule and portable block functions.
-#include <mkv/gcm.hpp>
+#include <mkv/types.hpp>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
 
 namespace mkv::detail {
 
@@ -33,27 +37,31 @@ constexpr Byte box(Byte x) {
     return static_cast<Byte>((high_part << 4) ^ low_part ^ 1);
 }
 
-void expand(const Key& key, Tag* schedule, Tag (*encrypt)(const Tag*, Tag) noexcept) noexcept;
-Tag scalar_twice(const Tag*, Tag) noexcept;
-Tag ssse3_twice(const Tag*, Tag) noexcept;
-Tag scalar_block(const Tag*, Tag) noexcept;
-Tag ssse3_block(const Tag*, Tag) noexcept;
-inline void fold_box_constant(Tag* keys) noexcept {
-    // Both linear layers preserve a uniform byte of 0x01. Absorb the output
-    // offset of each S-box layer in the next key, including final whitening.
-    for (unsigned round = 1; round <= 18; ++round)
-        for (auto& byte : keys[round])
-            byte ^= 1;
-}
+// MKV-128-256 has 9 round pairs and a final whitening key.
+constexpr unsigned round_keys = 19;
+using Schedule = std::array<Block, round_keys>;
 
-inline Tag xor_block(Tag left, const Tag& right) noexcept {
+// Applies two rounds keyed by (*first, zero, zero, zero) to a block. The key
+// schedule uses it, so implementations may pass a faster equivalent.
+using DoubleRound = Block (*)(const Block* first, Block) noexcept;
+using BlockFunction = Block (*)(const Block* schedule, Block) noexcept;
+
+void expand(const Key256& key, Block* schedule, DoubleRound double_round) noexcept;
+Block portable_twice(const Block*, Block) noexcept;
+Block portable_block(const Block* schedule, Block) noexcept;
+
+inline Block xor_block(Block left, const Block& right) noexcept {
     for (std::size_t i = 0; i < left.size(); ++i)
         left[i] ^= right[i];
     return left;
 }
 
-inline Tag counter_block(const Nonce& nonce, std::uint32_t count) noexcept {
-    Tag block{};
+// A 96-bit IV followed by a 32-bit big-endian block counter, as in the
+// inc32 counter blocks of NIST SP 800-38D. The CTR kernels use this layout.
+using Iv96 = std::array<Byte, 12>;
+
+inline Block counter_block(const Iv96& nonce, std::uint32_t count) noexcept {
+    Block block{};
     for (std::size_t i = 0; i < nonce.size(); ++i)
         block[i] = nonce[i];
     for (unsigned i = 0; i < 4; ++i)

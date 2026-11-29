@@ -88,7 +88,7 @@ struct Gfni : Avx2 {
 };
 } // namespace
 
-void gfni_prefix_ctr32(const Tag* keys, const Nonce& nonce, const Tag& prefix,
+void gfni_prefix_ctr32(const Block* keys, const Iv96& nonce, const Block& prefix,
                        std::uint32_t counter, Byte* out, const Byte* in) noexcept {
     ctr_planes<Gfni, true>(keys, nonce, prefix, counter, out, in);
 }

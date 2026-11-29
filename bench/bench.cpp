@@ -1,3 +1,4 @@
+#include <mkv/backend.hpp>
 #include <mkv/gcm.hpp>
 #include <openssl/evp.h>
 
@@ -19,28 +20,30 @@
 
 namespace {
 using namespace mkv;
+using backend::Cipher;
+using backend::Ghash;
+using Nonce = Gcm::Nonce;
+using Tag = Gcm::Tag;
+using Key = Key256;
 using Clock = std::chrono::steady_clock;
 using Operation = std::function<void(const Nonce&, const Byte*, Byte*, std::size_t, Tag&)>;
 using Aad = std::span<const Byte>;
 
-constexpr std::array ciphers{Cipher::scalar,      Cipher::ssse3, Cipher::avx2,
-                             Cipher::avx2_prefix, Cipher::gfni,  Cipher::vbmi};
-constexpr std::array hashes{Hash::scalar, Hash::pclmul, Hash::vpclmul};
 constexpr auto usage = "usage: mkv_bench [--packet [--cipher NAME]... [--hash NAME]] [seed]";
 
 struct PacketBackends {
     std::vector<Cipher> ciphers;
-    Hash hash = Hash::automatic;
+    Ghash hash = Ghash::automatic;
 };
 
-template <class Backend, std::size_t N>
-Backend parse_backend(std::string_view value, const std::array<Backend, N>& backends,
-                      const char* kind) {
-    const auto backend = std::ranges::find_if(backends, [=](auto b) { return value == name(b); });
+template <class Backend>
+Backend parse_backend(std::string_view value, std::span<const Backend> backends, const char* kind) {
+    const auto backend =
+        std::ranges::find_if(backends, [=](auto b) { return value == backend::name(b); });
     if (backend == backends.end())
         throw std::invalid_argument(std::string("unknown ") + kind +
                                     " backend: " + std::string(value));
-    if (!available(*backend))
+    if (!backend::available(*backend))
         throw std::invalid_argument(std::string(kind) +
                                     " backend unavailable: " + std::string(value));
     return *backend;
@@ -54,19 +57,19 @@ PacketBackends parse_packet_backends(int& argument, int argc, char** argv) {
             throw std::invalid_argument(usage);
         const std::string_view value(argv[argument++]);
         if (option == "--cipher") {
-            const auto cipher = parse_backend(value, ciphers, "cipher");
+            const auto cipher = parse_backend(value, backend::ciphers(), "cipher");
             if (std::ranges::find(backends.ciphers, cipher) != backends.ciphers.end())
                 throw std::invalid_argument("duplicate --cipher: " + std::string(value));
             backends.ciphers.push_back(cipher);
         } else {
-            if (backends.hash != Hash::automatic)
+            if (backends.hash != Ghash::automatic)
                 throw std::invalid_argument("--hash can only be given once");
-            backends.hash = parse_backend(value, hashes, "GHASH");
+            backends.hash = parse_backend(value, backend::ghashes(), "GHASH");
         }
     }
     if (backends.ciphers.empty())
-        backends.ciphers.push_back(parse_backend("avx2-prefix", ciphers, "cipher"));
-    if (backends.hash == Hash::automatic && !available(Hash::pclmul))
+        backends.ciphers.push_back(parse_backend("x86-avx2-prefix", backend::ciphers(), "cipher"));
+    if (backends.hash == Ghash::automatic && !backend::available(Ghash::x86_pclmul))
         throw std::invalid_argument("default packet GHASH is unavailable; select a --hash backend");
     return backends;
 }
@@ -163,27 +166,29 @@ double measure(Candidate& candidate, Work work, const std::vector<Byte>& input,
     return std::chrono::duration<double, std::nano>(stop - start).count() / double(records);
 }
 
-Candidate mkv_candidate(const Key& key, Aad aad, Cipher cipher, Hash hash, Work work) {
-    const auto gcm = std::make_shared<Gcm>(key, cipher, hash);
+Candidate mkv_candidate(const Key& key, Aad aad, Cipher cipher, Ghash hash, Work work) {
+    const auto gcm = std::make_shared<Gcm>(*Gcm::create(key, cipher, hash));
     Operation seal = [gcm, aad](const Nonce& nonce, const Byte* in, Byte* out, std::size_t size,
                                 Tag& tag) {
-        require(gcm->seal(nonce, aad.data(), aad.size(), in, out, size, tag));
+        const auto sealed = gcm->seal(nonce, {in, size}, {out, size}, aad);
+        require(sealed.has_value());
+        tag = *sealed;
     };
     Operation run = seal;
     if (work == Work::open_with_key_setup) {
         run = [key, cipher, hash, aad](const Nonce& nonce, const Byte* in, Byte* out,
                                        std::size_t size, Tag& tag) {
-            const Gcm context(key, cipher, hash);
-            require(context.open(nonce, aad.data(), aad.size(), in, out, size, tag));
+            const auto context = Gcm::create(key, cipher, hash);
+            require(context->open(nonce, {in, size}, {out, size}, tag, aad));
         };
     } else if (work != Work::seal) {
         const bool expect_valid = work == Work::open;
         run = [gcm, aad, expect_valid](const Nonce& nonce, const Byte* in, Byte* out,
                                        std::size_t size, Tag& tag) {
-            require(gcm->open(nonce, aad.data(), aad.size(), in, out, size, tag) == expect_valid);
+            require(gcm->open(nonce, {in, size}, {out, size}, tag, aad) == expect_valid);
         };
     }
-    return {std::string(name(cipher)) + "+" + name(hash),
+    return {std::string(backend::name(cipher)) + "+" + std::string(backend::name(hash)),
             std::move(seal),
             std::move(run),
             {},
@@ -204,15 +209,15 @@ void run_case(std::size_t size, Work work, Aad aad, const PacketBackends* packet
         input[i] = static_cast<Byte>(7 + 13 * i);
     std::vector<Candidate> candidates;
     const auto selected_ciphers =
-        packet ? std::span<const Cipher>(packet->ciphers) : std::span<const Cipher>(ciphers);
+        packet ? std::span<const Cipher>(packet->ciphers) : backend::ciphers();
     for (auto cipher : selected_ciphers) {
-        if (!available(cipher))
+        if (!backend::available(cipher))
             continue;
-        for (auto hash : hashes) {
-            if (!available(hash))
+        for (auto hash : backend::ghashes()) {
+            if (!backend::available(hash))
                 continue;
             if (packet &&
-                (packet->hash == Hash::automatic ? hash == Hash::scalar : hash != packet->hash))
+                (packet->hash == Ghash::automatic ? hash == Ghash::portable : hash != packet->hash))
                 continue;
             candidates.push_back(mkv_candidate(key, aad, cipher, hash, work));
         }

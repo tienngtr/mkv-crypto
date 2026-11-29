@@ -16,7 +16,7 @@ V reverse_bits(V x) {
 
 } // namespace
 
-void pclmul_powers(Tag* powers) noexcept {
+void pclmul_powers(Block* powers) noexcept {
     auto base = reverse_bits(load(powers[0].data()));
     auto adj = base;
     for (unsigned i = 0; i < 4; ++i) {
@@ -26,7 +26,7 @@ void pclmul_powers(Tag* powers) noexcept {
     }
 }
 
-void pclmul_hash(Tag& state, const Tag* powers, const Byte* data, std::size_t count) noexcept {
+void pclmul_hash(Block& state, const Block* powers, const Byte* data, std::size_t count) noexcept {
     auto value = reverse_bits(load(state.data()));
     const auto h1 = load(powers[0].data());
     const auto h2 = load(powers[1].data());

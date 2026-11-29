@@ -2,7 +2,7 @@
 #include "arch/x86/kernels.hpp"
 
 namespace mkv::detail {
-template <class Ops> void transform(typename Ops::Vector* state, unsigned word, const Tag* keys) {
+template <class Ops> void transform(typename Ops::Vector* state, unsigned word, const Block* keys) {
     typename Ops::Vector substituted[4];
     for (unsigned i = 0; i < 4; ++i) {
         unsigned rotated = (word + i) & 3;
@@ -42,7 +42,7 @@ void transpose_step(typename Ops::Vector (&out)[16], const typename Ops::Vector 
     }
 }
 template <class Ops, bool Cached>
-void ctr_planes(const Tag* keys, const Nonce& nonce, const Tag& prefix, std::uint32_t counter,
+void ctr_planes(const Block* keys, const Iv96& nonce, const Block& prefix, std::uint32_t counter,
                 Byte* out, const Byte* in) noexcept {
     // Each vector represents one byte of independent counter blocks.
     typename Ops::Vector state[16];

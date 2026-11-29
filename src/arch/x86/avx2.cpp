@@ -167,7 +167,7 @@ MKV_INLINE void counter_planes(__m256i* planes, std::uint32_t counter) {
     }
 }
 
-void prefix_ctr32(const Wide* keys, const Tag& prefix, std::uint32_t counter, Byte* out,
+void prefix_ctr32(const Wide* keys, const Block& prefix, std::uint32_t counter, Byte* out,
                   const Byte* in) noexcept {
     const auto mask = _mm256_set1_epi8(15);
     const Box box;
@@ -210,12 +210,12 @@ void prefix_ctr32(const Wide* keys, const Tag& prefix, std::uint32_t counter, By
 }
 } // namespace
 
-void avx2_ctr32(const Tag* keys, const Nonce& nonce, const Tag& prefix, std::uint32_t counter,
+void avx2_ctr32(const Block* keys, const Iv96& nonce, const Block& prefix, std::uint32_t counter,
                 Byte* out, const Byte* in) noexcept {
     ctr_planes<Avx, false>(keys, nonce, prefix, counter, out, in);
 }
 
-void avx2_wide_keys(const Tag* keys, std::uint32_t* wide) noexcept {
+void avx2_wide_keys(const Block* keys, std::uint32_t* wide) noexcept {
     for (unsigned r = 0; r < 19; ++r) {
         auto key = _mm_loadu_si128(reinterpret_cast<const __m128i*>(keys[r].data()));
         // Second key of each round pair absorbs the LFSR offset of xtime_offset.
@@ -234,12 +234,12 @@ void avx2_wide_keys(const Tag* keys, std::uint32_t* wide) noexcept {
     }
 }
 
-void avx2_wide_ctr32(const std::uint32_t* wide, const Tag& prefix, std::uint32_t counter, Byte* out,
-                     const Byte* in) noexcept {
+void avx2_wide_ctr32(const std::uint32_t* wide, const Block& prefix, std::uint32_t counter,
+                     Byte* out, const Byte* in) noexcept {
     prefix_ctr32(wide, prefix, counter, out, in);
 }
 
-void avx2_prefix_ctr32(const Tag* keys, const Nonce&, const Tag& prefix, std::uint32_t counter,
+void avx2_prefix_ctr32(const Block* keys, const Iv96&, const Block& prefix, std::uint32_t counter,
                        Byte* out, const Byte* in) noexcept {
     alignas(32) std::uint32_t wide[16 * 19];
     avx2_wide_keys(keys, wide);

@@ -3,8 +3,8 @@
 namespace mkv::detail {
 namespace {
 
-Tag round(Tag input, const Tag& first, const Tag& second) noexcept {
-    Tag words;
+Block round(Block input, const Block& first, const Block& second) noexcept {
+    Block words;
     for (unsigned word = 0; word < 4; ++word) {
         Byte x[4];
         for (unsigned i = 0; i < 4; ++i) {
@@ -32,11 +32,11 @@ Tag round(Tag input, const Tag& first, const Tag& second) noexcept {
 }
 } // namespace
 
-Tag scalar_twice(const Tag* schedule, Tag state) noexcept {
-    return round(round(state, schedule[0], Tag{}), Tag{}, Tag{});
+Block portable_twice(const Block* schedule, Block state) noexcept {
+    return round(round(state, schedule[0], Block{}), Block{}, Block{});
 }
 
-Tag scalar_block(const Tag* schedule, Tag state) noexcept {
+Block portable_block(const Block* schedule, Block state) noexcept {
     for (unsigned i = 0; i < 18; i += 2)
         state = round(state, schedule[i], schedule[i + 1]);
     return xor_block(state, schedule[18]);

@@ -60,20 +60,28 @@ and [compiler flags for other build systems](docs/development/build-and-test.md#
 ```cpp
 #include <mkv/gcm.hpp>
 
-// key and nonce are initialized by the caller. Each seal needs a unique nonce
-// under its key. This example operates in-place on an existing byte buffer.
-bool encrypt_record(const mkv::Gcm& gcm, const mkv::Nonce& nonce,
-                    mkv::Byte* buffer, std::size_t size, mkv::Tag& tag) {
-    return gcm.seal(nonce, nullptr, 0, buffer, buffer, size, tag);
-}
+// The caller initializes the key and allocates nonces. Each seal needs a
+// unique nonce under its key.
+const mkv::Gcm gcm(key);
+
+// Encrypt a record in place and get the detached tag. AAD is optional.
+std::optional<mkv::Gcm::Tag> tag = gcm.seal_in_place(nonce, record, header);
+
+// Verify and decrypt. On failure the record is left untouched.
+if (!gcm.open_in_place(nonce, record, *tag, header))
+    reject();
 ```
 
-Construct `mkv::Gcm gcm(key)` to select backends at runtime. You can also pass
-a `mkv::Cipher` and `mkv::Hash` explicitly. `mkv::available` checks support
-before construction. Pass AAD, if used, identically to `seal` and `open`.
-Use disjoint or exactly in-place input/output buffers, and keep the nonce,
-AAD and detached tag separate from the output. `open` verifies the full tag
-before writing any plaintext. The caller owns nonce allocation.
+`mkv::Gcm(key)` picks the fastest implementation for the machine and never
+throws. Buffers are `std::span`s of `mkv::Byte`. `seal` and `open` also take
+separate input and output spans of equal size, which must be disjoint or
+exactly the same buffer. `seal` returns no tag for invalid arguments.
+`mkv::Gcm` objects are copyable, immutable after construction and safe to use
+from several threads.
+
+To select a specific implementation, for example in tests and benchmarks,
+include `<mkv/backend.hpp>` and call `mkv::Gcm::create(key, cipher, ghash)`.
+It returns `std::nullopt` when the requested implementation is unavailable.
 
 This is experimental cryptographic software and has had no independent
 security audit.

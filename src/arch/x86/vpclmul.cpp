@@ -14,7 +14,7 @@ __m256i reverse_bits(__m256i x) noexcept {
 V fold(__m256i x) noexcept { return _mm256_castsi256_si128(x) ^ _mm256_extracti128_si256(x, 1); }
 } // namespace
 
-void vpclmul_hash(Tag& state, const Tag* powers, const Byte* data, std::size_t count) noexcept {
+void vpclmul_hash(Block& state, const Block* powers, const Byte* data, std::size_t count) noexcept {
     // AAD, final blocks and short records stay on the 128-bit path.
     if (count < 4) {
         pclmul_hash(state, powers, data, count);

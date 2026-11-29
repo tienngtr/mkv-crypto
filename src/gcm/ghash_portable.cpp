@@ -3,7 +3,7 @@
 
 namespace mkv::detail {
 // NIST bit ordering, with the polynomial and accumulator in two 64-bit limbs.
-void scalar_hash(Tag& value, const Tag* h, const Byte* data, std::size_t blocks) noexcept {
+void portable_ghash(Block& value, const Block* h, const Byte* data, std::size_t blocks) noexcept {
     auto hi = load_be64(value.data());
     auto lo = load_be64(value.data() + 8);
     const auto h_hi = load_be64(h[0].data());
