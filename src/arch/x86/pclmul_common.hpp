@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #ifndef INCLUDED_ARCH_X86_PCLMUL_COMMON_HPP_q66UB0
 #define INCLUDED_ARCH_X86_PCLMUL_COMMON_HPP_q66UB0
 #include "arch/x86/kernels.hpp"

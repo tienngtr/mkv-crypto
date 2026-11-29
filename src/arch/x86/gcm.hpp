@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #ifndef INCLUDED_ARCH_X86_GCM_HPP_FHGtnk
 #define INCLUDED_ARCH_X86_GCM_HPP_FHGtnk
 #include "gcm/state.hpp"

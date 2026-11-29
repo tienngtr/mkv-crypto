@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #include <mkv/gcm.hpp>
 
 #include <array>

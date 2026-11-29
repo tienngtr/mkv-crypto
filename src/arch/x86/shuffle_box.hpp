@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #ifndef INCLUDED_ARCH_X86_SHUFFLE_BOX_HPP_MIF5vV
 #define INCLUDED_ARCH_X86_SHUFFLE_BOX_HPP_MIF5vV
 #include "arch/x86/kernels.hpp"

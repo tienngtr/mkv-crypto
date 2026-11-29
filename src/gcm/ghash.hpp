@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #ifndef INCLUDED_GCM_GHASH_HPP_KBGPO0
 #define INCLUDED_GCM_GHASH_HPP_KBGPO0
 #include "mkv128/mkv128.hpp"

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 cmake_minimum_required(VERSION 3.20)
 project(mkv_crypto VERSION 0.1.0 LANGUAGES CXX)
 

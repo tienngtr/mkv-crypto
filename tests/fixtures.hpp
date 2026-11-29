@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #ifndef INCLUDED_FIXTURES_HPP_ztxDZ4
 #define INCLUDED_FIXTURES_HPP_ztxDZ4
 

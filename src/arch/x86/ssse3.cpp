@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #include "arch/x86/byte_planes.hpp"
 #include "arch/x86/shuffle_box.hpp"
 

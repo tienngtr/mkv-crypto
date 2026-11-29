@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #ifndef INCLUDED_MKV128_MKV128_HPP_qqdeLd
 #define INCLUDED_MKV128_MKV128_HPP_qqdeLd
 // The MKV-128 block cipher shared by every mode: S-box arithmetic, key

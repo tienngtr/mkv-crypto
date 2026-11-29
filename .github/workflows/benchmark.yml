@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 name: Benchmark
 # Manually triggered benchmarks on a hosted runner. Runner CPUs vary between
 # runs and share their host, so compare backends within one run rather than

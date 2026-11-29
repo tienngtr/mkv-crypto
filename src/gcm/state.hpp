@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #ifndef INCLUDED_GCM_STATE_HPP_sXpgFV
 #define INCLUDED_GCM_STATE_HPP_sXpgFV
 // Internal key context behind mkv::Gcm and the hooks through which an

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #ifndef INCLUDED_ARCH_X86_AVX2_OPS_HPP_vbqAqB
 #define INCLUDED_ARCH_X86_AVX2_OPS_HPP_vbqAqB
 #include "arch/x86/shuffle_box.hpp"

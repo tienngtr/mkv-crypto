@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #ifndef INCLUDED_COMMON_COMPILER_HPP_YkZosb
 #define INCLUDED_COMMON_COMPILER_HPP_YkZosb
 // Compiler-specific primitives used by the portable code. Each one has a

@@ -17,6 +17,13 @@ CI checks formatting with the clang-format version pinned in the
 [CI workflow](../../.github/workflows/ci.yml). If another version formats
 differently, follow CI and update the pin when moving to a newer release.
 
+### License comments
+
+Start every source, build and configuration file with an SPDX license
+identifier in its comment syntax, such as `// SPDX-License-Identifier: MIT`
+for C++ or `# SPDX-License-Identifier: MIT` for CMake and YAML. Put the
+identifier before a header's include guard.
+
 ### Header guards
 
 Use include guards instead of `#pragma once`, which is not part of standard
@@ -26,7 +33,7 @@ digits. Public header paths start at `mkv/`, and internal and test header
 paths start below `src/` or `tests/`. Close the guard with a comment.
 
 ```cpp
-// include/mkv/gcm.hpp
+// SPDX-License-Identifier: MIT
 #ifndef INCLUDED_MKV_GCM_HPP_8S93HA
 #define INCLUDED_MKV_GCM_HPP_8S93HA
 ...

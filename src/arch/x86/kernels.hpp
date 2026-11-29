@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #ifndef INCLUDED_ARCH_X86_KERNELS_HPP_nKYrkY
 #define INCLUDED_ARCH_X86_KERNELS_HPP_nKYrkY
 // x86-64 MKV-128 and GHASH kernels. Each is compiled with the instruction

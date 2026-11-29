@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #include "arch/dispatch.hpp"
 #include "common/compiler.hpp"
 #include "gcm/state.hpp"

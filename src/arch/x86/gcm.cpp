@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // GCM batching for the x86-64 SIMD ciphers. Compiled for baseline x86-64;
 // the kernels it calls are selected only after runtime detection.
 #include "arch/x86/gcm.hpp"

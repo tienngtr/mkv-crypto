@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #ifndef INCLUDED_ARCH_X86_GFNI_MATRIX_HPP_OnvIkX
 #define INCLUDED_ARCH_X86_GFNI_MATRIX_HPP_OnvIkX
 #include "arch/x86/kernels.hpp"

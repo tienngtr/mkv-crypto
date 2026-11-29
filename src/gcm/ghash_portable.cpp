@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #include "common/compiler.hpp"
 #include "gcm/ghash.hpp"
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #ifndef INCLUDED_ARCH_X86_BYTE_PLANES_HPP_TVJdkk
 #define INCLUDED_ARCH_X86_BYTE_PLANES_HPP_TVJdkk
 #include "arch/x86/kernels.hpp"

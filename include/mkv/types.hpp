@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #ifndef INCLUDED_MKV_TYPES_HPP_AJHXcS
 #define INCLUDED_MKV_TYPES_HPP_AJHXcS
 

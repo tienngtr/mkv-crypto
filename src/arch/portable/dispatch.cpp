@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Dispatch for builds without architecture-specific implementations.
 #include "arch/dispatch.hpp"
 
