@@ -1,3 +1,4 @@
+#include "common/compiler.hpp"
 #include "internal.hpp"
 
 #include <algorithm>
@@ -25,20 +26,7 @@ void encode_length(Byte* out, std::uint64_t bits) noexcept {
         out[i] = static_cast<Byte>(bits >> (56 - 8 * i));
 }
 
-void wipe(void* address, std::size_t size) noexcept {
-    auto out = static_cast<volatile Byte*>(address);
-    while (size--)
-        *out++ = 0;
-}
-
 #ifndef MKV_GCM_SCALAR_ONLY
-// Fast wipe of stack buffers on the packet path. The asm barrier keeps the
-// compiler from eliding the stores to a dead object.
-void clear(void* address, std::size_t size) noexcept {
-    std::memset(address, 0, size);
-    asm volatile("" : : "r"(address) : "memory");
-}
-
 void xor_bytes(Byte* out, const Byte* in, const Byte* stream, std::size_t size) noexcept {
     std::size_t i = 0;
     for (; i + 16 <= size; i += 16) {
@@ -182,8 +170,8 @@ Gcm::Gcm(const Key& key, Cipher cipher, Hash hash)
 }
 
 Gcm::~Gcm() noexcept {
-    wipe(keys_.data(), sizeof(keys_));
-    wipe(powers_.data(), sizeof(powers_));
+    detail::secure_zero(keys_.data(), sizeof(keys_));
+    detail::secure_zero(powers_.data(), sizeof(powers_));
 }
 
 Tag Gcm::authenticate(const Byte* aad, std::size_t aad_size, const Byte* data,
@@ -339,8 +327,8 @@ bool Gcm::open(const Nonce& nonce, const Byte* aad, std::size_t aad_size, const 
                 }
             }
         }
-        clear(wide, sizeof(wide));
-        clear(stream.data(), stream.size());
+        detail::secure_zero(wide, sizeof(wide));
+        detail::secure_zero(stream.data(), stream.size());
         return good;
     }
     const auto expected = detail::xor_block(authenticate(aad, aad_size, ciphertext, size),
@@ -355,8 +343,7 @@ bool Gcm::open(const Nonce& nonce, const Byte* aad, std::size_t aad_size, const 
     for (std::size_t i = 0; i < tag.size(); ++i)
         difference |= hash[i] ^ mask[i] ^ tag[i];
     // Require the complete reduction before using the authentication result.
-    asm("" : "+r"(difference));
-    if (difference != 0)
+    if (detail::value_barrier(difference) != 0)
         return false;
 #endif
     ctr(nonce, ciphertext, plaintext, size);

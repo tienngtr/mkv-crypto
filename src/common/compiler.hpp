@@ -1,0 +1,59 @@
+#pragma once
+// Compiler-specific primitives used by the portable code. Each one has a
+// GNU-compatible (GCC, Clang) implementation and a fallback for other
+// compilers such as MSVC.
+
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+
+#if defined(__GNUC__) || defined(__clang__)
+#define MKV_GNU_COMPATIBLE 1
+#define MKV_INLINE inline __attribute__((always_inline))
+#elif defined(_MSC_VER)
+#define MKV_INLINE __forceinline
+#else
+#define MKV_INLINE inline
+#endif
+
+namespace mkv::detail {
+
+// Returns x unchanged while hiding its value from the optimizer, so that
+// fixed-work mask arithmetic is not turned back into secret-dependent
+// branches.
+template <class T> MKV_INLINE T value_barrier(T x) noexcept {
+#ifdef MKV_GNU_COMPATIBLE
+    asm("" : "+r"(x));
+    return x;
+#else
+    volatile T copy = x;
+    return copy;
+#endif
+}
+
+// Zeroes memory in a way the compiler cannot elide for dead objects.
+inline void secure_zero(void* address, std::size_t size) noexcept {
+#ifdef MKV_GNU_COMPATIBLE
+    std::memset(address, 0, size);
+    asm volatile("" : : "r"(address) : "memory");
+#else
+    auto out = static_cast<volatile unsigned char*>(address);
+    while (size--)
+        *out++ = 0;
+#endif
+}
+
+// Byte-order independent big-endian loads and stores. GCC and Clang compile
+// these to a single load or store with a byte swap where available.
+inline std::uint64_t load_be64(const std::uint8_t* bytes) noexcept {
+    std::uint64_t value = 0;
+    for (unsigned i = 0; i < 8; ++i)
+        value = (value << 8) | bytes[i];
+    return value;
+}
+
+inline void store_be64(std::uint8_t* bytes, std::uint64_t value) noexcept {
+    for (unsigned i = 0; i < 8; ++i)
+        bytes[i] = static_cast<std::uint8_t>(value >> (56 - 8 * i));
+}
+} // namespace mkv::detail

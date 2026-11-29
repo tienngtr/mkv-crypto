@@ -1,7 +1,6 @@
 #include "avx2_ops.hpp"
 #include "byte_planes.hpp"
-
-#include <cstring>
+#include "common/compiler.hpp"
 
 namespace mkv::detail {
 namespace {
@@ -26,8 +25,6 @@ struct WideTables {
     }
 };
 alignas(32) constexpr WideTables wide{};
-
-#define MKV_INLINE inline __attribute__((always_inline))
 
 MKV_INLINE __m256i load32(const Byte* p) {
     return _mm256_load_si256(reinterpret_cast<const __m256i*>(p));
@@ -248,8 +245,7 @@ void avx2_prefix_ctr32(const Tag* keys, const Nonce&, const Tag& prefix, std::ui
     avx2_wide_keys(keys, wide);
     prefix_ctr32(wide, prefix, counter, out, in);
     // Do not leave the replicated round keys on the stack.
-    std::memset(wide, 0, sizeof(wide));
-    asm volatile("" : : "r"(wide) : "memory");
+    secure_zero(wide, sizeof(wide));
 }
 
 // Exhaustive check of the AVX2 S-box against the reference definition.

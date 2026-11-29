@@ -1,6 +1,6 @@
+#include "common/compiler.hpp"
 #include "internal.hpp"
 #include <algorithm>
-#include <cstring>
 
 namespace mkv::detail {
 namespace {
@@ -71,36 +71,22 @@ void expand(const Key& key, Tag* schedule, Tag (*double_round)(const Tag*, Tag) 
     schedule[18] = first;
 }
 
-namespace {
-std::uint64_t load_be(const Byte* bytes) noexcept {
-    std::uint64_t limb;
-    std::memcpy(&limb, bytes, sizeof(limb));
-    return __builtin_bswap64(limb);
-}
-
-void store_be(Byte* bytes, std::uint64_t limb) noexcept {
-    limb = __builtin_bswap64(limb);
-    std::memcpy(bytes, &limb, sizeof(limb));
-}
-} // namespace
-
 // NIST bit ordering, with the polynomial and accumulator in two 64-bit limbs.
 void scalar_hash(Tag& value, const Tag* h, const Byte* data, std::size_t blocks) noexcept {
-    auto hi = load_be(value.data());
-    auto lo = load_be(value.data() + 8);
-    const auto h_hi = load_be(h[0].data());
-    const auto h_lo = load_be(h[0].data() + 8);
+    auto hi = load_be64(value.data());
+    auto lo = load_be64(value.data() + 8);
+    const auto h_hi = load_be64(h[0].data());
+    const auto h_lo = load_be64(h[0].data() + 8);
     while (blocks--) {
-        const auto x_hi = hi ^ load_be(data);
-        const auto x_lo = lo ^ load_be(data + 8);
+        const auto x_hi = hi ^ load_be64(data);
+        const auto x_lo = lo ^ load_be64(data + 8);
         auto v_hi = h_hi;
         auto v_lo = h_lo;
         hi = lo = 0;
         for (auto bits : {x_hi, x_lo}) {
             for (unsigned i = 0; i < 64; ++i) {
-                auto mask = std::uint64_t{0} - (bits >> 63);
                 // Keep Clang from converting the masked XOR to a branch.
-                asm("" : "+r"(mask));
+                const auto mask = value_barrier(std::uint64_t{0} - (bits >> 63));
                 hi ^= v_hi & mask;
                 lo ^= v_lo & mask;
                 const auto carry = std::uint64_t{0} - (v_lo & 1);
@@ -111,7 +97,7 @@ void scalar_hash(Tag& value, const Tag* h, const Byte* data, std::size_t blocks)
         }
         data += 16;
     }
-    store_be(value.data(), hi);
-    store_be(value.data() + 8, lo);
+    store_be64(value.data(), hi);
+    store_be64(value.data() + 8, lo);
 }
 } // namespace mkv::detail
