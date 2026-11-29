@@ -14,7 +14,7 @@ add_library(mkv_gcm STATIC
 add_library(mkv::gcm ALIAS mkv_gcm)
 target_include_directories(mkv_gcm PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")
-target_compile_features(mkv_gcm PUBLIC cxx_std_17)
+target_compile_features(mkv_gcm PUBLIC cxx_std_20)
 target_compile_options(mkv_gcm PRIVATE -Wall -Wextra -Wpedantic -march=x86-64)
 # Keep the optional instructions out of the baseline dispatch paths.
 set_target_properties(mkv_gcm PROPERTIES

@@ -1,6 +1,6 @@
 # MKV-128-256-GCM for x86-64
 
-A standalone C++17 implementation of MKV-GCM with 128-bit blocks, a 256-bit
+A standalone C++20 implementation of MKV-GCM with 128-bit blocks, a 256-bit
 key, a 96-bit nonce and a 128-bit tag. The library has no external dependency.
 It grew out of the libmkvpp benchmarking work. This repository contains the
 x86 implementation and synthetic test fixtures. The reference implementation
@@ -30,10 +30,10 @@ decryption. All backends use one caller thread.
 
 ## Use as a library
 
-Use CMake 3.20 or later, GCC or Clang, and an x86-64 target. Linux is the tested
-platform. The public API is in `<mkv/gcm.hpp>`. Both integration methods provide
-the `mkv::gcm` static library target, which can also be linked into a shared
-library.
+Use CMake 3.20 or later, a C++20-capable GCC or Clang, and an x86-64 target.
+Linux is the tested platform. The public API is in `<mkv/gcm.hpp>`. Both
+integration methods provide the `mkv::gcm` static library target, which can
+also be linked into a shared library.
 
 `add_subdirectory` compiles the sources as part of your project. For example,
 put the checkout in `third_party/mkv-gcm-x86` and link your existing target.
@@ -63,7 +63,7 @@ find_package(mkv_gcm 0.1 CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE mkv::gcm)
 ```
 
-With another build system, compile the `src/*.cpp` files as separate C++17
+With another build system, compile the `src/*.cpp` files as separate C++20
 translation units and expose the `include/` directory. Use `-march=x86-64`
 for every source file and add the following flags by file to preserve runtime
 dispatch. OpenSSL is used by the optional benchmark.
@@ -124,7 +124,7 @@ across different keys and data on the GFNI, VBMI and VPCLMUL paths. Static
 linking lets Valgrind run on Linux systems with stripped loader symbols.
 
 ```sh
-c++ -O2 -static -std=c++17 -Iinclude tests/taint.cpp build/libmkv_gcm.a \
+c++ -O2 -static -std=c++20 -Iinclude tests/taint.cpp build/libmkv_gcm.a \
   -o build/mkv_taint
 valgrind --error-exitcode=1 build/mkv_taint
 ```
