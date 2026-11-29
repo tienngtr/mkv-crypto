@@ -48,6 +48,35 @@ taskset -c 3 build/mkv_bench --packet \
   --hash x86-pclmul 14263 > packet-ciphers.csv
 ```
 
+## Kernel cycle estimates
+
+`bench/kernel_cycles.py` estimates the cycles per block of single x86 CTR
+kernels on CPUs you do not have. It traces one kernel call under
+[Intel SDE](https://www.intel.com/content/www/us/en/download/684897/intel-software-development-emulator.html),
+removes the control flow and runs the dynamic instruction stream through
+`llvm-mca` for each CPU model. The benchmark build includes the
+`mkv_kernel_cycles` driver it traces.
+
+```sh
+cmake --build build --target mkv_kernel_cycles
+SDE=/opt/intel-sde/sde64 bench/kernel_cycles.py build/mkv_kernel_cycles \
+  --cpu graniterapids --cpu znver4 --kernel avx2-prefix --kernel vbmi
+```
+
+The estimates assume L1 hits and perfect branch prediction, and llvm-mca's
+CPU models are approximate. On a Ryzen 7 PRO 6850HS (Zen 3+), the `znver3`
+estimates were 12–15% below measured cycles for the SSSE3 and AVX2 kernels,
+and they missed a 10% AVX2 gain from scheduling four words at a time. Use
+them to rank variants and to find the bottleneck (`llvm-mca
+-bottleneck-analysis` on a file kept with `--keep`), then confirm on real
+hardware. For kernels the host supports, count cycles directly:
+
+```sh
+perf stat -e cycles:u build/mkv_kernel_cycles avx2-prefix 300000
+```
+
+Divide by the call count and the block count that the driver prints.
+
 ## Recorded results
 
 The Ryzen 7 PRO 6850HS results come from a single-worker Linux run pinned with
