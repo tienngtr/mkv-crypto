@@ -18,6 +18,8 @@ integration. It also runs the tests on these targets:
   with the x86 implementations, all built with the NDK
 - WebAssembly built with Emscripten and run under Node.js
 - Linux on riscv64 and on s390x (big-endian) under QEMU
+- the unit tests under AddressSanitizer and UndefinedBehaviorSanitizer, with
+  GCC and Clang, for the x86 and portable-only builds
 - Windows with MSVC and macOS with Apple Clang on arm64
 
 The configure step reports which implementations it selected. x86-64 targets

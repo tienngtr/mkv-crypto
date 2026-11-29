@@ -84,6 +84,29 @@ jobs:
             -DCMAKE_CXX_FLAGS="-fno-exceptions -fno-rtti"
           cmake --build build-noexcept --parallel
 
+  # AddressSanitizer and UndefinedBehaviorSanitizer over the unit tests, for
+  # the x86 and portable builds.
+  sanitizers:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++, clang++]
+        portable: [OFF, ON]
+    env:
+      CXX: ${{ matrix.compiler }}
+      SANITIZE: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DMKV_PORTABLE_ONLY=${{ matrix.portable }} \
+            -DCMAKE_CXX_FLAGS="$SANITIZE" -DCMAKE_EXE_LINKER_FLAGS="$SANITIZE"
+      - run: cmake --build build --parallel
+      - run: ctest --test-dir build --output-on-failure
+
   # Portable builds for Linux on other architectures, run under QEMU user
   # emulation. s390x is the big-endian target.
   cross:
