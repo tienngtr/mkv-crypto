@@ -107,6 +107,29 @@ jobs:
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
 
+  # A short differential fuzzing run of every implementation available on
+  # the runner against the portable one.
+  fuzz:
+    runs-on: ubuntu-24.04
+    env:
+      CXX: clang++
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=OFF \
+            -DMKV_BUILD_FUZZERS=ON
+          cmake --build build --parallel
+      - run: |
+          mkdir -p corpus artifacts
+          build/mkv_fuzz_gcm -max_total_time=300 -artifact_prefix=artifacts/ corpus
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-artifacts-${{ github.run_id }}
+          path: artifacts/
+
   # Portable builds for Linux on other architectures, run under QEMU user
   # emulation. s390x is the big-endian target.
   cross:

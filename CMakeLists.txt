@@ -145,6 +145,21 @@ if(MKV_INSTALL)
     DESTINATION "${mkv_package_dir}")
 endif()
 
+option(MKV_BUILD_FUZZERS "Build the libFuzzer targets (Clang only)" OFF)
+if(MKV_BUILD_FUZZERS)
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR "MKV_BUILD_FUZZERS requires Clang with libFuzzer")
+  endif()
+  # Instrument the library for coverage and check it with sanitizers too.
+  set(mkv_fuzz_sanitizers address,undefined)
+  target_compile_options(mkv_crypto PRIVATE
+    -fsanitize=fuzzer-no-link,${mkv_fuzz_sanitizers} -fno-omit-frame-pointer)
+  add_executable(mkv_fuzz_gcm fuzz/gcm_fuzz.cpp)
+  target_link_libraries(mkv_fuzz_gcm PRIVATE mkv::crypto)
+  target_compile_options(mkv_fuzz_gcm PRIVATE -fsanitize=fuzzer,${mkv_fuzz_sanitizers})
+  target_link_options(mkv_fuzz_gcm PRIVATE -fsanitize=fuzzer,${mkv_fuzz_sanitizers})
+endif()
+
 option(MKV_BUILD_BENCHMARK "Build the OpenSSL comparison benchmark" OFF)
 if(MKV_BUILD_BENCHMARK)
   find_package(OpenSSL REQUIRED COMPONENTS Crypto)

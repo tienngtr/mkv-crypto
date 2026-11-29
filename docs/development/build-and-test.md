@@ -20,6 +20,7 @@ integration. It also runs the tests on these targets:
 - Linux on riscv64 and on s390x (big-endian) under QEMU
 - the unit tests under AddressSanitizer and UndefinedBehaviorSanitizer, with
   GCC and Clang, for the x86 and portable-only builds
+- a five-minute run of the GCM fuzzer
 - Windows with MSVC and macOS with Apple Clang on arm64
 
 The configure step reports which implementations it selected. x86-64 targets
@@ -110,6 +111,30 @@ emcmake cmake -S . -B build-wasm -DCMAKE_BUILD_TYPE=Release
 cmake --build build-wasm --parallel
 ctest --test-dir build-wasm --output-on-failure
 ```
+
+## Fuzzing
+
+`fuzz/gcm_fuzz.cpp` is a differential libFuzzer target. For every
+implementation available on the machine, it checks that sealing matches
+the portable implementation, that opening recovers the message, that a
+single flipped bit in the tag or ciphertext is rejected without writing
+output, and that in-place calls match. The input chooses the key, nonce,
+AAD, message length up to 4,200 bytes and buffer alignment, so SIMD batch
+and tail sizes are reached early. Building it requires Clang, and it also
+instruments the library with AddressSanitizer and
+UndefinedBehaviorSanitizer.
+
+```sh
+CXX=clang++ cmake -S . -B build-fuzz -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DBUILD_TESTING=OFF -DMKV_BUILD_FUZZERS=ON
+cmake --build build-fuzz --parallel
+mkdir -p corpus
+build-fuzz/mkv_fuzz_gcm -max_total_time=600 corpus
+```
+
+Run it under Intel SDE to cover GFNI and AVX-512 VBMI on machines without
+them. A failing input is saved as `crash-*` and can be replayed by passing
+the file to the fuzzer.
 
 ## Backend validation
 
