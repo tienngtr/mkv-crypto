@@ -83,22 +83,18 @@ jobs:
             -DCMAKE_CXX_FLAGS="-fno-exceptions -fno-rtti"
           cmake --build build-noexcept --parallel
 
-  # Portable builds for other architectures, run under QEMU user emulation.
-  # s390x covers a big-endian target and arm a 32-bit one.
+  # Portable builds for Linux on other architectures, run under QEMU user
+  # emulation. s390x is the big-endian target.
   cross:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         include:
-          - processor: aarch64
-            triple: aarch64-linux-gnu
           - processor: riscv64
             triple: riscv64-linux-gnu
           - processor: s390x
             triple: s390x-linux-gnu
-          - processor: arm
-            triple: arm-linux-gnueabihf
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -114,6 +110,73 @@ jobs:
             -DCMAKE_CROSSCOMPILING_EMULATOR=qemu-${{ matrix.processor }}
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
+
+  # Static Android test binaries from the runner's NDK. The Arm ABIs run
+  # under QEMU user emulation and x86_64 runs natively with the x86 code.
+  android:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            emulator: qemu-aarch64
+          - abi: armeabi-v7a
+            emulator: qemu-arm
+          - abi: x86_64
+            require: --require-cipher x86-avx2-prefix --require-ghash x86-pclmul
+    env:
+      EMULATOR: ${{ matrix.emulator }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - if: matrix.emulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user
+      - run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=24 \
+            -DCMAKE_EXE_LINKER_FLAGS=-static \
+            ${EMULATOR:+-DCMAKE_CROSSCOMPILING_EMULATOR=$EMULATOR}
+      - run: cmake --build build --parallel
+      - run: ctest --test-dir build --output-on-failure
+      - if: matrix.require
+        run: build/mkv_tests ${{ matrix.require }}
+
+  # WebAssembly for the web, run under the Node.js that emsdk installs.
+  emscripten:
+    runs-on: ubuntu-24.04
+    env:
+      EMSDK_VERSION: 7.0.0
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install Emscripten
+        run: |
+          git clone --depth 1 --branch "$EMSDK_VERSION" \
+            https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
+      # The test runner reports failures through exceptions, which
+      # Emscripten does not catch by default.
+      - name: Test
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          emcmake cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_FLAGS=-fexceptions -DCMAKE_EXE_LINKER_FLAGS=-fexceptions
+          cmake --build build --parallel
+          ctest --test-dir build --output-on-failure
+      - name: Test vendored source integration with default flags
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          emcmake cmake -S tests/consumer -B build-vendored -DCMAKE_BUILD_TYPE=Release \
+            -DMKV_SOURCE_DIR="${GITHUB_WORKSPACE}"
+          cmake --build build-vendored --parallel
+          ctest --test-dir build-vendored --output-on-failure
 
   # MSVC and Apple Clang on arm64 both use the portable implementations.
   native:

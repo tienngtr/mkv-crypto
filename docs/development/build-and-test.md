@@ -12,9 +12,13 @@ ctest --test-dir build --output-on-failure
 Set `CXX=g++` or `CXX=clang++` when configuring a fresh build directory to
 select a compiler. The [CI workflow](../../.github/workflows/ci.yml) runs
 both compilers and also checks vendored source and installed-package
-integration. It also runs the portable build for aarch64, riscv64, s390x
-(big-endian) and 32-bit Arm under QEMU, with MSVC on Windows and with Apple
-Clang on macOS.
+integration. It also runs the tests on these targets:
+
+- Android arm64-v8a and armeabi-v7a under QEMU, and Android x86_64 natively
+  with the x86 implementations, all built with the NDK
+- WebAssembly built with Emscripten and run under Node.js
+- Linux on riscv64 and on s390x (big-endian) under QEMU
+- Windows with MSVC and macOS with Apple Clang on arm64
 
 The configure step reports which implementations it selected. x86-64 targets
 with a GNU-style compiler driver use the x86 implementations. Other targets
@@ -48,6 +52,32 @@ cmake -S . -B build-fast -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
   -DMKV_GCM_FAST_REJECT=ON
 cmake --build build-fast --parallel
 build-fast/mkv_tests --require-cipher x86-avx2-prefix
+```
+
+### Testing other targets locally
+
+Static test binaries for other architectures run under QEMU user emulation
+(`qemu-aarch64`, `qemu-arm`). For Android, configure with the NDK toolchain
+file and let CTest use the emulator.
+
+```sh
+cmake -S . -B build-android -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK/build/cmake/android.toolchain.cmake" \
+  -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=24 \
+  -DCMAKE_EXE_LINKER_FLAGS=-static \
+  -DCMAKE_CROSSCOMPILING_EMULATOR=qemu-aarch64
+cmake --build build-android --parallel
+ctest --test-dir build-android --output-on-failure
+```
+
+For WebAssembly, configure through `emcmake`. CTest runs the tests with
+Node.js. Enable exceptions so that failing tests print their message.
+
+```sh
+emcmake cmake -S . -B build-wasm -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CXX_FLAGS=-fexceptions -DCMAKE_EXE_LINKER_FLAGS=-fexceptions
+cmake --build build-wasm --parallel
+ctest --test-dir build-wasm --output-on-failure
 ```
 
 ## Backend validation
