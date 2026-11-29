@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-#include "arch/x86/byte_planes.hpp"
 #include "arch/x86/gfni_matrix.hpp"
+#include "arch/x86/prefix_planes.hpp"
 #include <immintrin.h>
 
 namespace mkv::detail {
@@ -17,20 +17,38 @@ alignas(64) constexpr auto boxes = make_boxes();
 struct Vbmi {
     using Vector = __m512i;
     static constexpr unsigned width = 64;
+    static constexpr bool xtime_offset = false;
 
     static Vector byte(int b) { return _mm512_set1_epi8(static_cast<char>(b)); }
+    static Vector key(const std::uint32_t* p) { return _mm512_set1_epi32(static_cast<int>(*p)); }
+    static Vector add(Vector a, Vector b) { return _mm512_add_epi8(a, b); }
     static Vector load_lanes(const Byte* data) { return _mm512_load_si512(data); }
-    static Vector xtime(Vector x) {
-        return _mm512_gf2p8affine_epi64_epi8(
-            x, _mm512_set1_epi64(static_cast<long long>(xtime_matrix)), 0);
+    // high + 1 in lanes where byte0 wrapped around below low, high elsewhere.
+    static Vector carry_plane(Vector byte0, Vector low, unsigned high) {
+        const auto base = byte(static_cast<int>(high));
+        return _mm512_mask_add_epi8(base, _mm512_cmplt_epu8_mask(byte0, low), base, byte(1));
     }
-    static Vector substitute(Vector x) {
+
+    // The S-box table in four registers, and the xtime matrix, for the whole
+    // batch. The empty asm keeps the compiler from re-loading them.
+    Vector box0, box1, box2, box3, xtime_matrix_;
+    MKV_INLINE Vbmi()
+        : box0(load_lanes(boxes.data())), box1(load_lanes(boxes.data() + 64)),
+          box2(load_lanes(boxes.data() + 128)), box3(load_lanes(boxes.data() + 192)),
+          xtime_matrix_(_mm512_set1_epi64(static_cast<long long>(xtime_matrix))) {
+        asm("" : "+v"(box0), "+v"(box1), "+v"(box2), "+v"(box3), "+v"(xtime_matrix_));
+    }
+    MKV_INLINE Vector xtime(Vector x) const {
+        return _mm512_gf2p8affine_epi64_epi8(x, xtime_matrix_, 0);
+    }
+    MKV_INLINE Vector substitute(Vector x) const {
         // Each permute uses the low seven bits within one pair of registers.
-        // The top bit chooses the half using a mask register.
-        const auto low =
-            _mm512_permutex2var_epi8(load_lanes(boxes.data()), x, load_lanes(boxes.data() + 64));
-        const auto high = _mm512_permutex2var_epi8(load_lanes(boxes.data() + 128), x,
-                                                   load_lanes(boxes.data() + 192));
+        // The top bit chooses the half using a mask register. Two masked
+        // VPERMI2B into x would avoid the table copies that VPERMT2B needs,
+        // but llvm-mca predicts it slower on Sapphire and Granite Rapids,
+        // where the permutes are three micro-ops and the copies are free.
+        const auto low = _mm512_permutex2var_epi8(box0, x, box1);
+        const auto high = _mm512_permutex2var_epi8(box2, x, box3);
         return _mm512_mask_blend_epi8(_mm512_movepi8_mask(x), low, high);
     }
     template <unsigned Group, bool High> static Vector unpack(Vector a, Vector b) {
@@ -62,8 +80,13 @@ struct Vbmi {
 };
 } // namespace
 
-void vbmi_prefix_ctr64(const Block* keys, const Iv96& nonce, const Block& prefix,
-                       std::uint32_t counter, Byte* out, const Byte* in) noexcept {
-    ctr_planes<Vbmi, true>(keys, nonce, prefix, counter, out, in);
+void vbmi_prefix_ctr64(const Block* keys, const Iv96&, const Block& prefix, std::uint32_t counter,
+                       Byte* out, const Byte* in) noexcept {
+    prefix_ctr_from_keys<Vbmi>(keys, prefix, counter, out, in);
+}
+
+void vbmi_wide_ctr64(const std::uint32_t* wide, const Block& prefix, std::uint32_t counter,
+                     Byte* out, const Byte* in) noexcept {
+    prefix_ctr(Vbmi(), wide, prefix, counter, out, in);
 }
 } // namespace mkv::detail

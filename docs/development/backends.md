@@ -67,9 +67,10 @@ A cached CTR batch reuses three nonce-dependent word transformations in its
 first round pair and one in its second. Full batches XOR data while writing
 blocks out of the SIMD registers. Sealing can compute the tag mask from a
 spare counter lane. Opening verifies the full tag before writing any plaintext.
-For AVX2 prefix opens of at least 256 bytes, the default build computes the tag
-mask and the first 31 payload keystream blocks in one batch. This speeds up
-valid packets and adds work to rejection. The fast-reject variant computes
+For the AVX2 prefix, GFNI and AVX-512 VBMI ciphers, opens of at least half a
+batch (256 or 512 bytes) compute the tag mask and the first 31 or 63 payload
+keystream blocks in one batch in the default build. This speeds up valid
+packets and adds work to rejection. The fast-reject variant computes
 the tag mask separately and generates payload keystream after authentication
 succeeds. All backends use one caller thread. To enable fast rejection, see
 [Build variants](build-and-test.md#build-variants).

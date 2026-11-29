@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "arch/x86/avx2_ops.hpp"
-#include "arch/x86/byte_planes.hpp"
 #include "arch/x86/gfni_matrix.hpp"
+#include "arch/x86/prefix_planes.hpp"
 
 namespace mkv::detail {
 namespace {
@@ -66,6 +66,7 @@ constexpr auto decode_low = decode_matrix();
 constexpr auto decode_high = decode_low >> 32;
 
 struct Gfni : Avx2 {
+    static constexpr bool xtime_offset = false;
     static Vector matrix(std::uint64_t x) { return _mm256_set1_epi64x(static_cast<long long>(x)); }
     static Vector xtime(Vector x) {
         return _mm256_gf2p8affine_epi64_epi8(x, matrix(xtime_matrix), 0);
@@ -89,8 +90,17 @@ struct Gfni : Avx2 {
 };
 } // namespace
 
-void gfni_prefix_ctr32(const Block* keys, const Iv96& nonce, const Block& prefix,
-                       std::uint32_t counter, Byte* out, const Byte* in) noexcept {
-    ctr_planes<Gfni, true>(keys, nonce, prefix, counter, out, in);
+void gfni_prefix_ctr32(const Block* keys, const Iv96&, const Block& prefix, std::uint32_t counter,
+                       Byte* out, const Byte* in) noexcept {
+    prefix_ctr_from_keys<Gfni>(keys, prefix, counter, out, in);
+}
+
+void gfni_wide_keys(const Block* keys, std::uint32_t* wide) noexcept {
+    make_wide_keys(keys, wide, Gfni::xtime_offset);
+}
+
+void gfni_wide_ctr32(const std::uint32_t* wide, const Block& prefix, std::uint32_t counter,
+                     Byte* out, const Byte* in) noexcept {
+    prefix_ctr(Gfni(), wide, prefix, counter, out, in);
 }
 } // namespace mkv::detail

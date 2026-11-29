@@ -78,10 +78,11 @@ cmake --build build-portable --parallel
 ctest --test-dir build-portable --output-on-failure
 ```
 
-The fast-reject build computes the tag mask separately for AVX2 prefix opens
-and waits for authentication before generating payload keystream. The test
-run explicitly requires the AVX2 prefix cipher. Run it on a host with SSSE3,
-AVX2, and OS support for YMM state.
+The fast-reject build computes the tag mask separately for opens with a fast
+open path (the AVX2 prefix, GFNI and AVX-512 VBMI ciphers) and waits for
+authentication before generating payload keystream. The test run explicitly
+requires the AVX2 prefix cipher. Run it on a host with SSSE3, AVX2, and OS
+support for YMM state, and under Intel SDE for the other two.
 
 ```sh
 cmake -S . -B build-fast -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \

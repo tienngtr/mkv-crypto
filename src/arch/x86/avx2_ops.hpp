@@ -16,6 +16,11 @@ struct Avx2 {
     static Vector min(Vector a, Vector b) { return _mm256_min_epu8(a, b); }
     static Vector shuffle(Vector a, Vector b) { return _mm256_shuffle_epi8(a, b); }
     static Vector byte(int b) { return _mm256_set1_epi8(static_cast<char>(b)); }
+    static Vector key(const std::uint32_t* p) { return _mm256_set1_epi32(static_cast<int>(*p)); }
+    // high + 1 in lanes where byte0 wrapped around below low, high elsewhere.
+    static Vector carry_plane(Vector byte0, Vector low, unsigned high) {
+        return add(byte(static_cast<int>(high + 1)), equal(_mm256_max_epu8(byte0, low), byte0));
+    }
     static Vector shr4(Vector x) { return _mm256_srli_epi16(x, 4); }
     static Vector shl4(Vector x) { return _mm256_slli_epi16(x, 4); }
     static Vector table(const Block& t) {

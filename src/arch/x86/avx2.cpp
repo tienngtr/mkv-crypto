@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "arch/x86/avx2_ops.hpp"
 #include "arch/x86/byte_planes.hpp"
+#include "arch/x86/prefix_planes.hpp"
 #include "common/compiler.hpp"
 
 namespace mkv::detail {
@@ -70,145 +71,20 @@ MKV_INLINE __m256i sbox(__m256i x, __m256i mask, const Box& t) {
     return _mm256_blendv_epi8(product, inverse, high_log);
 }
 
-// Round keys with every byte replicated into a 32-bit word: wide[16 * r + i]
-// holds byte i of round key r. VPBROADCASTD from memory is a pure load,
-// unlike VPBROADCASTB, which also needs the shuffle port.
-using Wide = std::uint32_t;
-MKV_INLINE __m256i key_byte(const Wide* key, unsigned i) {
-    return _mm256_set1_epi32(static_cast<int>(key[i]));
-}
-
-// Multiplication by x up to a constant: x * f ^ 0x2b. PSHUFB of a uniform
-// 0x2b table yields 0x2b where the top bit of f is clear, so this takes three
-// micro-ops instead of four. The constant is affine and passes through the
-// linear word LFSR to a fixed offset, which avx2_wide_keys folds into the
-// second key of each round pair.
-MKV_INLINE __m256i xtime_offset(__m256i f, const Box& t) {
-    return _mm256_add_epi8(f, f) ^ _mm256_shuffle_epi8(t.reduction, f);
-}
-
-struct LfsrOffset {
-    Byte d[4];
-    constexpr LfsrOffset() : d{} {
-        unsigned s[4] = {0, 0, 0, 0};
-        for (unsigned step = 0; step < 4; ++step) {
-            const unsigned f = s[1] ^ s[3];
-            const unsigned twice = ((f << 1) & 0xff) ^ ((f & 0x80) ? 0u : 0x2bu);
-            const unsigned next = s[0] ^ s[2] ^ s[3] ^ twice;
-            s[0] = s[1];
-            s[1] = s[2];
-            s[2] = s[3];
-            s[3] = next;
-        }
-        for (unsigned i = 0; i < 4; ++i)
-            d[i] = static_cast<Byte>(s[i]);
+// The AVX2 S-box and LFSR step for prefix_ctr. xtime is multiplication by x
+// up to a constant: x * f ^ 0x2b. PSHUFB of a uniform 0x2b table yields 0x2b
+// where the top bit of f is clear, so this takes three micro-ops instead of
+// four. The constant passes through the linear word LFSR to a fixed offset,
+// which make_wide_keys folds into the second key of each round pair.
+struct Avx2Prefix : Avx2 {
+    static constexpr bool xtime_offset = true;
+    Vector mask = _mm256_set1_epi8(15);
+    Box box;
+    MKV_INLINE Vector substitute(Vector x) const { return sbox(x, mask, box); }
+    MKV_INLINE Vector xtime(Vector f) const {
+        return _mm256_add_epi8(f, f) ^ _mm256_shuffle_epi8(box.reduction, f);
     }
 };
-constexpr LfsrOffset lfsr_offset{};
-
-// Round pair on words First..Last-1 written phase by phase (first S-box layer
-// of every word, LFSR steps interleaved across words, second layer), so the
-// serial LFSR chains of different words overlap in the scheduler.
-template <unsigned First, unsigned Last>
-MKV_INLINE void round_pair(__m256i* state, const Wide* keys, __m256i mask, const Box& box) {
-    __m256i t[16], sum[4];
-    for (unsigned w = First; w < Last; ++w)
-        for (unsigned i = 0; i < 4; ++i) {
-            const unsigned r = (w + i) & 3;
-            t[4 * w + i] = sbox(state[4 * w + r] ^ key_byte(keys, 4 * w + r), mask, box);
-        }
-    for (unsigned w = First; w < Last; ++w)
-        sum[w] = t[4 * w] ^ t[4 * w + 2] ^ t[4 * w + 3];
-    for (unsigned step = 0; step < 4; ++step)
-        for (unsigned w = First; w < Last; ++w) {
-            // Element j of the shift register is in slot (step + j) & 3.
-            const auto b = t[4 * w + ((step + 1) & 3)];
-            const auto d = t[4 * w + ((step + 3) & 3)];
-            const auto feedback = b ^ d;
-            const auto next = sum[w] ^ xtime_offset(feedback, box);
-            sum[w] = feedback ^ next;
-            t[4 * w + (step & 3)] = next;
-        }
-    for (unsigned w = First; w < Last; ++w)
-        for (unsigned i = 0; i < 4; ++i)
-            state[4 * w + i] = sbox(t[4 * w + i] ^ key_byte(keys + 16, 4 * w + i), mask, box);
-}
-
-MKV_INLINE void mix_words(__m256i* state) {
-    for (unsigned i = 0; i < 4; ++i) {
-        const auto sum = state[i] ^ state[4 + i] ^ state[8 + i] ^ state[12 + i];
-        state[i] ^= sum;
-        state[4 + i] ^= sum;
-        state[8 + i] ^= sum;
-        state[12 + i] ^= sum;
-    }
-}
-
-// Byte planes of the 32 big-endian counters counter .. counter + 31.
-MKV_INLINE void counter_planes(__m256i* planes, std::uint32_t counter) {
-    const auto iota = _mm256_setr_epi8(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
-                                       18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31);
-    if ((counter & 0xffff) <= 0xffff - 31) {
-        // Only the two low bytes vary; the counter itself is public.
-        const auto low = _mm256_set1_epi8(static_cast<char>(counter));
-        const auto byte0 = _mm256_add_epi8(low, iota);
-        // All-ones where the low byte did not wrap.
-        const auto same = _mm256_cmpeq_epi8(_mm256_max_epu8(byte0, low), byte0);
-        planes[0] = _mm256_set1_epi8(static_cast<char>(counter >> 24));
-        planes[1] = _mm256_set1_epi8(static_cast<char>(counter >> 16));
-        planes[2] = _mm256_add_epi8(_mm256_set1_epi8(static_cast<char>((counter >> 8) + 1)), same);
-        planes[3] = byte0;
-        return;
-    }
-    for (unsigned i = 0; i < 4; ++i) {
-        alignas(32) Byte lanes[32];
-        for (unsigned j = 0; j < 32; ++j)
-            lanes[j] = static_cast<Byte>((counter + j) >> (24 - 8 * i));
-        planes[i] = load32(lanes);
-    }
-}
-
-void prefix_ctr32(const Wide* keys, const Block& prefix, std::uint32_t counter, Byte* out,
-                  const Byte* in) noexcept {
-    const auto mask = _mm256_set1_epi8(15);
-    const Box box;
-    __m256i state[16];
-    for (unsigned i = 0; i < 12; ++i)
-        state[i] = _mm256_set1_epi8(static_cast<char>(prefix[i]));
-    counter_planes(state + 12, counter);
-    // Round pair 0: only word 3 depends on the counter.
-    round_pair<3, 4>(state, keys, mask, box);
-    mix_words(state);
-    // Round pair 1: word 3 is w0 ^ w1 ^ w2 of the cached prefix again.
-    round_pair<0, 2>(state, keys + 32, mask, box);
-    round_pair<2, 3>(state, keys + 32, mask, box);
-    for (unsigned i = 12; i < 16; ++i)
-        state[i] = _mm256_set1_epi8(static_cast<char>(prefix[i]));
-    mix_words(state);
-#pragma GCC unroll 1
-    for (unsigned round = 4; round < 18; round += 2) {
-        const auto* round_keys = keys + 16 * round;
-        // Two words at a time: their LFSR chains overlap, while the
-        // scheduler still sees the next pair's independent work.
-        round_pair<0, 2>(state, round_keys, mask, box);
-        round_pair<2, 4>(state, round_keys, mask, box);
-        mix_words(state);
-    }
-    for (unsigned i = 0; i < 16; ++i)
-        state[i] ^= key_byte(keys + 16 * 18, i);
-    __m256i scratch[16];
-    transpose_step<Avx2, 1>(scratch, state);
-    transpose_step<Avx2, 2>(state, scratch);
-    transpose_step<Avx2, 4>(scratch, state);
-    transpose_step<Avx2, 8>(state, scratch);
-    if (in) {
-        for (unsigned i = 0; i < 16; ++i)
-            Avx2::xor_row(out + 16 * i, in + 16 * i, state[i]);
-    } else {
-        for (unsigned i = 0; i < 16; ++i)
-            Avx2::store_row(out + 16 * i, state[i]);
-    }
-}
 } // namespace
 
 void avx2_ctr32(const Block* keys, const Iv96& nonce, const Block& prefix, std::uint32_t counter,
@@ -217,36 +93,17 @@ void avx2_ctr32(const Block* keys, const Iv96& nonce, const Block& prefix, std::
 }
 
 void avx2_wide_keys(const Block* keys, std::uint32_t* wide) noexcept {
-    for (unsigned r = 0; r < 19; ++r) {
-        auto key = _mm_loadu_si128(reinterpret_cast<const __m128i*>(keys[r].data()));
-        // Second key of each round pair absorbs the LFSR offset of xtime_offset.
-        if (r & 1)
-            key = _mm_xor_si128(
-                key, _mm_set1_epi32(static_cast<int>(
-                         lfsr_offset.d[0] | lfsr_offset.d[1] << 8 | lfsr_offset.d[2] << 16 |
-                         static_cast<unsigned>(lfsr_offset.d[3]) << 24)));
-        for (unsigned q = 0; q < 4; ++q) {
-            const auto index =
-                _mm_add_epi8(_mm_setr_epi8(0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3),
-                             _mm_set1_epi8(static_cast<char>(4 * q)));
-            _mm_storeu_si128(reinterpret_cast<__m128i*>(wide + 16 * r + 4 * q),
-                             _mm_shuffle_epi8(key, index));
-        }
-    }
+    make_wide_keys(keys, wide, Avx2Prefix::xtime_offset);
 }
 
 void avx2_wide_ctr32(const std::uint32_t* wide, const Block& prefix, std::uint32_t counter,
                      Byte* out, const Byte* in) noexcept {
-    prefix_ctr32(wide, prefix, counter, out, in);
+    prefix_ctr(Avx2Prefix(), wide, prefix, counter, out, in);
 }
 
 void avx2_prefix_ctr32(const Block* keys, const Iv96&, const Block& prefix, std::uint32_t counter,
                        Byte* out, const Byte* in) noexcept {
-    alignas(32) std::uint32_t wide[16 * 19];
-    avx2_wide_keys(keys, wide);
-    prefix_ctr32(wide, prefix, counter, out, in);
-    // Do not leave the replicated round keys on the stack.
-    secure_zero(wide, sizeof(wide));
+    prefix_ctr_from_keys<Avx2Prefix>(keys, prefix, counter, out, in);
 }
 
 // Exhaustive check of the AVX2 S-box against the reference definition.

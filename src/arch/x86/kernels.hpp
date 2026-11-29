@@ -40,6 +40,12 @@ void gfni_prefix_ctr32(const Block*, const Iv96&, const Block&, std::uint32_t, B
                        const Byte*) noexcept;
 void vbmi_prefix_ctr64(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*,
                        const Byte*) noexcept;
+// The same for GFNI and AVX-512 VBMI, whose xtime leaves no LFSR offset.
+void gfni_wide_keys(const Block*, std::uint32_t*) noexcept;
+void gfni_wide_ctr32(const std::uint32_t*, const Block&, std::uint32_t, Byte*,
+                     const Byte*) noexcept;
+void vbmi_wide_ctr64(const std::uint32_t*, const Block&, std::uint32_t, Byte*,
+                     const Byte*) noexcept;
 void pclmul_hash(Block&, const Block*, const Byte*, std::size_t) noexcept;
 void vpclmul_hash(Block&, const Block*, const Byte*, std::size_t) noexcept;
 void pclmul_powers(Block*) noexcept;

@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.20)
 project(mkv_crypto VERSION 0.1.0 LANGUAGES CXX)
 
 option(MKV_PORTABLE_ONLY "Build only the portable implementations" OFF)
-option(MKV_GCM_FAST_REJECT "Verify AVX2 tags before generating payload keystream" OFF)
+option(MKV_GCM_FAST_REJECT "Verify tags before generating payload keystream" OFF)
 
 # Pick the architecture-specific implementations for the target. Anything
 # without them, or with a compiler they do not support, uses the portable code.
