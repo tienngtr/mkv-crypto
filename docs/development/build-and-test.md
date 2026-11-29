@@ -1,7 +1,7 @@
 # Building and testing
 
-Use CMake 3.20 or later and a C++20-capable GCC or Clang on x86-64 Linux.
-Run these commands from the repository root.
+Use CMake 3.20 or later and a C++20 compiler. Local development mainly uses
+GCC or Clang on x86-64 Linux. Run these commands from the repository root.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
@@ -12,23 +12,30 @@ ctest --test-dir build --output-on-failure
 Set `CXX=g++` or `CXX=clang++` when configuring a fresh build directory to
 select a compiler. The [CI workflow](../../.github/workflows/ci.yml) runs
 both compilers and also checks vendored source and installed-package
-integration.
+integration. It also runs the portable build for aarch64, riscv64, s390x
+(big-endian) and 32-bit Arm under QEMU, with MSVC on Windows and with Apple
+Clang on macOS.
 
-When using `add_subdirectory` from another project, set `MKV_GCM_BUILD_TESTS=ON`
+The configure step reports which implementations it selected. x86-64 targets
+with a GNU-style compiler driver use the x86 implementations. Other targets
+use the portable ones.
+
+When using `add_subdirectory` from another project, set `MKV_BUILD_TESTS=ON`
 in the parent project to enable the tests.
 
 ## Build variants
 
-Use separate build directories for the scalar-only and fast-reject variants
-tested in CI. The scalar-only build compiles `gcm.cpp` and `scalar.cpp`.
-Automatic dispatch selects the scalar cipher and hash, and `mkv::available`
-reports the accelerated backends as unavailable.
+Use separate build directories for the portable-only and fast-reject
+variants tested in CI. The portable-only build leaves out `src/arch/x86/`,
+as on other architectures. Automatic dispatch selects the portable cipher and
+GHASH, and `mkv::backend::available` reports the x86 implementations as
+unavailable.
 
 ```sh
-cmake -S . -B build-scalar -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
-  -DMKV_GCM_SCALAR_ONLY=ON
-cmake --build build-scalar --parallel
-ctest --test-dir build-scalar --output-on-failure
+cmake -S . -B build-portable -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+  -DMKV_PORTABLE_ONLY=ON
+cmake --build build-portable --parallel
+ctest --test-dir build-portable --output-on-failure
 ```
 
 The fast-reject build computes the tag mask separately for AVX2 prefix opens
@@ -40,7 +47,7 @@ AVX2, and OS support for YMM state.
 cmake -S . -B build-fast -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
   -DMKV_GCM_FAST_REJECT=ON
 cmake --build build-fast --parallel
-build-fast/mkv_tests --require-cipher avx2-prefix
+build-fast/mkv_tests --require-cipher x86-avx2-prefix
 ```
 
 ## Backend validation
@@ -54,12 +61,15 @@ plaintext and that failed authentication leaves the output untouched.
 Baseline and SSSE3 ran under QEMU. GFNI and VBMI ran under
 [Intel SDE](https://www.intel.com/content/www/us/en/download/684897/intel-software-development-emulator.html).
 
-Use `--require-cipher` to fail the test run when a requested backend is
+The tests run every implementation listed by `mkv::backend::ciphers()` and
+`mkv::backend::ghashes()` that the machine supports. Use `--require-cipher`
+or `--require-ghash` to fail the run when a named implementation is
 unavailable. For example, use an accelerated Release build to test both
-GFNI and VBMI under Intel SDE.
+GFNI and AVX-512 VBMI under Intel SDE.
 
 ```sh
-sde64 -icx -- build/mkv_tests --require-cipher gfni --require-cipher vbmi
+sde64 -icx -- build/mkv_tests --require-cipher x86-gfni \
+  --require-cipher x86-avx512-vbmi
 ```
 
 The optional Memcheck probe checks key expansion and sealing for secret-dependent
@@ -72,7 +82,7 @@ from the default build above. Static linking lets Valgrind run on Linux
 systems with stripped loader symbols.
 
 ```sh
-c++ -O2 -static -std=c++20 -Iinclude tests/taint.cpp build/libmkv_gcm.a \
+c++ -O2 -static -std=c++20 -Iinclude tests/taint.cpp build/libmkv_crypto.a \
   -o build/mkv_taint
 valgrind --error-exitcode=1 build/mkv_taint
 ```
@@ -81,20 +91,27 @@ The probe checks the instructions exercised on the tested compiler builds.
 
 ## Building without CMake
 
-With another build system, compile the `src/*.cpp` files as separate C++20
-translation units and expose the `include/` directory. Use `-march=x86-64`
-for every source file and add the following flags by file to preserve runtime
-dispatch.
+With another build system, compile the sources below as separate C++20
+translation units. Expose `include/` publicly and `src/` privately.
+
+| Sources | Use |
+|---|---|
+| `src/backend.cpp`, `src/gcm/*.cpp`, `src/mkv128/*.cpp` | Always |
+| `src/arch/portable/dispatch.cpp` | Targets without x86 implementations |
+| `src/arch/x86/*.cpp` | x86-64 with GCC or Clang, instead of the portable dispatch |
+
+For x86-64, use `-march=x86-64` for every source file and add the following
+flags by file to preserve runtime dispatch.
 
 | Source file | Additional flags |
 |---|---|
-| `ssse3.cpp` | `-mssse3` |
-| `avx2.cpp` | `-mavx2` |
-| `gfni.cpp` | `-mavx2 -mgfni` |
-| `vbmi.cpp` | `-mavx512f -mavx512bw -mavx512vbmi -mgfni` |
-| `pclmul.cpp` | `-mssse3 -mpclmul` |
-| `vpclmul.cpp` | `-mavx2 -mpclmul -mvpclmulqdq` |
+| `src/arch/x86/ssse3.cpp` | `-mssse3` |
+| `src/arch/x86/avx2.cpp` | `-mavx2` |
+| `src/arch/x86/gfni.cpp` | `-mavx2 -mgfni` |
+| `src/arch/x86/vbmi.cpp` | `-mavx512f -mavx512bw -mavx512vbmi -mgfni` |
+| `src/arch/x86/pclmul.cpp` | `-mssse3 -mpclmul` |
+| `src/arch/x86/vpclmul.cpp` | `-mavx2 -mpclmul -mvpclmulqdq` |
 
-For a scalar-only build, compile `gcm.cpp` and `scalar.cpp` and define
-`MKV_GCM_SCALAR_ONLY` in both translation units. For a fast-reject build,
-define `MKV_GCM_FAST_REJECT` when compiling `gcm.cpp`.
+For a fast-reject build, define `MKV_GCM_FAST_REJECT` when compiling
+`src/arch/x86/gcm.cpp`. Do not enable link-time optimization for the x86
+sources, since it could move optional instructions into baseline code.

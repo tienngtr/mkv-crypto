@@ -10,30 +10,28 @@ of operation over time.
 ## Current status
 
 The first supported mode is GCM over MKV-128 with a 256-bit key, a 96-bit
-nonce and a 128-bit tag, optimized for x86-64. Other architectures,
-platforms and modes are planned but not yet implemented.
-
-Cipher and hash backends are selected independently at runtime. Automatic
-selection prefers `Cipher::avx2_prefix` and `Hash::vpclmul` when available.
-GFNI and VBMI are opt-in. See the [backend guide](docs/development/backends.md)
-for hardware requirements and implementation details.
+nonce and a 128-bit tag. Optimized implementations exist for x86-64 and are
+selected at runtime. Other targets use portable C++ code. Other modes and
+optimized implementations for more architectures are planned but not yet
+implemented. See the [backend guide](docs/development/backends.md) for
+hardware requirements and implementation details.
 
 ## Use as a library
 
-Use CMake 3.20 or later, a C++20-capable GCC or Clang, and an x86-64 target.
-Linux is currently the only tested platform. The GCM API is in
-`<mkv/gcm.hpp>`. Both integration methods provide the `mkv::gcm` static
-library target, which can also be linked into a shared library.
+Use CMake 3.20 or later and a C++20 compiler. x86-64 Linux with GCC or Clang
+is the primary tested platform. The GCM API is in `<mkv/gcm.hpp>`. Both
+integration methods provide the `mkv::crypto` static library target, which
+can also be linked into a shared library.
 
 `add_subdirectory` compiles the sources as part of your project. For example,
 put the checkout in `third_party/mkv-crypto` and link your existing target.
 
 ```cmake
 add_subdirectory(third_party/mkv-crypto)
-target_link_libraries(my_app PRIVATE mkv::gcm)
+target_link_libraries(my_app PRIVATE mkv::crypto)
 ```
 
-Set `MKV_GCM_INSTALL=ON` in the parent project to enable install rules for
+Set `MKV_INSTALL=ON` in the parent project to enable install rules for
 the vendored library.
 
 For an installed package, build and install to a prefix of your choice.
@@ -48,11 +46,11 @@ Configure your consuming project with `-DCMAKE_PREFIX_PATH=/path/to/prefix`
 and use the installed target.
 
 ```cmake
-find_package(mkv_gcm 0.1 CONFIG REQUIRED)
-target_link_libraries(my_app PRIVATE mkv::gcm)
+find_package(mkv_crypto 0.1 CONFIG REQUIRED)
+target_link_libraries(my_app PRIVATE mkv::crypto)
 ```
 
-See the build guide for [scalar-only and fast-reject builds](docs/development/build-and-test.md#build-variants)
+See the build guide for [portable-only and fast-reject builds](docs/development/build-and-test.md#build-variants)
 and [compiler flags for other build systems](docs/development/build-and-test.md#building-without-cmake).
 
 ## API example

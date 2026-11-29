@@ -8,7 +8,10 @@ style guides. Use the [README](README.md) for library integration and API usage.
 ## Working in the codebase
 
 - For API or dispatch changes, trace calls from [`include/mkv/gcm.hpp`](include/mkv/gcm.hpp)
-  through [`src/gcm.cpp`](src/gcm.cpp) to the affected backends.
+  through [`src/gcm/gcm.cpp`](src/gcm/gcm.cpp) and
+  [`src/arch/dispatch.hpp`](src/arch/dispatch.hpp) to the affected backends.
+  See the [source layout](docs/development/backends.md#source-layout) for
+  where new modes and architectures go.
 - For cryptographic changes, review the [timing properties](docs/development/backends.md#timing-properties)
   and follow the [backend validation guide](docs/development/build-and-test.md#backend-validation).
 - Put regression cases in [`tests/test.cpp`](tests/test.cpp) with failure

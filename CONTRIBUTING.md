@@ -4,7 +4,7 @@
   build, CI configurations, and backend validation tools.
 - [Conventions](docs/development/conventions.md) covers C++ formatting,
   editor settings, and commit messages.
-- [x86-64 backends](docs/development/backends.md) describes hardware
-  requirements, dispatch, and timing properties.
+- [Backends](docs/development/backends.md) describes the source layout,
+  dispatch, hardware requirements, and timing properties.
 - [Benchmarking](docs/development/benchmarking.md) covers OpenSSL comparisons,
   packet benchmarks, and recorded results.
