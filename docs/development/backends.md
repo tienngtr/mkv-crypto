@@ -2,7 +2,7 @@
 
 | Component | Minimum hardware | Implementation |
 |---|---|---|
-| Scalar MKV and GHASH | Baseline x86-64 | Masked GF(16) S-box arithmetic and two-limb bit-serial GHASH |
+| Scalar MKV-128 and GHASH | Baseline x86-64 | Masked GF(16) S-box arithmetic and two-limb bit-serial GHASH |
 | `Cipher::ssse3` | SSSE3 | Single-block and 16-block CTR kernels with register shuffles and prefix caching for batches |
 | `Cipher::avx2` | SSSE3, AVX2, OS support for YMM state | 32-block CTR kernel, with SSSE3 for short packets and tails |
 | `Cipher::avx2_prefix` | Same as `Cipher::avx2` | Adds shared word transformations for the fixed 96-bit counter prefix |
@@ -29,7 +29,7 @@ succeeds. All backends use one caller thread. To enable fast rejection, see
 
 ## Timing properties
 
-The MKV paths use fixed-work arithmetic or register shuffles. Secret values
+The MKV-128 paths use fixed-work arithmetic or register shuffles. Secret values
 select bytes within registers and never address tables in memory. GHASH
 uses fixed-work masks or carryless multiplication. Tag verification checks
 all 16 bytes before branching on authentication success.

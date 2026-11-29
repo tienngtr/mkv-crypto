@@ -1,17 +1,17 @@
 # MKV Crypto
 
 A standalone, dependency-free C++20 library that aims to provide optimized
-implementations of the MKV block cipher across many platforms and modes of
-operation. It grew out of the libmkvpp benchmarking work.
+implementations of the MKV-128 block cipher across many platforms and modes
+of operation. It grew out of the libmkvpp benchmarking work.
 
 The goal is to support additional architectures, operating systems and modes
 of operation over time.
 
 ## Current status
 
-The first supported mode is MKV-GCM on x86-64, with 128-bit blocks, a 256-bit
-key, a 96-bit nonce and a 128-bit tag. Other architectures, platforms and
-modes are planned but not yet implemented.
+The first supported mode is GCM over MKV-128 with a 256-bit key, a 96-bit
+nonce and a 128-bit tag, optimized for x86-64. Other architectures,
+platforms and modes are planned but not yet implemented.
 
 Cipher and hash backends are selected independently at runtime. Automatic
 selection prefers `Cipher::avx2_prefix` and `Hash::vpclmul` when available.
