@@ -52,7 +52,6 @@ if(mkv_arch STREQUAL "x86")
   target_compile_options(mkv_crypto PRIVATE -march=x86-64)
   target_sources(mkv_crypto PRIVATE
     src/arch/x86/dispatch.cpp
-    src/arch/x86/gcm.cpp
     src/arch/x86/ssse3.cpp
     src/arch/x86/avx2.cpp
     src/arch/x86/gfni.cpp
@@ -67,11 +66,12 @@ if(mkv_arch STREQUAL "x86")
   set_source_files_properties(src/arch/x86/pclmul.cpp PROPERTIES COMPILE_OPTIONS "-mssse3;-mpclmul")
   set_source_files_properties(src/arch/x86/vpclmul.cpp PROPERTIES
     COMPILE_OPTIONS "-mavx2;-mpclmul;-mvpclmulqdq")
-  if(MKV_GCM_FAST_REJECT)
-    target_compile_definitions(mkv_crypto PRIVATE MKV_GCM_FAST_REJECT)
-  endif()
 else()
   target_sources(mkv_crypto PRIVATE src/arch/portable/dispatch.cpp)
+endif()
+
+if(MKV_GCM_FAST_REJECT)
+  target_compile_definitions(mkv_crypto PRIVATE MKV_GCM_FAST_REJECT)
 endif()
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)

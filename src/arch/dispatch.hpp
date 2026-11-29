@@ -28,8 +28,8 @@ bool supported(backend::Ghash) noexcept;
 backend::Cipher best_cipher() noexcept;
 backend::Ghash best_ghash() noexcept;
 
-// Fill the key schedule and the cipher hooks, or the GHASH function and the
-// extra powers of H, for an available architecture-specific choice. The
+// Fill the key schedule and the cipher engine, or the GHASH function and
+// the extra powers of H, for an available architecture-specific choice. The
 // GHASH setup runs after state.powers[0] holds H.
 void setup_cipher(GcmState& state, const Key256& key) noexcept;
 void setup_ghash(GcmState& state) noexcept;

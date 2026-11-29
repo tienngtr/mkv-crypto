@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Runtime dispatch for x86-64. Compiled for baseline x86-64 only.
 #include "arch/dispatch.hpp"
-#include "arch/x86/gcm.hpp"
 #include "arch/x86/kernels.hpp"
 #include "gcm/state.hpp"
 
@@ -16,6 +15,39 @@ constexpr std::array cipher_list{Cipher::portable, Cipher::x86_ssse3,
                                  Cipher::x86_avx2, Cipher::x86_avx2_prefix,
                                  Cipher::x86_gfni, Cipher::x86_avx512_vbmi};
 constexpr std::array ghash_list{Ghash::portable, Ghash::x86_pclmul, Ghash::x86_vpclmul};
+
+// The AVX2 prefix open path keeps round keys with each byte replicated to 32
+// bits and the per-nonce prefix in its context.
+struct Avx2WideContext {
+    alignas(32) std::uint32_t wide[16 * round_keys];
+    Block prefix;
+};
+static_assert(sizeof(Avx2WideContext) <= sizeof(KeystreamContext));
+
+Avx2WideContext& wide_context(KeystreamContext& context) noexcept {
+    return *reinterpret_cast<Avx2WideContext*>(context.bytes.data());
+}
+
+const Avx2WideContext& wide_context(const KeystreamContext& context) noexcept {
+    return *reinterpret_cast<const Avx2WideContext*>(context.bytes.data());
+}
+
+void avx2_wide_setup(const Block* keys, const Iv96& nonce, KeystreamContext& context) noexcept {
+    auto& wide = wide_context(context);
+    avx2_wide_keys(keys, wide.wide);
+    wide.prefix = prepare_prefix(keys, nonce);
+}
+
+void avx2_wide_run(const KeystreamContext& context, std::uint32_t counter, Byte* out,
+                   const Byte* in) noexcept {
+    const auto& wide = wide_context(context);
+    avx2_wide_ctr32(wide.wide, wide.prefix, counter, out, in);
+}
+
+constexpr FastOpen avx2_prefix_open{32, 4, avx2_wide_setup, avx2_wide_run};
+
+// Runs shorter than this stay on the SSSE3 single-block path.
+constexpr unsigned min_batch_blocks = 6;
 } // namespace
 
 std::span<const Cipher> ciphers() noexcept { return cipher_list; }
@@ -68,10 +100,32 @@ void setup_cipher(GcmState& state, const Key256& key) noexcept {
     // Every x86 cipher uses the SSSE3 single-block path with folded keys.
     expand(key, state.keys.data(), ssse3_twice);
     fold_box_constant(state.keys.data());
-    state.block = ssse3_block;
-    state.ctr = x86::gcm_ctr;
-    if (state.cipher == Cipher::x86_avx2_prefix)
-        state.open = x86::gcm_open_avx2_prefix;
+    auto& engine = state.engine;
+    engine.block = ssse3_block;
+    engine.min_batch_blocks = min_batch_blocks;
+    engine.prefix = prepare_prefix;
+    engine.batches[0] = {ssse3_prefix_ctr16, 16};
+    switch (state.cipher) {
+    case Cipher::x86_avx2:
+        // The uncached kernels, for comparison with the prefix variants.
+        engine.prefix = nullptr;
+        engine.batches[0] = {ssse3_ctr16, 16};
+        engine.batches[1] = {avx2_ctr32, 32};
+        break;
+    case Cipher::x86_avx2_prefix:
+        engine.batches[1] = {avx2_prefix_ctr32, 32};
+        engine.fast_open = &avx2_prefix_open;
+        break;
+    case Cipher::x86_gfni:
+        engine.batches[1] = {gfni_prefix_ctr32, 32};
+        break;
+    case Cipher::x86_avx512_vbmi:
+        engine.batches[1] = {gfni_prefix_ctr32, 32};
+        engine.batches[2] = {vbmi_prefix_ctr64, 64};
+        break;
+    default:
+        break;
+    }
 }
 
 void setup_ghash(GcmState& state) noexcept {

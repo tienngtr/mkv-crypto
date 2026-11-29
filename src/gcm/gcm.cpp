@@ -15,6 +15,8 @@ namespace mkv {
 namespace detail {
 namespace {
 
+constexpr unsigned max_batch_width = 64;
+
 void encode_length(Byte* out, std::uint64_t bits) noexcept { store_be64(out, bits); }
 
 // Exactly in-place or disjoint. std::less gives a total order on pointers.
@@ -33,14 +35,76 @@ bool tags_equal(const Block& expected, const Gcm::Tag& received) noexcept {
     return value_barrier(difference) == 0;
 }
 
-void ctr(const GcmState& state, const Iv96& nonce, CtrRun run) noexcept {
-    if (state.ctr)
-        state.ctr(state, nonce, run);
-    auto [in, out, size, counter, tag_mask] = run;
+void xor_bytes(Byte* out, const Byte* in, const Byte* stream, std::size_t size) noexcept {
+    std::size_t i = 0;
+    for (; i + 8 <= size; i += 8) {
+        std::uint64_t a, b;
+        std::memcpy(&a, in + i, 8);
+        std::memcpy(&b, stream + i, 8);
+        a ^= b;
+        std::memcpy(out + i, &a, 8);
+    }
+    for (; i < size; ++i)
+        out[i] = in[i] ^ stream[i];
+}
+
+const CtrBatch& batch_for(const CipherEngine& engine, std::size_t blocks) noexcept {
+    const auto& batches = engine.batches;
+    if (batches[2].run && blocks > batches[1].width)
+        return batches[2];
+    if (batches[1].run && blocks > batches[0].width)
+        return batches[1];
+    return batches[0];
+}
+
+// CTR from counter 2. A tag_mask that is not null receives E(J0), from a
+// spare lane of the last batch when that does not add a batch.
+void ctr(const GcmState& state, const Iv96& nonce, const Byte* in, Byte* out, std::size_t size,
+         Block* tag_mask) noexcept {
+    const auto& engine = state.engine;
+    const auto* keys = state.keys.data();
+    std::uint32_t counter = 2;
+    auto blocks = (size + 15) / 16;
+    if (engine.batches[0].run && blocks >= engine.min_batch_blocks) {
+        const auto prefix = engine.prefix ? engine.prefix(keys, nonce) : Block{};
+        unsigned period = 0;
+        for (const auto& batch : engine.batches)
+            period = std::max(period, batch.width);
+        // Start at J0 when a spare lane lets sealing use the same number of
+        // batches. Opening computes J0 separately to keep rejection fast.
+        const auto tail = blocks % period;
+        bool include_tag =
+            tag_mask && tail >= engine.min_batch_blocks && tail < batch_for(engine, tail).width;
+        std::array<Byte, 16 * max_batch_width> stream;
+        while (blocks >= engine.min_batch_blocks) {
+            const auto& batch = batch_for(engine, blocks);
+            const unsigned skip = include_tag ? 16 : 0;
+            const auto chunk = std::min(size, 16 * std::size_t(batch.width) - skip);
+            if (chunk == 16 * std::size_t(batch.width)) {
+                batch.run(keys, nonce, prefix, counter, out, in);
+            } else {
+                batch.run(keys, nonce, prefix, counter - include_tag, stream.data(), nullptr);
+                if (include_tag) {
+                    std::copy_n(stream.data(), 16, tag_mask->data());
+                    include_tag = false;
+                    tag_mask = nullptr;
+                }
+                for (std::size_t i = 0; i < chunk; ++i)
+                    out[i] = in[i] ^ stream[skip + i];
+            }
+            size -= chunk;
+            if (!size)
+                break;
+            counter += static_cast<std::uint32_t>(chunk / 16);
+            in += chunk;
+            out += chunk;
+            blocks -= chunk / 16;
+        }
+    }
     if (tag_mask)
-        *tag_mask = state.block(state.keys.data(), counter_block(nonce, 1));
+        *tag_mask = engine.block(keys, counter_block(nonce, 1));
     while (size) {
-        const auto stream = state.block(state.keys.data(), counter_block(nonce, counter++));
+        const auto stream = engine.block(keys, counter_block(nonce, counter++));
         const auto chunk = std::min(size, stream.size());
         for (std::size_t i = 0; i < chunk; ++i)
             out[i] = in[i] ^ stream[i];
@@ -50,31 +114,8 @@ void ctr(const GcmState& state, const Iv96& nonce, CtrRun run) noexcept {
     }
 }
 
-void initialize(GcmState& state, const Key256& key, backend::Cipher cipher,
-                backend::Ghash ghash) noexcept {
-    state = GcmState{};
-    state.cipher = cipher;
-    state.ghash_backend = ghash;
-    state.block = portable_block;
-    state.ghash = portable_ghash;
-    if (cipher == backend::Cipher::portable)
-        expand(key, state.keys.data(), portable_twice);
-    else
-        arch::setup_cipher(state, key);
-    state.powers[0] = state.block(state.keys.data(), Block{});
-    if (ghash != backend::Ghash::portable)
-        arch::setup_ghash(state);
-}
-} // namespace
-
-bool gcm_lengths_valid(std::uint64_t aad_size, std::uint64_t size) noexcept {
-    constexpr std::uint64_t max_payload = (std::uint64_t{0xffffffff} - 1) * 16;
-    constexpr std::uint64_t max_aad = std::numeric_limits<std::uint64_t>::max() / 8;
-    return size <= max_payload && aad_size <= max_aad;
-}
-
-Block gcm_authenticate(const GcmState& state, std::span<const Byte> aad, const Byte* data,
-                       std::size_t size) noexcept {
+Block authenticate(const GcmState& state, std::span<const Byte> aad, const Byte* data,
+                   std::size_t size) noexcept {
     Block value{};
     auto padded = [&](const Byte* bytes, std::size_t length) {
         if (length >= 16)
@@ -92,6 +133,129 @@ Block gcm_authenticate(const GcmState& state, std::span<const Byte> aad, const B
     encode_length(lengths.data() + 8, std::uint64_t(size) * 8);
     state.ghash(value, state.powers.data(), lengths.data(), 1);
     return value;
+}
+
+// Opens with the engine's FastOpen path, or returns nothing if it does not
+// apply. The default build takes E(J0) and the first width - 1 payload
+// keystream blocks from one batch, which speeds up valid packets and adds
+// work to rejection. MKV_GCM_FAST_REJECT verifies with a separate E(J0) and
+// generates no payload keystream before authentication succeeds.
+std::optional<bool> fast_open(const GcmState& state, const Iv96& nonce, std::span<const Byte> aad,
+                              const Byte* ciphertext, Byte* plaintext, std::size_t size,
+                              const Gcm::Tag& tag) noexcept {
+    const auto* path = state.engine.fast_open;
+    if (!path || size < 16 * std::size_t(path->width / 2))
+        return std::nullopt;
+    const auto* keys = state.keys.data();
+    const auto hash = authenticate(state, aad, ciphertext, size);
+#ifdef MKV_GCM_FAST_REJECT
+    // A forged packet costs only GHASH and one block in this build.
+    if (!tags_equal(xor_block(hash, state.engine.block(keys, counter_block(nonce, 1))), tag))
+        return false;
+#endif
+    KeystreamContext context;
+    path->setup(keys, nonce, context);
+    const std::size_t batch_bytes = 16 * std::size_t(path->width);
+    alignas(64) std::array<Byte, 16 * max_batch_width> stream;
+#ifdef MKV_GCM_FAST_REJECT
+    constexpr bool good = true;
+    const std::size_t first = 0;
+    std::uint32_t counter = 2;
+#else
+    path->run(context, 1, stream.data(), nullptr);
+    Block mask;
+    std::copy_n(stream.data(), 16, mask.data());
+    const bool good = tags_equal(xor_block(hash, mask), tag);
+    const std::size_t first = batch_bytes - 16;
+    std::uint32_t counter = 1 + path->width;
+#endif
+    if (good) {
+        auto chunk = std::min(size, first);
+        if (first != 0)
+            xor_bytes(plaintext, ciphertext, stream.data() + 16, chunk);
+        for (size -= chunk; size >= batch_bytes; size -= batch_bytes, counter += path->width) {
+            ciphertext += chunk;
+            plaintext += chunk;
+            chunk = batch_bytes;
+            path->run(context, counter, plaintext, ciphertext);
+        }
+        ciphertext += chunk;
+        plaintext += chunk;
+        if (size > 16 * std::size_t(path->batch_tail_blocks)) {
+            path->run(context, counter, stream.data(), nullptr);
+            xor_bytes(plaintext, ciphertext, stream.data(), size);
+        } else {
+            for (; size; counter++) {
+                const auto block = state.engine.block(keys, counter_block(nonce, counter));
+                chunk = std::min(size, block.size());
+                xor_bytes(plaintext, ciphertext, block.data(), chunk);
+                ciphertext += chunk;
+                plaintext += chunk;
+                size -= chunk;
+            }
+        }
+    }
+    secure_zero(&context, sizeof(context));
+    secure_zero(stream.data(), batch_bytes);
+    return good;
+}
+
+void initialize(GcmState& state, const Key256& key, backend::Cipher cipher,
+                backend::Ghash ghash) noexcept {
+    state = GcmState{};
+    state.cipher = cipher;
+    state.ghash_backend = ghash;
+    if (cipher == backend::Cipher::portable) {
+        expand(key, state.keys.data(), portable_twice);
+        state.engine.block = portable_block;
+    } else {
+        arch::setup_cipher(state, key);
+    }
+    gcm_setup_ghash(state);
+}
+} // namespace
+
+bool gcm_lengths_valid(std::uint64_t aad_size, std::uint64_t size) noexcept {
+    constexpr std::uint64_t max_payload = (std::uint64_t{0xffffffff} - 1) * 16;
+    constexpr std::uint64_t max_aad = std::numeric_limits<std::uint64_t>::max() / 8;
+    return size <= max_payload && aad_size <= max_aad;
+}
+
+void gcm_setup_ghash(GcmState& state) noexcept {
+    state.powers = {};
+    state.powers[0] = state.engine.block(state.keys.data(), Block{});
+    state.ghash = portable_ghash;
+    if (state.ghash_backend != backend::Ghash::portable)
+        arch::setup_ghash(state);
+}
+
+std::optional<Gcm::Tag> gcm_seal(const GcmState& state, const Iv96& nonce,
+                                 std::span<const Byte> plaintext, std::span<Byte> ciphertext,
+                                 std::span<const Byte> aad) noexcept {
+    const auto size = plaintext.size();
+    if (ciphertext.size() != size || !gcm_lengths_valid(aad.size(), size) ||
+        !same_or_disjoint(plaintext.data(), ciphertext.data(), size))
+        return std::nullopt;
+    Block mask;
+    ctr(state, nonce, plaintext.data(), ciphertext.data(), size, &mask);
+    return xor_block(authenticate(state, aad, ciphertext.data(), size), mask);
+}
+
+bool gcm_open(const GcmState& state, const Iv96& nonce, std::span<const Byte> ciphertext,
+              std::span<Byte> plaintext, const Gcm::Tag& tag, std::span<const Byte> aad) noexcept {
+    const auto size = ciphertext.size();
+    if (plaintext.size() != size || !gcm_lengths_valid(aad.size(), size) ||
+        !same_or_disjoint(ciphertext.data(), plaintext.data(), size))
+        return false;
+    if (const auto result =
+            fast_open(state, nonce, aad, ciphertext.data(), plaintext.data(), size, tag))
+        return *result;
+    const auto expected = xor_block(authenticate(state, aad, ciphertext.data(), size),
+                                    state.engine.block(state.keys.data(), counter_block(nonce, 1)));
+    if (!tags_equal(expected, tag))
+        return false;
+    ctr(state, nonce, ciphertext.data(), plaintext.data(), size, nullptr);
+    return true;
 }
 } // namespace detail
 
@@ -140,14 +304,7 @@ backend::Ghash Gcm::ghash() const noexcept { return state_of(storage_).ghash_bac
 std::optional<Gcm::Tag> Gcm::seal(const Nonce& nonce, std::span<const Byte> plaintext,
                                   std::span<Byte> ciphertext,
                                   std::span<const Byte> aad) const noexcept {
-    const auto size = plaintext.size();
-    if (ciphertext.size() != size || !detail::gcm_lengths_valid(aad.size(), size) ||
-        !detail::same_or_disjoint(plaintext.data(), ciphertext.data(), size))
-        return std::nullopt;
-    const auto& state = state_of(storage_);
-    Block mask;
-    detail::ctr(state, nonce, {plaintext.data(), ciphertext.data(), size, 2, &mask});
-    return detail::xor_block(detail::gcm_authenticate(state, aad, ciphertext.data(), size), mask);
+    return detail::gcm_seal(state_of(storage_), nonce, plaintext, ciphertext, aad);
 }
 
 std::optional<Gcm::Tag> Gcm::seal_in_place(const Nonce& nonce, std::span<Byte> data,
@@ -157,24 +314,7 @@ std::optional<Gcm::Tag> Gcm::seal_in_place(const Nonce& nonce, std::span<Byte> d
 
 bool Gcm::open(const Nonce& nonce, std::span<const Byte> ciphertext, std::span<Byte> plaintext,
                const Tag& tag, std::span<const Byte> aad) const noexcept {
-    const auto size = ciphertext.size();
-    if (plaintext.size() != size || !detail::gcm_lengths_valid(aad.size(), size) ||
-        !detail::same_or_disjoint(ciphertext.data(), plaintext.data(), size))
-        return false;
-    const auto& state = state_of(storage_);
-    if (state.open) {
-        const auto result =
-            state.open(state, nonce, aad, ciphertext.data(), plaintext.data(), size, tag);
-        if (result != detail::OpenResult::not_handled)
-            return result == detail::OpenResult::accepted;
-    }
-    const auto expected =
-        detail::xor_block(detail::gcm_authenticate(state, aad, ciphertext.data(), size),
-                          state.block(state.keys.data(), detail::counter_block(nonce, 1)));
-    if (!detail::tags_equal(expected, tag))
-        return false;
-    detail::ctr(state, nonce, {ciphertext.data(), plaintext.data(), size, 2, nullptr});
-    return true;
+    return detail::gcm_open(state_of(storage_), nonce, ciphertext, plaintext, tag, aad);
 }
 
 bool Gcm::open_in_place(const Nonce& nonce, std::span<Byte> data, const Tag& tag,

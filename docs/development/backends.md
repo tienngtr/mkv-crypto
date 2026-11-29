@@ -6,10 +6,10 @@
 |---|---|
 | `include/mkv/` | Public headers: shared types, one header per mode, and `backend.hpp` for choosing implementations explicitly |
 | `src/mkv128/` | MKV-128 S-box arithmetic, key schedule and portable block functions shared by every mode |
-| `src/gcm/` | The portable GCM mode, its internal key context (`state.hpp`) and portable GHASH |
+| `src/gcm/` | The GCM mode, including CTR batching and the fast open path, its key context and cipher engine interface (`state.hpp`), and portable GHASH |
 | `src/arch/dispatch.hpp` | The interface each architecture implements: available implementations, runtime detection and key context setup |
 | `src/arch/portable/` | Dispatch for builds without architecture-specific code |
-| `src/arch/x86/` | x86-64 kernels, runtime detection and GCM batching hooks |
+| `src/arch/x86/` | x86-64 kernels, runtime detection and their description as cipher engines |
 | `src/common/` | Compiler-specific primitives with portable fallbacks |
 
 Code outside `src/arch/` must stay portable C++20. It must not use intrinsics,
@@ -20,17 +20,19 @@ inline assembly or compiler builtins except through `src/common/compiler.hpp`.
 1. Add `backend::Cipher` and `backend::Ghash` enumerators with an architecture
    prefix, and names for them in `src/backend.cpp`.
 2. Implement `src/arch/dispatch.hpp` in `src/arch/<arch>/dispatch.cpp`.
-   `setup_cipher` fills the key schedule and the `block`, `ctr` and `open`
-   hooks of `detail::GcmState`. `setup_ghash` fills `ghash` and any extra
-   powers of H. Use compile-time detection where the platform has no runtime
+   `setup_cipher` fills the key schedule and the `detail::CipherEngine`:
+   the block function, CTR batches with their widths, an optional per-nonce
+   prefix and an optional fast open path. `setup_ghash` fills `ghash` and
+   any extra powers of H. Use compile-time detection where the platform has no runtime
    feature detection.
 3. Select the sources and per-file compiler flags for the target in
    `CMakeLists.txt`, falling back to `src/arch/portable/` otherwise.
 4. Add `tests/arch/<arch>_test.cpp` for direct kernel checks, compiled only
    for that architecture, and add a CI job that runs the tests on it.
 
-The `mkv::Gcm` key context must fit in its fixed storage, which a
-`static_assert` in `src/gcm/gcm.cpp` checks.
+The GCM code reaches the cipher only through the engine, so the architecture
+code holds no mode logic. The `mkv::Gcm` key context must fit in its fixed
+storage, which a `static_assert` in `src/gcm/gcm.cpp` checks.
 
 ### Adding a mode
 

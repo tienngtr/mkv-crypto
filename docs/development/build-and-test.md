@@ -199,5 +199,5 @@ flags by file to preserve runtime dispatch.
 | `src/arch/x86/vpclmul.cpp` | `-mavx2 -mpclmul -mvpclmulqdq` |
 
 For a fast-reject build, define `MKV_GCM_FAST_REJECT` when compiling
-`src/arch/x86/gcm.cpp`. Do not enable link-time optimization for the x86
+`src/gcm/gcm.cpp`. Do not enable link-time optimization for the x86
 sources, since it could move optional instructions into baseline code.
