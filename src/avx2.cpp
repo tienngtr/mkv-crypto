@@ -42,8 +42,9 @@ struct Box {
         : log1(load32(wide.log1)), log13(load32(wide.log13)), exp1(load32(wide.exp1)),
           exp11_high(load32(wide.exp11_high)), inverse(load32(wide.inverse)),
           inverse_high(load32(wide.inverse_high)), reduction(_mm256_set1_epi8(0x2b)) {
-        asm("" : "+x"(log1), "+x"(log13), "+x"(exp1), "+x"(exp11_high), "+x"(inverse),
-            "+x"(inverse_high), "+x"(reduction));
+        asm(""
+            : "+x"(log1), "+x"(log13), "+x"(exp1), "+x"(exp11_high), "+x"(inverse),
+              "+x"(inverse_high), "+x"(reduction));
     }
 };
 
@@ -66,8 +67,8 @@ MKV_INLINE __m256i sbox(__m256i x, __m256i mask, const Box& t) {
     const auto low_index = _mm256_min_epu8(low_log, _mm256_sub_epi8(low_log, mask));
     const auto product = _mm256_or_si256(_mm256_shuffle_epi8(t.exp1, low_index),
                                          _mm256_shuffle_epi8(t.exp11_high, high_index));
-    const auto inverse = _mm256_or_si256(_mm256_shuffle_epi8(t.inverse, a),
-                                         _mm256_shuffle_epi8(t.inverse_high, b));
+    const auto inverse =
+        _mm256_or_si256(_mm256_shuffle_epi8(t.inverse, a), _mm256_shuffle_epi8(t.inverse_high, b));
     return _mm256_blendv_epi8(product, inverse, high_log);
 }
 
@@ -147,8 +148,8 @@ MKV_INLINE void mix_words(__m256i* state) {
 
 // Byte planes of the 32 big-endian counters counter .. counter + 31.
 MKV_INLINE void counter_planes(__m256i* planes, std::uint32_t counter) {
-    const auto iota = _mm256_setr_epi8(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
-                                       17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31);
+    const auto iota = _mm256_setr_epi8(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
+                                       18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31);
     if ((counter & 0xffff) <= 0xffff - 31) {
         // Only the two low bytes vary; the counter itself is public.
         const auto low = _mm256_set1_epi8(static_cast<char>(counter));
@@ -222,22 +223,22 @@ void avx2_wide_keys(const Tag* keys, std::uint32_t* wide) noexcept {
         auto key = _mm_loadu_si128(reinterpret_cast<const __m128i*>(keys[r].data()));
         // Second key of each round pair absorbs the LFSR offset of xtime_offset.
         if (r & 1)
-            key = _mm_xor_si128(key, _mm_set1_epi32(static_cast<int>(
-                                         lfsr_offset.d[0] | lfsr_offset.d[1] << 8 |
-                                         lfsr_offset.d[2] << 16 |
-                                         static_cast<unsigned>(lfsr_offset.d[3]) << 24)));
+            key = _mm_xor_si128(
+                key, _mm_set1_epi32(static_cast<int>(
+                         lfsr_offset.d[0] | lfsr_offset.d[1] << 8 | lfsr_offset.d[2] << 16 |
+                         static_cast<unsigned>(lfsr_offset.d[3]) << 24)));
         for (unsigned q = 0; q < 4; ++q) {
-            const auto index = _mm_add_epi8(
-                _mm_setr_epi8(0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3),
-                _mm_set1_epi8(static_cast<char>(4 * q)));
+            const auto index =
+                _mm_add_epi8(_mm_setr_epi8(0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3),
+                             _mm_set1_epi8(static_cast<char>(4 * q)));
             _mm_storeu_si128(reinterpret_cast<__m128i*>(wide + 16 * r + 4 * q),
                              _mm_shuffle_epi8(key, index));
         }
     }
 }
 
-void avx2_wide_ctr32(const std::uint32_t* wide, const Tag& prefix, std::uint32_t counter,
-                     Byte* out, const Byte* in) noexcept {
+void avx2_wide_ctr32(const std::uint32_t* wide, const Tag& prefix, std::uint32_t counter, Byte* out,
+                     const Byte* in) noexcept {
     prefix_ctr32(wide, prefix, counter, out, in);
 }
 

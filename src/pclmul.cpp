@@ -7,9 +7,9 @@ namespace {
 V reverse_bits(V x) {
     const auto nibble = _mm_set1_epi8(15);
     const auto low = _mm_setr_epi8(0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15);
-    const auto high = _mm_setr_epi8(0x00, char(0x80), 0x40, char(0xc0), 0x20, char(0xa0), 0x60,
-                                    char(0xe0), 0x10, char(0x90), 0x50, char(0xd0), 0x30,
-                                    char(0xb0), 0x70, char(0xf0));
+    const auto high =
+        _mm_setr_epi8(0x00, char(0x80), 0x40, char(0xc0), 0x20, char(0xa0), 0x60, char(0xe0), 0x10,
+                      char(0x90), 0x50, char(0xd0), 0x30, char(0xb0), 0x70, char(0xf0));
     return _mm_shuffle_epi8(high, x & nibble) |
            _mm_shuffle_epi8(low, _mm_srli_epi16(x, 4) & nibble);
 }
