@@ -1,8 +1,10 @@
 # Contributing to MKV Crypto
 
 - [Building and testing](docs/development/build-and-test.md) covers the local
-  build, CI configurations, and backend validation.
-- [Code style](docs/development/code-style.md) covers editor settings and how
-  to check or apply C++ formatting.
-- [Commit messages](docs/development/commit-messages.md) describes the commit
-  message format and gives an example.
+  build, CI configurations, and backend validation tools.
+- [Conventions](docs/development/conventions.md) covers C++ formatting,
+  editor settings, and commit messages.
+- [x86-64 backends](docs/development/backends.md) describes hardware
+  requirements, dispatch, and timing properties.
+- [Benchmarking](docs/development/benchmarking.md) covers OpenSSL comparisons,
+  packet benchmarks, and recorded results.
