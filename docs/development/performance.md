@@ -31,6 +31,40 @@ benchmark run 46313405233 at `c39be03`, with `x86-pclmul`:
 The fast-reject build rejects forged packets in about 379 ns for every
 cipher.
 
+## Hardware levels
+
+Runtime dispatch picks a backend for each CPU, so every level ships in one
+binary. Tuning effort follows how many machines use a level, not how new it
+is:
+
+| Level | CPUs that select it | Effort |
+|---|---|---|
+| AVX2 prefix | Intel Haswell (2013) onward, AMD Zen 1 onward. It is the best path on Intel 12th–14th gen Core, Core Ultra and AMD Zen 1–3, which have no AVX-512. | Main tuning target |
+| GFNI | Intel Ice Lake and 12th gen Core onward, AMD Zen 4 onward | Shares the AVX2 kernel; tune only if it beats AVX2 prefix on a 12th–14th gen Core |
+| AVX-512 VBMI | Intel Ice Lake Xeon and Core 10th gen "G" laptops onward (not 12th gen and later consumer chips), AMD Zen 4 onward | Validate on Zen 4 and Ice Lake, select automatically, then stop |
+| SSSE3 | CPUs before 2013; its single-block path also handles short tails for every backend | Keep correct and constant-time; do not tune the batch |
+| Portable | Everything else | Correctness and constant-time behavior only |
+
+Make scheduling changes in [`prefix_planes.hpp`](../../src/arch/x86/prefix_planes.hpp),
+which the AVX2, GFNI and VBMI kernels share, rather than in one backend.
+Each level should only differ in its S-box and constants.
+
+An Arm64 NEON backend would likely help more users than further x86 work:
+phones, Apple Silicon and AWS Graviton run the portable code today.
+
+Real hardware still needed, in order:
+
+1. AMD Zen 4 (Ryzen 7000 or 8000, EPYC 9004, AWS `m7a`): does VBMI still win
+   when 512-bit instructions run as two 256-bit halves?
+2. Intel Ice Lake (Xeon Scalable 3rd gen, AWS `m6i`): the oldest VBMI CPU,
+   and the copy-free S-box that llvm-mca favors there.
+3. Intel 12th–14th gen Core: should GFNI replace AVX2 prefix when AVX-512
+   is missing?
+
+A cloud VM is enough to rank backends, because the packet benchmark
+interleaves them in one run. Sapphire and Emerald Rapids share the Granite
+Rapids core design and are a low priority.
+
 ## Measuring a change
 
 Use the cheapest tool that can answer the question, then confirm with the
