@@ -36,8 +36,9 @@ pinned to CPU 7), with `arm64-pmull`:
 
 | Cipher | Seal | Open | Kernel |
 |---|---|---|---|
-| `arm64-neon`, Clang 18 (NDK r27) | 9.19 µs | 9.18 µs | 214 cycles per block (`neon-wide`); a single block costs about 1,000 |
-| `arm64-neon`, GCC 16.2 (static glibc) | 8.80 µs | 8.78 µs | 203 cycles per block; a single block costs about 1,030 |
+| `arm64-neon`, Clang 18 (NDK r27) | 9.07 µs | 9.06 µs | 211 cycles per block (`neon-wide`); a single block costs about 1,000 |
+| `arm64-neon`, GCC 16.2 (static glibc) | 8.66 µs | 8.65 µs | 200 cycles per block; a single block costs about 1,030 |
+| `arm64-neon`, Clang 23 (static glibc) | | | 209 cycles per block |
 | `portable` | 1,102 µs | 1,096 µs | |
 
 On the macOS runner's Apple M1 (virtual, 3 vCPUs, unpinned), benchmark run
@@ -130,6 +131,7 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | NEON S-box joins the two result nibbles with SLI instead of pre-shifted tables | Two fewer table registers; part of the 239.8-cycle baseline below | Pixel 5a |
 | NEON S-box handles both zero cases with one TBX: log 0 gets separate markers in the two log tables, so h - 0xc0 indexes a 32-byte table of zero-case outputs | 239.8 to 214.0 cycles per block (−11%) | Pixel 5a (`simpleperf`) |
 | Two words per round-pair phase on NEON (`Ops::group`) | 214.0 cycles per block with Clang, against 217.9 for one word and 217.3 for four; 203.0 with GCC, against 204.5 and 215.4 | Pixel 5a |
+| NEON `Box` pins only its three constants in registers and leaves the six tables visible, so the compiler reloads them from read-only memory (load pipes) instead of spilling them | 214.0 to 210.7 cycles per block with Clang 18, 203.0 to 199.5 with GCC 16, unchanged at 208.6 with Clang 23; Clang's register copies per round pair from 50 to 40 | Pixel 5a |
 | Seal batches reuse the fast open context, so wide keys are built once per packet instead of in every batch | NEON seal 9.55 to 9.19 µs; GCC x86 saves about 4 cycles per block in seal batches | Pixel 5a, Zen 3+ |
 
 ## Tried and dropped
@@ -148,6 +150,8 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | `make_wide_keys` in plain C++ | Clang's per-call key path about 3 cycles per block slower on x86, 10 on NEON | Zen 3+, Pixel 5a | Each Ops now supplies a vector `spread_key` |
 | AES instructions (AESE) for the S-box, with affine maps around them | Not possible | Analysis | The MKV S-box has differential uniformity 6 and nonlinearity 108; any affine equivalent of GF(2^8) inversion has 4 and 112 |
 | NEON S-box with the inverse-based select of the AVX2 S-box (two TBL, SLI, compare, BSL) | 239.8 cycles per block | Pixel 5a | Replaced by the TBX form above |
+| The zero-case TBX split into two one-register TBX, each with its own marker, so no consecutive register pair is needed | 214 to 229 cycles per block with Clang 18, 203 to 216 with GCC | Pixel 5a | One more SUB and constant per S-box; the two-register TBX is cheap on the A76 |
+| Other `Box` pinning: none at all, only the tables, the constants with the zero table or the log tables, or only the mask and reduction constants | 1–4% slower than pinning the three constants with at least one compiler; mask and reduction only gave GCC 198.1 but Clang 18 213.4 | Pixel 5a | Constants rebuilt with MOVI take a vector pipe; pinned tables spill |
 
 ## Open directions
 
@@ -173,13 +177,12 @@ In order of expected value:
    predicts a gain.
 6. **Byte-swapped GHASH representation** on AVX2: estimated at −0.03 µs
    per packet, but needs a different format for the powers of H. Not tried.
-7. **NEON register moves with Clang.** About 50 of Clang's 700 vector
-   instructions per round pair are register copies, mostly to form the
-   consecutive register pair that the two-register TBX needs, and it spills
-   125 vectors per round pair. GCC 16 needs 22 copies and 88 spills, and its
-   kernel is 5% faster. Clang's kernel runs at about 87% of the
-   two-instructions-per-cycle limit on a Cortex-A76, so closing the gap is
-   worth a few percent for Android and Apple builds.
+7. **The remaining Clang gap on NEON.** Clang 18 still makes about 40
+   register copies per round pair, several to move the TBX table pair
+   between register pairs, and its kernel takes 5% more cycles than GCC's;
+   Clang 23 takes 4.5% more. The pinning and TBX experiments above found no
+   source-level fix. Newer NDKs will bring part of Clang 23's gain to
+   Android builds; hand-scheduled assembly is the remaining option.
 8. **32-entry exp tables on NEON** (TBL with two registers) would drop the
    mod-15 reductions, saving at most one instruction slot per S-box for
    three more table registers. Not tried.

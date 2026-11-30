@@ -30,9 +30,13 @@ struct ZeroTables {
 };
 alignas(16) constexpr ZeroTables zero_tables{};
 
-// The S-box tables and constants. The empty asm hides their values from the
+// The S-box tables and constants. The empty asm hides the constants from the
 // compiler so that it keeps them in registers instead of re-materializing
-// them before every use.
+// them with MOVI, which would take a vector pipe before every use. The
+// tables stay visible: with 16 state planes there are too few registers to
+// hold them all, and reloading a table from read-only memory uses a load
+// pipe instead of spilling it to the stack. Pinning the tables as well took
+// 1.6% more cycles on a Cortex-A76 with Clang 18 and GCC 16.
 struct Box {
     Vector log1, log13, exp1, exp11, mask, marker, reduction;
     uint8x16x2_t zero;
@@ -40,9 +44,7 @@ struct Box {
         : log1(load(box_tables.log1)), log13(load(zero_tables.log13)), exp1(load(box_tables.exp1)),
           exp11(load(box_tables.exp11)), mask(vdupq_n_u8(15)), marker(vdupq_n_u8(0xc0)),
           reduction(vdupq_n_u8(0x2b)), zero(vld1q_u8_x2(zero_tables.zero)) {
-        asm(""
-            : "+w"(log1), "+w"(log13), "+w"(exp1), "+w"(exp11), "+w"(mask), "+w"(marker),
-              "+w"(reduction), "+w"(zero.val[0]), "+w"(zero.val[1]));
+        asm("" : "+w"(mask), "+w"(marker), "+w"(reduction));
     }
 };
 
