@@ -58,10 +58,12 @@ Block nonce_prefix(const Block*, const detail::Iv96& nonce) noexcept {
 }
 
 template <unsigned Rounds, unsigned Width, unsigned Tail>
-constexpr detail::WideBatch wide{.width = Width,
-                                 .batch_tail_blocks = Tail,
-                                 .wide_keys = aes_wide_keys<Rounds>,
-                                 .run = aes_wide_run<Rounds, Width>};
+constexpr detail::WideBatch wide{
+    .width = Width,
+    .batch_tail_blocks = Tail,
+    .wide_keys = aes_wide_keys<Rounds>,
+    .run = aes_wide_run<Rounds, Width>
+};
 
 Block fake_prefix(const Block*, const detail::Iv96&) noexcept { return Block{}; }
 
@@ -102,12 +104,17 @@ template <unsigned Rounds, unsigned Width> constexpr detail::CtrBatch batch(unsi
 }
 
 template <unsigned Rounds> constexpr detail::CtrBatches one_batch{{batch<Rounds, 2>(2)}};
+
 template <unsigned Rounds>
 constexpr detail::CtrBatches three_batches{
-    {batch<Rounds, 1>(1), batch<Rounds, 2>(2), batch<Rounds, 4>(4)}};
+    {batch<Rounds, 1>(1), batch<Rounds, 2>(2), batch<Rounds, 4>(4)}
+};
+
 template <unsigned Rounds>
 constexpr detail::CtrBatches costed{
-    {batch<Rounds, 2>(3), batch<Rounds, 4>(4), batch<Rounds, 8>(7)}};
+    {batch<Rounds, 2>(3), batch<Rounds, 4>(4), batch<Rounds, 8>(7)}
+};
+
 template <unsigned Rounds>
 constexpr detail::CtrBatches fast_open_batches{{batch<Rounds, 2>(2), batch<Rounds, 4>(4)}};
 template <const detail::CtrBatches& Batches>
@@ -177,9 +184,10 @@ template <class F> void for_each_configuration(F f) {
 
 // The test AES itself, against FIPS 197 Appendix C.
 TEST(GcmAes, TestAesMatchesFips197) {
-    constexpr const char* expected[] = {"69c4e0d86a7b0430d8cdb78070b4c55a",
-                                        "dda97ca4864cdfe06eaf70a0ec0d7191",
-                                        "8ea2b7ca516745bfeafc49904b496089"};
+    constexpr const char* expected[] = {
+        "69c4e0d86a7b0430d8cdb78070b4c55a", "dda97ca4864cdfe06eaf70a0ec0d7191",
+        "8ea2b7ca516745bfeafc49904b496089"
+    };
     std::array<Byte, 32> key;
     for (unsigned i = 0; i < key.size(); ++i)
         key[i] = static_cast<Byte>(i);
@@ -252,7 +260,8 @@ TEST(GcmAes, BatchedEnginesMatchBlockEngineOnLongRecords) {
     ASSERT_TRUE(reference.has_value());
     for (unsigned size = 0; size <= input.size(); size += 13) {
         const detail::Iv96 nonce{
-            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, static_cast<Byte>(size >> 8), static_cast<Byte>(size)};
+            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, static_cast<Byte>(size >> 8), static_cast<Byte>(size)
+        };
         const auto message = std::span<const Byte>(input).first(size);
         const auto associated = std::span<const Byte>(aad).first(size % aad.size());
         const auto want = std::span<Byte>(expected).first(size);

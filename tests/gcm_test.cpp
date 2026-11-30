@@ -162,7 +162,8 @@ TEST(Gcm, PacketsMatchPortableImplementation) {
             std::span<const Byte>(aad).subspan(1, size == 1400 ? 12 : size % (aad.size() - 1));
         const auto message = std::span<const Byte>(input).subspan(1, size);
         const Nonce nonce{
-            0xa5, 0, 0, 0, 0, 0, 0, 0, 0, 0, static_cast<Byte>(size >> 8), static_cast<Byte>(size)};
+            0xa5, 0, 0, 0, 0, 0, 0, 0, 0, 0, static_cast<Byte>(size >> 8), static_cast<Byte>(size)
+        };
         static std::array<Byte, 4098> expected;
         const auto expected_ciphertext = std::span<Byte>(expected).first(size);
         const auto expected_tag = portable->seal(nonce, message, expected_ciphertext, associated);
@@ -260,11 +261,13 @@ TEST(Gcm, ManyMatchesSingleCalls) {
                 output[j].fill(0xc7);
             else
                 std::copy_n(expected[j].data(), sizes[j], output[j].data());
-            opens[j] = {seals[j].nonce,
-                        {in_place ? output[j].data() : expected[j].data(), sizes[j]},
-                        {output[j].data(), sizes[j]},
-                        tag,
-                        seals[j].aad};
+            opens[j] = {
+                seals[j].nonce,
+                {in_place ? output[j].data() : expected[j].data(), sizes[j]},
+                {output[j].data(), sizes[j]},
+                tag,
+                seals[j].aad
+            };
             authentic += j % 3 != 1 && j + 1 < count;
         }
         opens.back().plaintext = opens.back().plaintext.first(sizes[count - 1] - 1);

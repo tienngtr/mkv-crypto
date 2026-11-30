@@ -242,13 +242,15 @@ Candidate mkv_candidate(const Key& key, Aad aad, Cipher cipher, Ghash hash, Work
             require(gcm->open(nonce, {in, size}, {out, size}, tag, aad) == expect_valid);
         };
     }
-    Candidate candidate{std::string(backend::name(cipher)) + "+" + std::string(backend::name(hash)),
-                        std::move(seal),
-                        std::move(run),
-                        {},
-                        {},
-                        {},
-                        {}};
+    Candidate candidate{
+        std::string(backend::name(cipher)) + "+" + std::string(backend::name(hash)),
+        std::move(seal),
+        std::move(run),
+        {},
+        {},
+        {},
+        {}
+    };
     if (work == Work::seal_many || work == Work::open_many)
         candidate.packets = many_packets;
     return candidate;
@@ -365,8 +367,9 @@ int main(int argc, char** argv) try {
     std::mt19937 random(seed);
     std::vector<std::pair<std::size_t, Work>> cases;
     if (packet) {
-        for (auto work : {Work::seal, Work::open, Work::reject, Work::open_with_key_setup,
-                          Work::seal_many, Work::open_many})
+        for (auto work :
+             {Work::seal, Work::open, Work::reject, Work::open_with_key_setup, Work::seal_many,
+              Work::open_many})
             cases.emplace_back(backends.size, work);
     } else {
         for (auto size : {64u, 511u, 512u, 1024u, 1200u, 16384u, 262144u}) {

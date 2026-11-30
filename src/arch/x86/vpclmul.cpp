@@ -27,10 +27,12 @@ struct Product2 {
 };
 
 Product2 multiply2(W a, W b) {
-    return {_mm256_clmulepi64_epi128(a, b, 0x00),
-            _mm256_clmulepi64_epi128(a ^ _mm256_shuffle_epi32(a, 0x4e),
-                                     b ^ _mm256_shuffle_epi32(b, 0x4e), 0x00),
-            _mm256_clmulepi64_epi128(a, b, 0x11)};
+    return {
+        _mm256_clmulepi64_epi128(a, b, 0x00),
+        _mm256_clmulepi64_epi128(a ^ _mm256_shuffle_epi32(a, 0x4e),
+                                 b ^ _mm256_shuffle_epi32(b, 0x4e), 0x00),
+        _mm256_clmulepi64_epi128(a, b, 0x11)
+    };
 }
 
 V fold(W x) { return _mm256_castsi256_si128(x) ^ _mm256_extracti128_si256(x, 1); }

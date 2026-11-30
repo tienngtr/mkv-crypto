@@ -26,7 +26,9 @@ void portable_ctr2(const Block* keys, const Iv96& nonce, const Block&, std::uint
 // Relative costs: a pair takes 1.55 to 1.6 times a single block with GCC
 // and Clang on a SiFive U74 and with GCC on Zen 3+, 1.75 with Clang there.
 constexpr CtrBatches portable_batches{
-    {{.run = portable_ctr2, .width = 2, .cost = 160, .uses_prefix = false}}};
+    {{.run = portable_ctr2, .width = 2, .cost = 160, .uses_prefix = false}}
+};
+
 constexpr auto portable_plan = make_ctr_plan(portable_batches, 100);
 
 } // namespace

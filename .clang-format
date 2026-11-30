@@ -7,6 +7,11 @@ PointerAlignment: Left
 # (above its comment).
 WrapNamespaceBodyWithEmptyLines: Always
 SeparateDefinitionBlocks: Always
+# A braced list that does not fit on one line breaks after the opening
+# brace, is indented like a block and closes on its own line, instead of
+# aligning with the brace.
+BreakAfterOpenBracketBracedList: true
+BreakBeforeCloseBracketBracedList: true
 # Include groups, separated by blank lines: the file's own header, project
 # headers, the public API, third-party libraries, system C headers, then
 # the C++ standard library.

@@ -51,9 +51,11 @@ constexpr Planes<Lane> multiply(const Planes<Lane>& a, const Planes<Lane>& b) {
     const Lane c5 = (a2 & b3) ^ (a3 & b2);
     const Lane c6 = a3 & b3;
     // x^4 = x + 1, x^5 = x^2 + x and x^6 = x^3 + x^2.
-    return {(a0 & b0) ^ c4, (a0 & b1) ^ (a1 & b0) ^ c4 ^ c5,
-            (a0 & b2) ^ (a1 & b1) ^ (a2 & b0) ^ c5 ^ c6,
-            (a0 & b3) ^ (a1 & b2) ^ (a2 & b1) ^ (a3 & b0) ^ c6};
+    return {
+        (a0 & b0) ^ c4, (a0 & b1) ^ (a1 & b0) ^ c4 ^ c5,
+        (a0 & b2) ^ (a1 & b1) ^ (a2 & b0) ^ c5 ^ c6,
+        (a0 & b3) ^ (a1 & b2) ^ (a2 & b1) ^ (a3 & b0) ^ c6
+    };
 }
 
 // Squaring is linear in GF(16).
@@ -63,8 +65,10 @@ template <LaneWord Lane> constexpr Planes<Lane> square(const Planes<Lane>& a) {
 
 // Swaps the low and high nibbles.
 template <LaneWord Lane> constexpr Planes<Lane> swap_halves(const Planes<Lane>& a) {
-    return {rotate_halves(a.bit[0], 16), rotate_halves(a.bit[1], 16), rotate_halves(a.bit[2], 16),
-            rotate_halves(a.bit[3], 16)};
+    return {
+        rotate_halves(a.bit[0], 16), rotate_halves(a.bit[1], 16), rotate_halves(a.bit[2], 16),
+        rotate_halves(a.bit[3], 16)
+    };
 }
 
 // The low nibbles of low with the high nibbles of high.
@@ -117,14 +121,18 @@ Block store(Words<std::uint32_t> words) noexcept {
 
 Words<std::uint64_t> combine(const Words<std::uint32_t>& a,
                              const Words<std::uint32_t>& b) noexcept {
-    return {a[0] | (std::uint64_t(b[0]) << 32), a[1] | (std::uint64_t(b[1]) << 32),
-            a[2] | (std::uint64_t(b[2]) << 32), a[3] | (std::uint64_t(b[3]) << 32)};
+    return {
+        a[0] | (std::uint64_t(b[0]) << 32), a[1] | (std::uint64_t(b[1]) << 32),
+        a[2] | (std::uint64_t(b[2]) << 32), a[3] | (std::uint64_t(b[3]) << 32)
+    };
 }
 
 Words<std::uint32_t> half(const Words<std::uint64_t>& words, unsigned which) noexcept {
     const unsigned shift = 32 * which;
-    return {std::uint32_t(words[0] >> shift), std::uint32_t(words[1] >> shift),
-            std::uint32_t(words[2] >> shift), std::uint32_t(words[3] >> shift)};
+    return {
+        std::uint32_t(words[0] >> shift), std::uint32_t(words[1] >> shift),
+        std::uint32_t(words[2] >> shift), std::uint32_t(words[3] >> shift)
+    };
 }
 
 Planes<std::uint32_t> to_planes(const Words<std::uint32_t>& words) noexcept {
@@ -149,8 +157,10 @@ Words<std::uint32_t> from_planes(const Planes<std::uint32_t>& planes) noexcept {
     const auto odd = units(planes.bit[1], planes.bit[3]);
     const auto first = transpose((even & even_bytes) | ((odd & even_bytes) << 8));
     const auto second = transpose(((even >> 8) & even_bytes) | (odd & ~even_bytes));
-    return {static_cast<std::uint32_t>(first), static_cast<std::uint32_t>(first >> 32),
-            static_cast<std::uint32_t>(second), static_cast<std::uint32_t>(second >> 32)};
+    return {
+        static_cast<std::uint32_t>(first), static_cast<std::uint32_t>(first >> 32),
+        static_cast<std::uint32_t>(second), static_cast<std::uint32_t>(second >> 32)
+    };
 }
 
 Planes<std::uint64_t> to_planes(const Words<std::uint64_t>& words) noexcept {
@@ -164,7 +174,8 @@ Words<std::uint64_t> from_planes(const Planes<std::uint64_t>& planes) noexcept {
         const unsigned shift = 32 * which;
         return from_planes(Planes<std::uint32_t>{
             std::uint32_t(planes.bit[0] >> shift), std::uint32_t(planes.bit[1] >> shift),
-            std::uint32_t(planes.bit[2] >> shift), std::uint32_t(planes.bit[3] >> shift)});
+            std::uint32_t(planes.bit[2] >> shift), std::uint32_t(planes.bit[3] >> shift)
+        });
     };
     return combine(one(0), one(1));
 }

@@ -47,8 +47,10 @@ struct Product {
 };
 
 Product multiply(V a, V b) {
-    return {multiply_low(a, b), multiply_low(a ^ vextq_u8(a, a, 8), b ^ vextq_u8(b, b, 8)),
-            multiply_high(a, b)};
+    return {
+        multiply_low(a, b), multiply_low(a ^ vextq_u8(a, a, 8), b ^ vextq_u8(b, b, 8)),
+        multiply_high(a, b)
+    };
 }
 
 // Reduces modulo x^128 + x^7 + x^2 + x + 1 with two multiplies: the top 64

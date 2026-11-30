@@ -188,9 +188,11 @@ template <bool Canonical> MKV_INLINE Vector substitute(Vector x, const Box& t) {
 
 alignas(16) constexpr Byte rotation[16] = {0, 1, 2, 3, 5, 6, 7, 4, 10, 11, 8, 9, 15, 12, 13, 14};
 alignas(16) constexpr Byte first_byte[16] = {0, 0, 0, 0, 4, 4, 4, 4, 8, 8, 8, 8, 12, 12, 12, 12};
-alignas(16) constexpr std::uint32_t byte_masks[3][4] = {{0xff, 0xff, 0xff, 0xff},
-                                                        {0xff00, 0xff00, 0xff00, 0xff00},
-                                                        {0xff0000, 0xff0000, 0xff0000, 0xff0000}};
+alignas(16) constexpr std::uint32_t byte_masks[3][4] = {
+    {0xff, 0xff, 0xff, 0xff},
+    {0xff00, 0xff00, 0xff00, 0xff00},
+    {0xff0000, 0xff0000, 0xff0000, 0xff0000}
+};
 
 template <bool Canonical = false>
 MKV_INLINE Vector local(Vector x, Vector first, Vector second, const Box& t) {

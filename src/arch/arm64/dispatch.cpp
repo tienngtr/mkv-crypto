@@ -73,22 +73,30 @@ bool has_sha3() noexcept {
 constexpr CtrBatches armv8_batches{
     {{.run = armv8::neon_ctr3, .width = 3, .cost = 1191, .uses_prefix = false},
      {.run = armv8::neon_ctr4, .width = 4, .cost = 1518, .uses_prefix = false},
-     {.run = armv8::neon_prefix_ctr16, .width = 16, .cost = 3114}}};
+     {.run = armv8::neon_prefix_ctr16, .width = 16, .cost = 3114}}
+};
+
 constexpr CtrBatches sha3_batches{
     {{.run = sha3::neon_ctr3, .width = 3, .cost = 1037, .uses_prefix = false},
      {.run = sha3::neon_ctr6, .width = 6, .cost = 2013, .uses_prefix = false},
-     {.run = sha3::neon_prefix_ctr16, .width = 16, .cost = 2545}}};
+     {.run = sha3::neon_prefix_ctr16, .width = 16, .cost = 2545}}
+};
+
 constexpr auto armv8_plan = make_ctr_plan(armv8_batches, 931);
 constexpr auto sha3_plan = make_ctr_plan(sha3_batches, 797);
 #else
 constexpr CtrBatches armv8_batches{
     {{.run = armv8::neon_ctr3, .width = 3, .cost = 1077, .uses_prefix = false},
      {.run = armv8::neon_ctr4, .width = 4, .cost = 2723, .uses_prefix = false},
-     {.run = armv8::neon_prefix_ctr16, .width = 16, .cost = 2976}}};
+     {.run = armv8::neon_prefix_ctr16, .width = 16, .cost = 2976}}
+};
+
 constexpr CtrBatches sha3_batches{
     {{.run = sha3::neon_ctr3, .width = 3, .cost = 1003, .uses_prefix = false},
      {.run = sha3::neon_ctr6, .width = 6, .cost = 3268, .uses_prefix = false},
-     {.run = sha3::neon_prefix_ctr16, .width = 16, .cost = 2706}}};
+     {.run = sha3::neon_prefix_ctr16, .width = 16, .cost = 2706}}
+};
+
 constexpr auto armv8_plan = make_ctr_plan(armv8_batches, 872);
 constexpr auto sha3_plan = make_ctr_plan(sha3_batches, 765);
 #endif
@@ -98,7 +106,9 @@ constexpr auto sha3_plan = make_ctr_plan(sha3_batches, 765);
 // blocks.
 template <class K>
 constexpr WideBatch neon_wide{
-    .width = 16, .batch_tail_blocks = 3, .wide_keys = K::wide_keys, .run = K::wide_ctr16};
+    .width = 16, .batch_tail_blocks = 3, .wide_keys = K::wide_keys, .run = K::wide_ctr16
+};
+
 template <class K>
 constexpr LaneBatch neon_lanes{.width = 16, .wide_keys = K::wide_keys, .run = K::lanes_ctr16};
 

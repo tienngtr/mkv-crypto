@@ -17,10 +17,16 @@ git ls-files -z -- '*.cpp' '*.hpp' '*.inc' | xargs -0 clang-format --dry-run --W
 git ls-files -z -- '*.cpp' '*.hpp' '*.inc' | xargs -0 clang-format -i
 ```
 
-End a braced initializer list that does not fit on one line, such as an
-engine's designated initializers, with a trailing comma. clang-format then
-puts one element per line at the normal indent instead of aligning them
-with the opening brace.
+A braced list that does not fit on one line breaks after its opening
+brace, is indented like a block and closes on a line of its own. End it
+with a trailing comma to put one element per line, as for an engine's
+designated initializers.
+
+clang-format separates functions and classes with blank lines, but not
+variable definitions. Put a blank line between multi-line definitions,
+and between them and a group of one-line definitions, where that makes
+the groups easier to read, as for the batch tables in
+`src/arch/x86/dispatch.cpp`.
 
 CI checks formatting with the clang-format version pinned in the
 [CI workflow](../../.github/workflows/ci.yml). If another version formats

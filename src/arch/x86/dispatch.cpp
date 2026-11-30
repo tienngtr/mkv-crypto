@@ -20,32 +20,44 @@ namespace {
 using backend::Cipher;
 using backend::Ghash;
 
-constexpr std::array cipher_list{Cipher::portable, Cipher::x86_ssse3, Cipher::x86_avx2,
-                                 Cipher::x86_gfni, Cipher::x86_avx512_vbmi};
-constexpr std::array ghash_list{Ghash::portable, Ghash::portable_mul, Ghash::x86_pclmul,
-                                Ghash::x86_vpclmul};
+constexpr std::array cipher_list{
+    Cipher::portable, Cipher::x86_ssse3, Cipher::x86_avx2, Cipher::x86_gfni, Cipher::x86_avx512_vbmi
+};
+
+constexpr std::array ghash_list{
+    Ghash::portable, Ghash::portable_mul, Ghash::x86_pclmul, Ghash::x86_vpclmul
+};
 
 // Batches and plans, with costs in cycles per call: perf on Zen 3+ for
 // SSSE3 and AVX2, and llvm-mca's Granite Rapids model for GFNI and AVX-512
 // VBMI. Short runs use the AVX2 kernels in the single-block layout, which
 // ignore the prefix; a single SSSE3 block costs about 578 cycles on Zen 3+.
 constexpr CtrBatches ssse3_batches{{{.run = ssse3_prefix_ctr16, .width = 16, .cost = 2940}}};
+
 constexpr CtrBatches avx2_batches{
     {{.run = avx2_ctr4, .width = 4, .cost = 739, .uses_prefix = false},
      {.run = avx2_ctr6, .width = 6, .cost = 1042, .uses_prefix = false},
-     {.run = avx2_prefix_ctr32, .width = 32, .cost = 2146}}};
+     {.run = avx2_prefix_ctr32, .width = 32, .cost = 2146}}
+};
+
 constexpr CtrBatches skylake_batches{
     {{.run = avx2_ctr4, .width = 4, .cost = 739, .uses_prefix = false},
      {.run = avx2_ctr6, .width = 6, .cost = 1042, .uses_prefix = false},
-     {.run = skylake_prefix_ctr32, .width = 32, .cost = 2050}}};
+     {.run = skylake_prefix_ctr32, .width = 32, .cost = 2050}}
+};
+
 constexpr CtrBatches gfni_batches{
     {{.run = avx2_ctr4, .width = 4, .cost = 742, .uses_prefix = false},
      {.run = avx2_ctr6, .width = 6, .cost = 1008, .uses_prefix = false},
-     {.run = gfni_prefix_ctr32, .width = 32, .cost = 2262}}};
+     {.run = gfni_prefix_ctr32, .width = 32, .cost = 2262}}
+};
+
 constexpr CtrBatches vbmi_batches{
     {{.run = avx2_ctr4, .width = 4, .cost = 742, .uses_prefix = false},
      {.run = avx2_ctr6, .width = 6, .cost = 1008, .uses_prefix = false},
-     {.run = vbmi_prefix_ctr64, .width = 64, .cost = 1606}}};
+     {.run = vbmi_prefix_ctr64, .width = 64, .cost = 1606}}
+};
+
 constexpr auto ssse3_plan = make_ctr_plan(ssse3_batches, 578);
 constexpr auto avx2_plan = make_ctr_plan(avx2_batches, 578);
 constexpr auto skylake_plan = make_ctr_plan(skylake_batches, 578);
@@ -58,20 +70,35 @@ constexpr auto vbmi_plan = make_ctr_plan(vbmi_batches, 725);
 // taking E(J0) from it would make rejecting forgeries of over 512 bytes
 // three times slower.
 constexpr WideBatch ssse3_wide{
-    .width = 16, .batch_tail_blocks = 4, .wide_keys = ssse3_wide_keys, .run = ssse3_wide_ctr16};
+    .width = 16, .batch_tail_blocks = 4, .wide_keys = ssse3_wide_keys, .run = ssse3_wide_ctr16
+};
+
 constexpr WideBatch avx2_wide{
-    .width = 32, .batch_tail_blocks = 3, .wide_keys = avx2_wide_keys, .run = avx2_wide_ctr32};
+    .width = 32, .batch_tail_blocks = 3, .wide_keys = avx2_wide_keys, .run = avx2_wide_ctr32
+};
+
 constexpr WideBatch skylake_wide{
-    .width = 32, .batch_tail_blocks = 3, .wide_keys = avx2_wide_keys, .run = skylake_wide_ctr32};
+    .width = 32, .batch_tail_blocks = 3, .wide_keys = avx2_wide_keys, .run = skylake_wide_ctr32
+};
+
 constexpr WideBatch gfni_wide{
-    .width = 32, .batch_tail_blocks = 3, .wide_keys = gfni_wide_keys, .run = gfni_wide_ctr32};
+    .width = 32, .batch_tail_blocks = 3, .wide_keys = gfni_wide_keys, .run = gfni_wide_ctr32
+};
+
 constexpr WideBatch vbmi_wide{
-    .width = 64, .batch_tail_blocks = 2, .wide_keys = gfni_wide_keys, .run = vbmi_wide_ctr64};
+    .width = 64, .batch_tail_blocks = 2, .wide_keys = gfni_wide_keys, .run = vbmi_wide_ctr64
+};
+
 constexpr LaneBatch ssse3_lanes{
-    .width = 16, .wide_keys = ssse3_wide_keys, .run = ssse3_lanes_ctr16};
+    .width = 16, .wide_keys = ssse3_wide_keys, .run = ssse3_lanes_ctr16
+};
+
 constexpr LaneBatch avx2_lanes{.width = 32, .wide_keys = avx2_wide_keys, .run = avx2_lanes_ctr32};
+
 constexpr LaneBatch skylake_lanes{
-    .width = 32, .wide_keys = avx2_wide_keys, .run = skylake_lanes_ctr32};
+    .width = 32, .wide_keys = avx2_wide_keys, .run = skylake_lanes_ctr32
+};
+
 constexpr LaneBatch gfni_lanes{.width = 32, .wide_keys = gfni_wide_keys, .run = gfni_lanes_ctr32};
 constexpr LaneBatch vbmi_lanes{.width = 64, .wide_keys = gfni_wide_keys, .run = vbmi_lanes_ctr64};
 

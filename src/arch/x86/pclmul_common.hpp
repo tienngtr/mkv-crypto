@@ -54,7 +54,8 @@ inline Product multiply(V a, V b) {
     return {
         _mm_clmulepi64_si128(a, b, 0x00),
         _mm_clmulepi64_si128(a ^ _mm_shuffle_epi32(a, 0x4e), b ^ _mm_shuffle_epi32(b, 0x4e), 0x00),
-        _mm_clmulepi64_si128(a, b, 0x11)};
+        _mm_clmulepi64_si128(a, b, 0x11)
+    };
 }
 
 inline V reduce(const Product& p) {

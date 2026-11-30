@@ -125,9 +125,9 @@ void check(const Gcm& gcm, const Input& in, std::span<const Byte> expected,
         auto packet_tag = tags[k];
         if (k == forged_packet)
             packet_tag[in.forged_bit % 16] ^= 1;
-        opens.push_back({seals[k].nonce, seals[k].ciphertext,
-                         std::span(plain).subspan(offset, seals[k].ciphertext.size()), packet_tag,
-                         in.aad});
+        opens.push_back(
+            {seals[k].nonce, seals[k].ciphertext,
+             std::span(plain).subspan(offset, seals[k].ciphertext.size()), packet_tag, in.aad});
     }
     require(gcm.open_many(opens) == opens.size() - 1);
     for (std::size_t k = 0; k < opens.size(); ++k) {
