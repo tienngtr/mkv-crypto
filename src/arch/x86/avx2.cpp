@@ -33,6 +33,7 @@ MKV_INLINE __m256i load32(const Byte* p) {
 // The six S-box tables and the LFSR reduction table, loaded once per batch.
 // The empty asm hides their constant values from the compiler so that it
 // keeps them in registers instead of re-loading each one before every use.
+// MSVC has no inline assembly and goes without.
 struct Box {
     __m256i log1, log13, exp1, exp11_high, inverse, inverse_high, reduction;
 
@@ -40,9 +41,11 @@ struct Box {
         : log1(load32(wide.log1)), log13(load32(wide.log13)), exp1(load32(wide.exp1)),
           exp11_high(load32(wide.exp11_high)), inverse(load32(wide.inverse)),
           inverse_high(load32(wide.inverse_high)), reduction(_mm256_set1_epi8(0x2b)) {
+#ifdef MKV_GNU_COMPATIBLE
         asm(""
             : "+x"(log1), "+x"(log13), "+x"(exp1), "+x"(exp11_high), "+x"(inverse),
               "+x"(inverse_high), "+x"(reduction));
+#endif
     }
 };
 

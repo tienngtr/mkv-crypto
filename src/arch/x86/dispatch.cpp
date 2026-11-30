@@ -4,10 +4,15 @@
 
 #include "arch/x86/kernels.hpp"
 
-#include <cpuid.h>
-
 #include <algorithm>
 #include <array>
+#include <cstdint>
+
+#if defined(_MSC_VER)
+#include <intrin.h>
+#else
+#include <cpuid.h>
+#endif
 
 namespace mkv::detail::arch {
 namespace {
@@ -110,17 +115,87 @@ constexpr CipherEngine vbmi_engine{.block = ssse3_block,
                                    .lanes = &vbmi_lanes,
                                    .fast_open = true};
 
+#if defined(_MSC_VER)
+// MSVC and clang-cl have no __builtin_cpu_supports or <cpuid.h>. Like
+// libgcc, the AVX and AVX-512 features count only if the operating system
+// saves their registers (XCR0).
+bool get_cpuid(unsigned leaf, unsigned* eax, unsigned* ebx, unsigned* ecx, unsigned* edx) noexcept {
+    int regs[4];
+    __cpuid(regs, 0);
+    if (leaf > static_cast<unsigned>(regs[0]))
+        return false;
+    __cpuidex(regs, static_cast<int>(leaf), 0);
+    *eax = static_cast<unsigned>(regs[0]);
+    *ebx = static_cast<unsigned>(regs[1]);
+    *ecx = static_cast<unsigned>(regs[2]);
+    *edx = static_cast<unsigned>(regs[3]);
+    return true;
+}
+
+std::uint64_t xcr0() noexcept {
+#if defined(__clang__)
+    // Clang's _xgetbv requires the xsave target feature in the caller.
+    std::uint32_t low, high;
+    __asm__("xgetbv" : "=a"(low), "=d"(high) : "c"(0));
+    return low | (std::uint64_t{high} << 32);
+#else
+    return _xgetbv(0);
+#endif
+}
+
+struct CpuFeatures {
+    bool ssse3 = false, pclmul = false, avx2 = false, gfni = false, vpclmulqdq = false,
+         avx512f = false, avx512bw = false, avx512vbmi = false;
+};
+
+CpuFeatures detect_features() noexcept {
+    CpuFeatures features;
+    unsigned eax, ebx, ecx, edx;
+    if (!get_cpuid(1, &eax, &ebx, &ecx, &edx))
+        return features;
+    features.ssse3 = (ecx >> 9) & 1;
+    features.pclmul = (ecx >> 1) & 1;
+    const bool osxsave = (ecx >> 27) & 1, avx = (ecx >> 28) & 1;
+    const std::uint64_t xcr = osxsave ? xcr0() : 0;
+    const bool avx_state = avx && (xcr & 0x06) == 0x06;
+    const bool avx512_state = avx_state && (xcr & 0xe6) == 0xe6;
+    if (!get_cpuid(7, &eax, &ebx, &ecx, &edx))
+        return features;
+    features.avx2 = avx_state && ((ebx >> 5) & 1);
+    features.gfni = (ecx >> 8) & 1;
+    features.vpclmulqdq = avx_state && ((ecx >> 10) & 1);
+    features.avx512f = avx512_state && ((ebx >> 16) & 1);
+    features.avx512bw = avx512_state && ((ebx >> 30) & 1);
+    features.avx512vbmi = avx512_state && ((ecx >> 1) & 1);
+    return features;
+}
+
+// CPUID can trap to a hypervisor, so it runs once per process.
+const CpuFeatures& cpu_features() noexcept {
+    static const CpuFeatures features = detect_features();
+    return features;
+}
+
+#define MKV_CPU_SUPPORTS(feature) (cpu_features().feature)
+#else
+#define MKV_CPU_SUPPORTS(feature) __builtin_cpu_supports(#feature)
+
+bool get_cpuid(unsigned leaf, unsigned* eax, unsigned* ebx, unsigned* ecx, unsigned* edx) noexcept {
+    return __get_cpuid(leaf, eax, ebx, ecx, edx);
+}
+#endif
+
 // Whether this is an Intel family 6 CPU with one of the given models. CPUID
 // traps to the hypervisor in virtual machines, costing microseconds, so the
 // callers below run it once per process.
 bool intel_model(std::span<const unsigned> models) noexcept {
     unsigned eax, ebx, ecx, edx;
-    if (!__get_cpuid(0, &eax, &ebx, &ecx, &edx))
+    if (!get_cpuid(0, &eax, &ebx, &ecx, &edx))
         return false;
     // "GenuineIntel"
     if (ebx != 0x756e6547 || edx != 0x49656e69 || ecx != 0x6c65746e)
         return false;
-    __get_cpuid(1, &eax, &ebx, &ecx, &edx);
+    get_cpuid(1, &eax, &ebx, &ecx, &edx);
     const unsigned family = (eax >> 8) & 15;
     const unsigned model = ((eax >> 4) & 15) | ((eax >> 12) & 0xf0);
     return family == 6 && std::ranges::find(models, model) != models.end();
@@ -156,14 +231,14 @@ std::span<const Ghash> ghashes() noexcept { return ghash_list; }
 bool supported(Cipher cipher) noexcept {
     switch (cipher) {
     case Cipher::x86_ssse3:
-        return __builtin_cpu_supports("ssse3");
+        return MKV_CPU_SUPPORTS(ssse3);
     case Cipher::x86_avx2:
-        return __builtin_cpu_supports("avx2") && supported(Cipher::x86_ssse3);
+        return MKV_CPU_SUPPORTS(avx2) && supported(Cipher::x86_ssse3);
     case Cipher::x86_gfni:
-        return supported(Cipher::x86_avx2) && __builtin_cpu_supports("gfni");
+        return supported(Cipher::x86_avx2) && MKV_CPU_SUPPORTS(gfni);
     case Cipher::x86_avx512_vbmi:
-        return supported(Cipher::x86_gfni) && __builtin_cpu_supports("avx512f") &&
-               __builtin_cpu_supports("avx512bw") && __builtin_cpu_supports("avx512vbmi");
+        return supported(Cipher::x86_gfni) && MKV_CPU_SUPPORTS(avx512f) &&
+               MKV_CPU_SUPPORTS(avx512bw) && MKV_CPU_SUPPORTS(avx512vbmi);
     default:
         return false;
     }
@@ -172,10 +247,10 @@ bool supported(Cipher cipher) noexcept {
 bool supported(Ghash ghash) noexcept {
     switch (ghash) {
     case Ghash::x86_pclmul:
-        return __builtin_cpu_supports("pclmul") && __builtin_cpu_supports("ssse3");
+        return MKV_CPU_SUPPORTS(pclmul) && MKV_CPU_SUPPORTS(ssse3);
     case Ghash::x86_vpclmul:
-        return supported(Ghash::x86_pclmul) && __builtin_cpu_supports("avx2") &&
-               __builtin_cpu_supports("vpclmulqdq");
+        return supported(Ghash::x86_pclmul) && MKV_CPU_SUPPORTS(avx2) &&
+               MKV_CPU_SUPPORTS(vpclmulqdq);
     default:
         return false;
     }

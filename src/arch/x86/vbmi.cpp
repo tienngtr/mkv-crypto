@@ -2,6 +2,7 @@
 #include "arch/prefix_planes.hpp"
 #include "arch/x86/gfni_matrix.hpp"
 #include "arch/x86/spread_key.hpp"
+#include "arch/x86/vector_operators.hpp"
 
 #include <immintrin.h>
 
@@ -41,14 +42,17 @@ struct Vbmi {
     }
 
     // The S-box table in four registers, and the xtime matrix, for the whole
-    // batch. The empty asm keeps the compiler from re-loading them.
+    // batch. The empty asm keeps the compiler from re-loading them; MSVC has
+    // no inline assembly and goes without.
     Vector box0, box1, box2, box3, xtime_matrix_;
 
     MKV_INLINE Vbmi()
         : box0(load_lanes(boxes.data())), box1(load_lanes(boxes.data() + 64)),
           box2(load_lanes(boxes.data() + 128)), box3(load_lanes(boxes.data() + 192)),
           xtime_matrix_(_mm512_set1_epi64(static_cast<long long>(xtime_matrix))) {
+#ifdef MKV_GNU_COMPATIBLE
         asm("" : "+v"(box0), "+v"(box1), "+v"(box2), "+v"(box3), "+v"(xtime_matrix_));
+#endif
     }
 
     MKV_INLINE Vector xtime(Vector x) const {

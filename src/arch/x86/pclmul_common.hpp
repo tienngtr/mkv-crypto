@@ -14,6 +14,7 @@
 // - Reduction folds the low 64 bits twice with one multiply each by the
 //   reflected polynomial, so it runs once per group of blocks.
 #include "arch/x86/kernels.hpp"
+#include "arch/x86/vector_operators.hpp"
 
 #include <immintrin.h>
 

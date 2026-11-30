@@ -17,7 +17,7 @@ if(NOT MKV_PORTABLE_ONLY)
   endif()
   if(mkv_target_processor MATCHES "^(x86_64|amd64|AMD64)$"
      AND CMAKE_SIZEOF_VOID_P EQUAL 8
-     AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
+     AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT MATCHES "^(GNU|MSVC)$")
     set(mkv_arch x86)
   elseif(mkv_target_processor MATCHES "^(aarch64|arm64|ARM64)$"
          AND CMAKE_SIZEOF_VOID_P EQUAL 8
@@ -54,9 +54,6 @@ set_target_properties(mkv_crypto PROPERTIES
   POSITION_INDEPENDENT_CODE ON)
 
 if(mkv_arch STREQUAL "x86")
-  # Keep the optional instructions out of the baseline paths, even when the
-  # parent project sets -march.
-  target_compile_options(mkv_crypto PRIVATE -march=x86-64)
   target_sources(mkv_crypto PRIVATE
     src/arch/x86/dispatch.cpp
     src/arch/x86/ssse3.cpp
@@ -65,14 +62,41 @@ if(mkv_arch STREQUAL "x86")
     src/arch/x86/vbmi.cpp
     src/arch/x86/pclmul.cpp
     src/arch/x86/vpclmul.cpp)
-  set_source_files_properties(src/arch/x86/ssse3.cpp PROPERTIES COMPILE_OPTIONS "-mssse3")
-  set_source_files_properties(src/arch/x86/avx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2")
-  set_source_files_properties(src/arch/x86/gfni.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mgfni")
-  set_source_files_properties(src/arch/x86/vbmi.cpp PROPERTIES
-    COMPILE_OPTIONS "-mavx512f;-mavx512bw;-mavx512vbmi;-mgfni")
-  set_source_files_properties(src/arch/x86/pclmul.cpp PROPERTIES COMPILE_OPTIONS "-mssse3;-mpclmul")
-  set_source_files_properties(src/arch/x86/vpclmul.cpp PROPERTIES
-    COMPILE_OPTIONS "-mavx2;-mpclmul;-mvpclmulqdq")
+  # The instruction set options of each file, for GNU-style drivers.
+  set(mkv_x86_baseline -march=x86-64)
+  set(mkv_x86_ssse3 -mssse3)
+  set(mkv_x86_avx2 -mavx2)
+  set(mkv_x86_gfni -mavx2 -mgfni)
+  set(mkv_x86_vbmi -mavx512f -mavx512bw -mavx512vbmi -mgfni)
+  set(mkv_x86_pclmul -mssse3 -mpclmul)
+  set(mkv_x86_vpclmul -mavx2 -mpclmul -mvpclmulqdq)
+  if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+      # clang-cl takes the same options after /clang:.
+      foreach(mkv_set baseline ssse3 avx2 gfni vbmi pclmul vpclmul)
+        list(TRANSFORM mkv_x86_${mkv_set} PREPEND "/clang:")
+      endforeach()
+    else()
+      # MSVC compiles any intrinsic without options, and x64 always has
+      # SSE2. /arch:AVX2 and /arch:AVX512 make it use VEX encodings in the
+      # whole file, so that 128-bit operations next to 256-bit ones do not
+      # pay SSE-AVX transition penalties.
+      set(mkv_x86_baseline "")
+      set(mkv_x86_ssse3 "")
+      set(mkv_x86_avx2 /arch:AVX2)
+      set(mkv_x86_gfni /arch:AVX2)
+      set(mkv_x86_vbmi /arch:AVX512)
+      set(mkv_x86_pclmul "")
+      set(mkv_x86_vpclmul /arch:AVX2)
+    endif()
+  endif()
+  # Keep the optional instructions out of the baseline paths, even when the
+  # parent project sets -march.
+  target_compile_options(mkv_crypto PRIVATE ${mkv_x86_baseline})
+  foreach(mkv_set ssse3 avx2 gfni vbmi pclmul vpclmul)
+    set_source_files_properties(src/arch/x86/${mkv_set}.cpp PROPERTIES
+      COMPILE_OPTIONS "${mkv_x86_${mkv_set}}")
+  endforeach()
 elseif(mkv_arch STREQUAL "arm64")
   # Advanced SIMD is part of the baseline; keep PMULL out of the other files.
   target_compile_options(mkv_crypto PRIVATE -march=armv8-a)

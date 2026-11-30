@@ -2,6 +2,7 @@
 #ifndef INCLUDED_ARCH_X86_SHUFFLE_BOX_HPP_MIF5vV
 #define INCLUDED_ARCH_X86_SHUFFLE_BOX_HPP_MIF5vV
 #include "arch/x86/kernels.hpp"
+#include "arch/x86/vector_operators.hpp"
 #include "mkv128/box_tables.hpp"
 
 #include <immintrin.h>

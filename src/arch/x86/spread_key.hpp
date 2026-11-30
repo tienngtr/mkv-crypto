@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #ifndef INCLUDED_ARCH_X86_SPREAD_KEY_HPP_Rk2pVd
 #define INCLUDED_ARCH_X86_SPREAD_KEY_HPP_Rk2pVd
+#include "arch/x86/vector_operators.hpp"
 #include "common/compiler.hpp"
 #include "mkv128/mkv128.hpp"
 

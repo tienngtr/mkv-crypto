@@ -258,22 +258,38 @@ jobs:
           cmake --build build-vendored --parallel
           ctest --test-dir build-vendored --output-on-failure
 
-  # MSVC uses the portable implementations, and Apple Clang on arm64 the
-  # AArch64 ones.
+  # MSVC and clang-cl on x64 use the x86 implementations, and Apple Clang on
+  # arm64 the AArch64 ones. The Windows runners' CPUs vary, so only SSSE3,
+  # AVX2 and PCLMULQDQ are required there; the log shows the CPU and the
+  # tests cover every implementation it has.
   native:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15]
+        include:
+          - os: windows-2025
+            require: --require-cipher x86-ssse3 --require-cipher x86-avx2
+              --require-ghash x86-pclmul
+          - os: windows-2025
+            toolset: -T ClangCL
+            require: --require-cipher x86-ssse3 --require-cipher x86-avx2
+              --require-ghash x86-pclmul
+          - os: macos-15
+            require: --require-cipher arm64-neon --require-cipher arm64-neon-sha3
+              --require-ghash arm64-pmull
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: (Get-CimInstance Win32_Processor).Name
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release ${{ matrix.toolset }}
       - run: cmake --build build --config Release --parallel
       - run: ctest --test-dir build --build-config Release --output-on-failure
-      - if: runner.os == 'macOS'
-        run: >-
-          build/mkv_tests --require-cipher arm64-neon --require-cipher arm64-neon-sha3
-          --require-ghash arm64-pmull
+      - shell: bash
+        run: |
+          tests=build/mkv_tests
+          if [ -e build/Release/mkv_tests.exe ]; then tests=build/Release/mkv_tests.exe; fi
+          "$tests" --gtest_brief=1 ${{ matrix.require }}
