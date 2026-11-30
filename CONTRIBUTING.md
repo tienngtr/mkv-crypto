@@ -8,3 +8,5 @@
   dispatch, hardware requirements, and timing properties.
 - [Benchmarking](docs/development/benchmarking.md) covers OpenSSL comparisons,
   packet benchmarks, and recorded results.
+- [Performance work](docs/development/performance.md) records what was
+  tried on the kernels, what it gained, and the open directions.

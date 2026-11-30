@@ -12,6 +12,8 @@ style guides. Use the [README](README.md) for library integration and API usage.
   [`src/arch/dispatch.hpp`](src/arch/dispatch.hpp) to the affected backends.
   See the [source layout](docs/development/backends.md#source-layout) for
   where new modes and architectures go.
+- Before optimizing, read [performance work](docs/development/performance.md)
+  for what was already tried, and add the results of each experiment there.
 - For cryptographic changes, review the [timing properties](docs/development/backends.md#timing-properties)
   and follow the [backend validation guide](docs/development/build-and-test.md#backend-validation).
 - Put regression cases in the matching `tests/*_test.cpp` file, with failure

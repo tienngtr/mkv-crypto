@@ -1,0 +1,112 @@
+# Performance work
+
+This page records what has been tried on the x86 kernels, what each change
+gained, and what is still open. Read it before starting an optimization, so
+that dropped ideas are not tried again without a new reason. Add an entry
+for every experiment, including the ones that failed, with the CPU and how
+it was measured.
+
+## Where the time goes
+
+A 1,400-byte packet is 88 payload blocks plus the tag mask. The MKV-128
+cipher takes almost all of the time, because its S-box and MixWords run in
+software and fill the vector ports. GHASH is a small share:
+
+- PCLMULQDQ GHASH over 90 blocks took 188 ns on an i7-8700 (Skylake).
+- A whole AVX2 prefix open took 2.57 µs on a Ryzen 7 PRO 6850HS (Zen 3+),
+  so GHASH was about 7% of a packet. The two figures come from different
+  CPUs, so the share is approximate.
+- AVX-512 VBMI packets are about 1.8 times faster than AVX2 prefix ones, so
+  GHASH's share is larger there. It has not been measured on its own.
+
+Packet medians on the GitHub runner's Xeon 6975P-C (Granite Rapids), from
+benchmark run 46313405233 at `c39be03`, with `x86-pclmul`:
+
+| Cipher | Seal | Open | Reject | Open, fast-reject build |
+|---|---|---|---|---|
+| `x86-avx512-vbmi` | 1,254 ns | 1,228 ns | 744 ns | 1,368 ns |
+| `x86-gfni` | 2,152 ns | 2,082 ns | 873 ns | 2,234 ns |
+| `x86-avx2-prefix` | 2,274 ns | 2,212 ns | 913 ns | 2,369 ns |
+
+The fast-reject build rejects forged packets in about 379 ns for every
+cipher.
+
+## Measuring a change
+
+Use the cheapest tool that can answer the question, then confirm with the
+next one:
+
+1. **llvm-mca** ([kernel cycle estimates](benchmarking.md#kernel-cycle-estimates)):
+   ranks kernel variants and finds the limiting port or dependency chain, on
+   CPUs you do not have. Its absolute numbers are 12–15% low on Zen 3+.
+   It predicted no change for the four-word schedule below, which measured
+   10% faster on Zen 3+, so do not drop a change on a small predicted
+   difference alone.
+2. **`perf stat`** on a host with the instruction set: measured kernel
+   cycles, without the packet code around them.
+3. **Packet benchmarks** on the host: whole-packet effect. Laptop timings
+   swing by up to 10% between runs, so interleave the old and new builds
+   and repeat until the order is consistent.
+4. **The [Benchmark workflow](benchmarking.md#hosted-runner-benchmarks)**:
+   the only real GFNI and AVX-512 VBMI hardware available so far. Two runs
+   on the same CPU model differed by 0.5% for unchanged backends. Check
+   the CPU model in the artifact's `cpu.txt` before comparing runs.
+
+## What worked
+
+Gains are per 1,400-byte packet unless stated otherwise.
+
+| Change | Gain | Measured on |
+|---|---|---|
+| Inline the AVX2 CTR kernel: no out-of-line word transformation, word indices fixed at compile time, constants hoisted (`fff23da`) | −0.33 µs | i7-8700 |
+| AVX2 S-box from 24 to 19 micro-ops and from 7 to 6 PSHUFB: pre-shifted high-nibble tables, both zero cases in one blend, 13·log a reused for the low half (`fff23da`) | −0.30 µs | i7-8700 |
+| LFSR `xtime` as add plus PSHUFB, with its constant folded into the round keys, and two words per round pair (`fff23da`) | −0.17 µs | i7-8700 |
+| Fast open: E(J0) in lane 0 of the first batch, round keys prepared once per packet, full batches XOR straight into the output (`fff23da`) | −0.16 µs; rejection from 0.46 to 0.93 µs | i7-8700 |
+| PCLMULQDQ GHASH: bit reversal with two PSHUFB, eight-block aggregation (`fff23da`) | 90 blocks from 265 to 188 ns | i7-8700 |
+| Round-key bytes replicated to 32 bits, so key broadcasts are pure loads (`fff23da`) | −0.04 µs, within noise; kept because it frees the shuffle port | i7-8700 |
+| The inlined kernel, wide keys and fast open ported to GFNI and AVX-512 VBMI through [`prefix_planes.hpp`](../../src/arch/x86/prefix_planes.hpp) (`f5a620a`) | GFNI −20% seal, −27% open; VBMI −25% seal, −33% open | Xeon 6975P-C |
+| Four words per round-pair phase instead of two, so the serial LFSR chains of different words overlap (`f5a620a`) | AVX2 79 to 71 cycles per block; 1–2% per packet on Granite Rapids | Zen 3+ (`perf`), Xeon 6975P-C |
+| Each engine uses only its widest batch: a 32-block AVX2 or GFNI batch, or a 64-block VBMI batch, costs less than the 16-block SSSE3 batch (`f5a620a`) | Short runs and tails no longer take the slower SSSE3 batch | Zen 3+, llvm-mca |
+
+## Tried and dropped
+
+| Idea | Result | Measured on | Why |
+|---|---|---|---|
+| GHASH stitched into the first CTR batch | No gain | i7-8700 | The batch is throughput-bound, and PSHUFB and PCLMULQDQ compete for port 5 on Skylake |
+| Software-pipelining the round pairs | 5% slower | i7-8700 | |
+| A smaller loop body for the micro-op cache | 7–10% slower | i7-8700 | |
+| Phase-by-phase order within the word pairs | No gain | i7-8700 | Four words phase by phase later gained 10% on Zen 3+ |
+| Inlined GFNI kernel with two words per phase | More cycles despite fewer instructions | llvm-mca, Granite Rapids | Latency-bound on the LFSR chain; four words fixed it |
+| Clang 18 instead of GCC 13; `-mtune=skylake` | No change | i7-8700 | |
+| A VEX-encoded GHASH copy | 188 to 183 ns | i7-8700 | Too small to justify a second GHASH |
+| VBMI S-box with two masked VPERMI2B into the input, avoiding table copies | 7% slower on the Granite Rapids model, 12% faster on the Ice Lake model; the Zen 4 model also favors the current form | llvm-mca only | Golden Cove permutes are three micro-ops and register copies are free; untested on real hardware |
+
+## Open directions
+
+In order of expected value:
+
+1. **Select AVX-512 VBMI automatically.** It is 1.8 times faster than AVX2
+   prefix on Granite Rapids. It has not been measured on Ice Lake, Sapphire
+   Rapids or Zen 4, where AVX-512 throughput and downclocking differ.
+   GFNI without AVX-512 is only 6% faster than AVX2 prefix on this CPU,
+   which is too small a margin to switch.
+2. **Measure GHASH's share** of a VBMI packet on the runner. Stitching can
+   at best hide that share, so it decides whether stitching or a faster
+   GHASH is worth trying.
+3. **Revisit `x86-vpclmul`.** It was about 3% faster on Zen 3+ (old CSV)
+   and about 1% slower on Granite Rapids at packet sizes, yet automatic
+   selection prefers it. The i7-8700 report estimated 100 ns for 90 blocks
+   with YMM and 50 ns with ZMM, against 188 ns for PCLMULQDQ. Whole packets
+   show no such gain, so check how the two-lane version handles 90 blocks.
+4. **Stitch GHASH into the VBMI kernel**, only if step 2 shows a large share.
+   The Skylake result above came from the AVX2 kernel, where GHASH's share
+   is smaller, so measure again rather than rely on it.
+5. **Copy-free VBMI S-box** on real Ice Lake hardware, where the model
+   predicts a gain.
+6. **Byte-swapped GHASH representation** on AVX2: estimated at −0.03 µs
+   per packet, but needs a different format for the powers of H. Not tried.
+7. **Other architectures.** Apart from `make_wide_keys`, the kernel in
+   `prefix_planes.hpp` only uses its Ops object, so another SIMD
+   architecture can reuse its scheduling once it moves out of `arch/x86`.
+   Arm NEON TBL looks up 64-byte tables from four registers, closer to the
+   VBMI S-box than to the 16-byte PSHUFB tables of AVX2.

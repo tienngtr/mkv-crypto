@@ -60,8 +60,9 @@ Other compilers, such as MSVC, build the portable implementations.
 
 Cipher and GHASH implementations dispatch independently. Automatic selection
 prefers `Cipher::x86_avx2_prefix` and `Ghash::x86_vpclmul` when available.
-GFNI and AVX-512 VBMI can be selected explicitly. They passed tests under
-emulation and still need real-hardware performance measurements.
+GFNI and AVX-512 VBMI can be selected explicitly. The measurements so far
+and the case for selecting them automatically are in
+[performance work](performance.md#open-directions).
 
 A cached CTR batch reuses three nonce-dependent word transformations in its
 first round pair and one in its second. Full batches XOR data while writing
