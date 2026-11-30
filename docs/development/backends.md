@@ -54,7 +54,7 @@ block layout needs its own kernel entry points in each architecture.
 
 | Implementation | Minimum hardware | Details |
 |---|---|---|
-| `Cipher::portable`, `Ghash::portable` | Any target | Masked GF(16) S-box arithmetic and two-limb bit-serial GHASH |
+| `Cipher::portable`, `Ghash::portable` | Any target | Bitsliced GF(16) S-box arithmetic on 32-bit words and two-limb bit-serial GHASH |
 | `Cipher::x86_ssse3` | SSSE3 | Single-block and 16-block cached CTR kernels with register shuffles |
 | `Cipher::x86_avx2` | SSSE3, AVX2, OS support for YMM state | 32-block cached CTR kernel, with 4- and 6-block kernels for short runs and SSSE3 single blocks for tails |
 | `Cipher::x86_gfni` | SSSE3, AVX2, GFNI, OS support for YMM state | 32-block cached CTR using GFNI for the S-box and the LFSR step |
@@ -117,7 +117,9 @@ All backends use one caller thread. To enable fast rejection, see
 The MKV-128 paths use fixed-work arithmetic or register shuffles. Secret values
 select bytes within registers and never address tables in memory. GHASH
 uses fixed-work masks or carryless multiplication. Tag verification checks
-all 16 bytes before branching on authentication success. The portable code
+all 16 bytes before branching on authentication success. The portable
+cipher uses only AND, OR, XOR, subtraction and shifts or rotations by
+constants, with no comparisons. The portable GHASH
 relies on `value_barrier` in `src/common/compiler.hpp` to keep compilers from
 turning masks back into branches. Its fallback for compilers without GNU
 inline assembly uses a volatile copy, so check the generated code when

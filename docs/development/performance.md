@@ -51,7 +51,7 @@ with 32-entry exp tables; the third has it (`mkv_microbench` medians):
 | `arm64-neon`, GCC 16.2 (static glibc) | 8.66 µs | 8.65 µs | 200 cycles per block; a single block costs about 1,030 |
 | `arm64-neon`, Clang 18, current | 7.73 µs | 7.71 µs | 187 cycles per block; a single block costs 931. Cortex-A55: 512 and 1,239 |
 | `arm64-neon`, Clang 23 (static glibc) | | | 209 cycles per block |
-| `portable` | 1,102 µs | 1,096 µs | |
+| `portable` | 1,102 µs | 1,096 µs | 12.0 µs per block before the bitsliced S-box below, 0.93 µs after |
 
 On an Oppo Find X8 (MediaTek Dimensity 9400: one Cortex-X925 at 3.6 GHz,
 three Cortex-X4 and four Cortex-A720), Clang 18 (NDK r27), with
@@ -215,11 +215,13 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | `arm64-neon-sha3`: the NEON kernels compiled again with `-march=armv8.2-a+sha3`. Through an optional `Ops::xor3`, `prefix_planes.hpp` merges MixWords with the next round key (each output is one EOR3 of the XOR of two words, a third word and its key word) and adds the last key there; the LFSR uses EOR3 for its sum and for s ^ xtime(f) | `wide` kernel 6–9% fewer cycles than `arm64-neon` on the same core (X4 173.7 to 157.3, A720 166.3 to 151.9, X925 74.3 to 70.0); single block 4–5% fewer; 1,400-byte packets 17–22% faster than before both NEON changes | Find X8 |
 | One word per round-pair group with EOR3 (two without) | X4 166.5 to 157.3 and A720 157.2 to 151.9 cycles per block (−3.5%); without EOR3 one word ties two on the A76 and costs 3% on the A55, so `arm64-neon` keeps two | Find X8, Pixel 5a |
 | `arm64-neon-sha3` plan with 3-, 6- and 16-block batches at Cortex-A720 costs, chosen from every pair of 2-, 3-, 4- and 6-block kernels and the A720, X4, X925 and a mixed cost table by the worst average loss against each core's best plan over 1–40 blocks | Worst loss 3.7% (X4 3.4%, A720 2.9%, X925 3.7%), against 7.3% on the X925 for the `arm64-neon` choice of 3 and 4 blocks; 64-byte seal on the X925 1.03 to 0.57 µs with the other changes | Find X8 |
+| Portable cipher with bitsliced S-boxes: the block is transposed into four 32-bit planes (bit b of the low nibbles in one half, of the high nibbles in the other), x^14 = (x^4 x^3)^2 and the final product take three 31-operation GF(16) multiplications for all 32 nibbles, and squaring is two XORs. The linear layers run on four 32-bit words: one byte rotation and 4x4 byte transpose let the four LFSR steps run on all words at once, and MixWords is one XOR sum. The short four-word loops are written out, because GCC vectorized them and moved values between SSE and general registers (0.95 against 0.68 µs per block) | Per block: Zen 3+ 14.9 to 0.68 µs with GCC 16 (22×) and 8.6 to 0.58 µs with Clang 23 (15×); Cortex-X925 13.0 to 1.14, A720 12.8 to 0.97, A76 12.0 to 0.93, A55 23.9 to 1.80 µs; 32-bit Arm on the A76 14.5 to 1.28 and the A55 28.1 to 3.12 µs. Fuzzing runs about five times as many inputs per worker | Zen 3+, Find X8, Pixel 5a |
 
 ## Tried and dropped
 
 | Idea | Result | Measured on | Why |
 |---|---|---|---|
+| Portable S-box with the 16 high and 16 low nibbles of a block packed into one 64-bit word each, and lane-wise GF(16) arithmetic by shifts and masks | 0.89 µs per block with GCC 16, 0.83 µs with Clang 23 (17× and 10×) | Zen 3+ (`perf`) | 14,900 instructions per block at 4.2 per cycle: the shifts and 64-bit masks cost more than bitsliced planes. Computing a x^2 and a x^3 straight from a, to shorten the multiplication's chain, did not help |
 | GHASH stitched into the first CTR batch | No gain | i7-8700 | The batch is throughput-bound, and PSHUFB and PCLMULQDQ compete for port 5 on Skylake |
 | Software-pipelining the round pairs | 5% slower | i7-8700 | |
 | A smaller loop body for the micro-op cache | 7–10% slower | i7-8700 | |
