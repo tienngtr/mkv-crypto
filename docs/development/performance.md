@@ -123,7 +123,7 @@ is:
 | SSSE3 | CPUs before 2013; its single-block path also handles short tails for every backend | Keep correct and constant-time; do not tune the batch |
 | AArch64 NEON with SHA3 | Armv9 phones whose cores include the cryptographic extension (Cortex-A510, A710, X2 and later), Apple M1 and later, AWS Graviton 3 and later | Main Arm tuning target; measured on Cortex-X925, X4 and A720 cores |
 | AArch64 NEON | Older 64-bit Arm phones (Cortex-A76 and A55 class), Graviton 2, Raspberry Pi 4 and 5 | Measured on Cortex-A76 class big and Cortex-A55 little cores; shares the SHA3 kernels' source |
-| Portable | Everything else: 64-bit RISC-V such as RV64IMAC, s390x, 32-bit Arm and x86, MSVC, WebAssembly | Tuned for 64-bit cores without SIMD; measured on a SiFive U74 (VisionFive 2) with RV64GC builds, whose integer code matches RV64IMAC |
+| Portable | Everything else: 64-bit RISC-V such as RV64IMAC, s390x, 32-bit Arm and x86, Windows on Arm64, WebAssembly | Tuned for 64-bit cores without SIMD; measured on a SiFive U74 (VisionFive 2) with RV64GC builds, whose integer code matches RV64IMAC |
 
 Make scheduling changes in [`prefix_planes.hpp`](../../src/arch/prefix_planes.hpp),
 which the AVX2, GFNI, VBMI and NEON kernels share, rather than in one
