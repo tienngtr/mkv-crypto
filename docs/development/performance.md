@@ -237,6 +237,11 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | EOR3 left to the compiler (`-march=armv8.2-a+sha3` on the plain source) | No EOR3 emitted by Clang 18 | Find X8 | The kernels call `veor3q_u8` explicitly |
 | `arm64-neon-sha3` with four words per group, or the h - 0xc0 TBX index | 0.5–2% more cycles than one word with the h + 0x2b index on the X4 and A720 | Find X8 | |
 | A plan per core type for the Find X8's three core types | Not built | Find X8 | Threads move between cores; the shared plan stays within 4% of each core's best |
+| PMULL GHASH with EOR3, after Arm's `unroll8_eor3` GCM in OpenSSL: products accumulated two blocks at a time with EOR3, EOR3 in the reduction, and the powers with their folded halves loaded once per call | X4 5.58 to 4.94 and A720 5.92 to 5.43 cycles per block, but X925 4.42 to 4.58; 13.5 to 11.9 instructions per block. About 0.3–0.4% of a 1,400-byte packet on the X4 and A720, and 0.1% slower on the X925 | Find X8 (`simpleperf`) | Too small for a third arm64 source file and its dispatch. Without EOR3, the paired form takes 13.8 instructions per block and 3–4% more cycles on the A720 and A76: Clang already keeps the powers and folds in registers |
+| A full 256-byte S-box table in 16 registers, as in the Linux and OpenSSL SM4 NEON code: TBL and three SUB with TBX over four registers each | Not built | Analysis, Find X8 instruction probe | 7 instructions, but four-register TBL and TBX take about three slots each, so about 15 slots against 13; the 16 state planes leave no room for 16 table registers |
+| A bitsliced S-box, as in the Linux `aes-neonbs` AES | Not built | Analysis | The MKV S-box is a product of GF(16) powers (a^8 b^11 and a^11 b away from zero): about six field multiplications plus the zero-case selection, over 200 gates per 128 bytes against 96 TBL-form instructions |
+| Hamburg's vector-permute AES (`vpaes`) S-box structure | Already matched | Analysis | It needs 9 TBL and about 8 other instructions per S-box; its encoding of 1/0 as 0x80, so that TBL returns zero, is the log-0 marker trick used here |
+| Interleaving scalar blocks with the NEON ones, as OpenSSL does for ChaCha20 | Not possible | Analysis | A scalar MKV S-box needs secret-indexed table lookups, which are not constant-time |
 
 ## Open directions
 
