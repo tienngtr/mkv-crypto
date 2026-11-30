@@ -36,7 +36,8 @@ pinned to CPU 7), with `arm64-pmull`:
 
 | Cipher | Seal | Open | Kernel |
 |---|---|---|---|
-| `arm64-neon` | 9.19 µs | 9.18 µs | 214 cycles per block (`neon-wide`); a single block costs about 1,000 |
+| `arm64-neon`, Clang 18 (NDK r27) | 9.19 µs | 9.18 µs | 214 cycles per block (`neon-wide`); a single block costs about 1,000 |
+| `arm64-neon`, GCC 16.2 (static glibc) | 8.80 µs | 8.78 µs | 203 cycles per block; a single block costs about 1,030 |
 | `portable` | 1,102 µs | 1,096 µs | |
 
 On the macOS runner's Apple M1 (virtual, 3 vCPUs, unpinned), benchmark run
@@ -128,7 +129,7 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | `MKV_UNROLL` (`clang loop unroll(full)`) on the kernel's fixed loops. Clang kept the round-pair arrays on the stack without it | Required for the NEON numbers here; Clang x86 `avx2-wide` from 68 to 64–67 cycles per block | Pixel 5a, Zen 3+ |
 | NEON S-box joins the two result nibbles with SLI instead of pre-shifted tables | Two fewer table registers; part of the 239.8-cycle baseline below | Pixel 5a |
 | NEON S-box handles both zero cases with one TBX: log 0 gets separate markers in the two log tables, so h - 0xc0 indexes a 32-byte table of zero-case outputs | 239.8 to 214.0 cycles per block (−11%) | Pixel 5a (`simpleperf`) |
-| Two words per round-pair phase on NEON (`Ops::group`) | 214.0 cycles per block, against 217.9 for one word and 217.3 for four | Pixel 5a |
+| Two words per round-pair phase on NEON (`Ops::group`) | 214.0 cycles per block with Clang, against 217.9 for one word and 217.3 for four; 203.0 with GCC, against 204.5 and 215.4 | Pixel 5a |
 | Seal batches reuse the fast open context, so wide keys are built once per packet instead of in every batch | NEON seal 9.55 to 9.19 µs; GCC x86 saves about 4 cycles per block in seal batches | Pixel 5a, Zen 3+ |
 
 ## Tried and dropped
@@ -172,16 +173,16 @@ In order of expected value:
    predicts a gain.
 6. **Byte-swapped GHASH representation** on AVX2: estimated at −0.03 µs
    per packet, but needs a different format for the powers of H. Not tried.
-7. **NEON register moves.** About 50 of 700 vector instructions per round
-   pair are register copies, mostly to form the consecutive register pair
-   that the two-register TBX needs. The kernel runs at about 87% of the
-   two-instructions-per-cycle limit on a Cortex-A76, so removing them is
-   worth a few percent.
-8. **GCC on AArch64.** Only compiled so far; Linux distributions build
-   with GCC, so measure it on Arm hardware.
-9. **32-entry exp tables on NEON** (TBL with two registers) would drop the
+7. **NEON register moves with Clang.** About 50 of Clang's 700 vector
+   instructions per round pair are register copies, mostly to form the
+   consecutive register pair that the two-register TBX needs, and it spills
+   125 vectors per round pair. GCC 16 needs 22 copies and 88 spills, and its
+   kernel is 5% faster. Clang's kernel runs at about 87% of the
+   two-instructions-per-cycle limit on a Cortex-A76, so closing the gap is
+   worth a few percent for Android and Apple builds.
+8. **32-entry exp tables on NEON** (TBL with two registers) would drop the
    mod-15 reductions, saving at most one instruction slot per S-box for
    three more table registers. Not tried.
-10. **Newer Arm features.** EOR3 (FEAT_SHA3) merges the three-way XORs of
-    the LFSR and MixWords; SVE2 allows wider vectors. Both need a core that
-    has them and a separate kernel selected at runtime.
+9. **Newer Arm features.** EOR3 (FEAT_SHA3) merges the three-way XORs of
+   the LFSR and MixWords; SVE2 allows wider vectors. Both need a core that
+   has them and a separate kernel selected at runtime.

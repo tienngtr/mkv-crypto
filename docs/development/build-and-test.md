@@ -119,6 +119,10 @@ adb shell /data/local/tmp/mkv_tests --require-cipher arm64-neon \
   --require-ghash arm64-pmull
 ```
 
+A static build from a Linux AArch64 GCC cross compiler, as in the
+`cross` CI job, also runs on Android this way, which measures GCC's code
+on the phone.
+
 For WebAssembly, configure through `emcmake`. CTest runs the tests with
 Node.js.
 
