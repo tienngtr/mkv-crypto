@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Runtime dispatch for x86-64. Compiled for baseline x86-64 only.
 #include "arch/dispatch.hpp"
+#include "arch/wide_open.hpp"
 #include "arch/x86/kernels.hpp"
-#include "gcm/state.hpp"
 
 #include <array>
 
@@ -16,33 +16,6 @@ constexpr std::array cipher_list{Cipher::portable, Cipher::x86_ssse3,
                                  Cipher::x86_gfni, Cipher::x86_avx512_vbmi};
 constexpr std::array ghash_list{Ghash::portable, Ghash::x86_pclmul, Ghash::x86_vpclmul};
 
-// The open paths of the prefix kernels keep round keys with each byte
-// replicated to 32 bits and the per-nonce prefix in their context.
-struct WideContext {
-    alignas(64) std::uint32_t wide[16 * round_keys];
-    Block prefix;
-};
-static_assert(sizeof(WideContext) <= sizeof(KeystreamContext));
-static_assert(alignof(WideContext) <= alignof(KeystreamContext));
-
-using WideKeysFunction = void (*)(const Block*, std::uint32_t*) noexcept;
-using WideCtrFunction = void (*)(const std::uint32_t*, const Block&, std::uint32_t, Byte*,
-                                 const Byte*) noexcept;
-
-template <WideKeysFunction Keys>
-void wide_setup(const Block* keys, const Iv96& nonce, KeystreamContext& context) noexcept {
-    auto& wide = *reinterpret_cast<WideContext*>(context.bytes.data());
-    Keys(keys, wide.wide);
-    wide.prefix = prepare_prefix(keys, nonce);
-}
-
-template <WideCtrFunction Run>
-void wide_run(const KeystreamContext& context, std::uint32_t counter, Byte* out,
-              const Byte* in) noexcept {
-    const auto& wide = *reinterpret_cast<const WideContext*>(context.bytes.data());
-    Run(wide.wide, wide.prefix, counter, out, in);
-}
-
 // A single SSSE3 block costs about 600 cycles. A 32-block AVX2 or GFNI batch
 // costs about four, and a 64-block AVX-512 VBMI batch fewer than three, so
 // runs from those sizes up use a batch. The SSSE3 16-block batch costs more
@@ -50,14 +23,12 @@ void wide_run(const KeystreamContext& context, std::uint32_t counter, Byte* out,
 constexpr unsigned avx2_min_blocks = 4;
 constexpr unsigned vbmi_min_blocks = 3;
 
-// Final runs longer than the tail use one more batch rather than single
-// blocks; see FastOpen.
-constexpr FastOpen avx2_prefix_open{32, avx2_min_blocks - 1, wide_setup<avx2_wide_keys>,
-                                    wide_run<avx2_wide_ctr32>};
-constexpr FastOpen gfni_open{32, avx2_min_blocks - 1, wide_setup<gfni_wide_keys>,
-                             wide_run<gfni_wide_ctr32>};
-constexpr FastOpen vbmi_open{64, vbmi_min_blocks - 1, wide_setup<gfni_wide_keys>,
-                             wide_run<vbmi_wide_ctr64>};
+constexpr const FastOpen* avx2_prefix_open =
+    &wide_open<32, avx2_min_blocks - 1, avx2_wide_keys, prepare_prefix, avx2_wide_ctr32>;
+constexpr const FastOpen* gfni_open =
+    &wide_open<32, avx2_min_blocks - 1, gfni_wide_keys, prepare_prefix, gfni_wide_ctr32>;
+constexpr const FastOpen* vbmi_open =
+    &wide_open<64, vbmi_min_blocks - 1, gfni_wide_keys, prepare_prefix, vbmi_wide_ctr64>;
 
 // Runs shorter than this stay on the SSSE3 single-block path when the SSSE3
 // batch is the only one.
@@ -128,17 +99,17 @@ void setup_cipher(GcmState& state, const Key256& key) noexcept {
     case Cipher::x86_avx2_prefix:
         engine.batches[0] = {avx2_prefix_ctr32, 32};
         engine.min_batch_blocks = avx2_min_blocks;
-        engine.fast_open = &avx2_prefix_open;
+        engine.fast_open = avx2_prefix_open;
         break;
     case Cipher::x86_gfni:
         engine.batches[0] = {gfni_prefix_ctr32, 32};
         engine.min_batch_blocks = avx2_min_blocks;
-        engine.fast_open = &gfni_open;
+        engine.fast_open = gfni_open;
         break;
     case Cipher::x86_avx512_vbmi:
         engine.batches[0] = {vbmi_prefix_ctr64, 64};
         engine.min_batch_blocks = vbmi_min_blocks;
-        engine.fast_open = &vbmi_open;
+        engine.fast_open = vbmi_open;
         break;
     default:
         engine.batches[0] = {ssse3_prefix_ctr16, 16};

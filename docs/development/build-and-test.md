@@ -14,18 +14,20 @@ select a compiler. The [CI workflow](../../.github/workflows/ci.yml) runs
 both compilers and also checks vendored source and installed-package
 integration. It also runs the tests on these targets:
 
-- Android arm64-v8a and armeabi-v7a under QEMU, and Android x86_64 natively
-  with the x86 implementations, all built with the NDK
+- Android arm64-v8a with the AArch64 implementations and armeabi-v7a under
+  QEMU, and Android x86_64 natively with the x86 implementations, all built
+  with the NDK
 - WebAssembly built with Emscripten and run under Node.js
-- Linux on riscv64 and on s390x (big-endian) under QEMU
+- Linux on aarch64 with GCC, riscv64 and s390x (big-endian) under QEMU
 - the unit tests under AddressSanitizer and UndefinedBehaviorSanitizer, with
   GCC and Clang, for the x86 and portable-only builds
 - a five-minute run of the GCM fuzzer
-- Windows with MSVC and macOS with Apple Clang on arm64
+- Windows with MSVC, and macOS with Apple Clang on arm64 with the AArch64
+  implementations
 
-The configure step reports which implementations it selected. x86-64 targets
-with a GNU-style compiler driver use the x86 implementations. Other targets
-use the portable ones.
+The configure step reports which implementations it selected. x86-64 and
+64-bit little-endian Arm targets with a GNU-style compiler driver use the x86
+and AArch64 implementations. Other targets use the portable ones.
 
 When using `add_subdirectory` from another project, set `MKV_BUILD_TESTS=ON`
 in the parent project to enable the tests.
@@ -66,10 +68,10 @@ iostreams in test code.
 ## Build variants
 
 Use separate build directories for the portable-only and fast-reject
-variants tested in CI. The portable-only build leaves out `src/arch/x86/`,
-as on other architectures. Automatic dispatch selects the portable cipher and
-GHASH, and `mkv::backend::available` reports the x86 implementations as
-unavailable.
+variants tested in CI. The portable-only build leaves out the
+architecture-specific code, as on other architectures. Automatic dispatch
+selects the portable cipher and GHASH, and `mkv::backend::available` reports
+the other implementations as unavailable.
 
 ```sh
 cmake -S . -B build-portable -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
@@ -79,8 +81,8 @@ ctest --test-dir build-portable --output-on-failure
 ```
 
 The fast-reject build computes the tag mask separately for opens with a fast
-open path (the AVX2 prefix, GFNI and AVX-512 VBMI ciphers) and waits for
-authentication before generating payload keystream. The test run explicitly
+open path (the AVX2 prefix, GFNI, AVX-512 VBMI and NEON ciphers) and waits
+for authentication before generating payload keystream. The test run explicitly
 requires the AVX2 prefix cipher. Run it on a host with SSSE3, AVX2, and OS
 support for YMM state, and under Intel SDE for the other two.
 
@@ -105,6 +107,16 @@ cmake -S . -B build-android -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_CROSSCOMPILING_EMULATOR=qemu-aarch64
 cmake --build build-android --parallel
 ctest --test-dir build-android --output-on-failure
+```
+
+To run the same static arm64-v8a binaries on an attached Android device,
+push them with `adb`. `taskset` pins the run to one CPU; CPU numbering and
+core types differ between phones.
+
+```sh
+adb push build-android/mkv_tests /data/local/tmp/mkv_tests
+adb shell /data/local/tmp/mkv_tests --require-cipher arm64-neon \
+  --require-ghash arm64-pmull
 ```
 
 For WebAssembly, configure through `emcmake`. CTest runs the tests with
@@ -154,6 +166,7 @@ of altered ciphertext and tags. They check that successful in-place opening
 recovers the plaintext and that failed authentication leaves the output
 untouched. Baseline and SSSE3 ran under QEMU. GFNI and VBMI ran under
 [Intel SDE](https://www.intel.com/content/www/us/en/download/684897/intel-software-development-emulator.html).
+The AArch64 code ran on a Cortex-A76 class Android phone and under QEMU.
 
 The unit tests run every implementation listed by
 `mkv::backend::ciphers()` and `mkv::backend::ghashes()` that the machine
@@ -192,8 +205,9 @@ translation units. Expose `include/` publicly and `src/` privately.
 | Sources | Use |
 |---|---|
 | `src/backend.cpp`, `src/gcm/*.cpp`, `src/mkv128/*.cpp` | Always |
-| `src/arch/portable/dispatch.cpp` | Targets without x86 implementations |
+| `src/arch/portable/dispatch.cpp` | Targets without x86 or AArch64 implementations |
 | `src/arch/x86/*.cpp` | x86-64 with GCC or Clang, instead of the portable dispatch |
+| `src/arch/arm64/*.cpp` | Little-endian AArch64 with GCC or Clang, instead of the portable dispatch |
 
 For x86-64, use `-march=x86-64` for every source file and add the following
 flags by file to preserve runtime dispatch.
@@ -207,6 +221,10 @@ flags by file to preserve runtime dispatch.
 | `src/arch/x86/pclmul.cpp` | `-mssse3 -mpclmul` |
 | `src/arch/x86/vpclmul.cpp` | `-mavx2 -mpclmul -mvpclmulqdq` |
 
+For AArch64, use `-march=armv8-a` for every source file except
+`src/arch/arm64/pmull.cpp`, which needs `-march=armv8-a+aes`.
+
 For a fast-reject build, define `MKV_GCM_FAST_REJECT` when compiling
-`src/gcm/gcm.cpp`. Do not enable link-time optimization for the x86
-sources, since it could move optional instructions into baseline code.
+`src/gcm/gcm.cpp`. Do not enable link-time optimization for the x86 or
+AArch64 sources, since it could move optional instructions into baseline
+code.

@@ -8,8 +8,10 @@
 | `src/mkv128/` | MKV-128 S-box arithmetic, key schedule and portable block functions shared by every mode |
 | `src/gcm/` | The GCM mode, including CTR batching and the fast open path, its key context and cipher engine interface (`state.hpp`), and portable GHASH |
 | `src/arch/dispatch.hpp` | The interface each architecture implements: available implementations, runtime detection and key context setup |
+| `src/arch/prefix_planes.hpp`, `src/arch/wide_open.hpp` | The cached-prefix CTR kernel and its fast open path, shared by the SIMD backends of every architecture through an Ops object per backend |
 | `src/arch/portable/` | Dispatch for builds without architecture-specific code |
 | `src/arch/x86/` | x86-64 kernels, runtime detection and their description as cipher engines |
+| `src/arch/arm64/` | AArch64 kernels, runtime detection and their description as a cipher engine |
 | `src/common/` | Compiler-specific primitives with portable fallbacks |
 
 Code outside `src/arch/` must stay portable C++20. It must not use intrinsics,
@@ -20,6 +22,9 @@ inline assembly or compiler builtins except through `src/common/compiler.hpp`.
 1. Add `backend::Cipher` and `backend::Ghash` enumerators with an architecture
    prefix, and names for them in `src/backend.cpp`.
 2. Implement `src/arch/dispatch.hpp` in `src/arch/<arch>/dispatch.cpp`.
+   A SIMD backend gets the CTR kernel by implementing the Ops interface
+   described in `src/arch/prefix_planes.hpp`, mainly its S-box and LFSR
+   step; `src/arch/arm64/neon.cpp` is the smallest example.
    `setup_cipher` fills the key schedule and the `detail::CipherEngine`:
    the block function, CTR batches with their widths, an optional per-nonce
    prefix and an optional fast open path. `setup_ghash` fills `ghash` and
@@ -50,30 +55,46 @@ block layout needs its own kernel entry points in each architecture.
 | `Cipher::x86_ssse3` | SSSE3 | Single-block and 16-block CTR kernels with register shuffles and prefix caching for batches |
 | `Cipher::x86_avx2` | SSSE3, AVX2, OS support for YMM state | 32-block CTR kernel, with SSSE3 for short packets and tails |
 | `Cipher::x86_avx2_prefix` | Same as `Cipher::x86_avx2` | Adds shared word transformations for the fixed 96-bit counter prefix |
-| `Cipher::x86_gfni` | SSSE3, AVX2, GFNI, OS support for YMM state | 32-block cached CTR using GFNI for the S-box and MixWords |
-| `Cipher::x86_avx512_vbmi` | SSSE3, AVX2, GFNI, AVX-512F, AVX-512BW, AVX-512VBMI, OS support for ZMM and opmask state | 64-block cached CTR with the S-box held in four registers and GFNI for MixWords. Smaller batches use the GFNI and SSSE3 kernels |
+| `Cipher::x86_gfni` | SSSE3, AVX2, GFNI, OS support for YMM state | 32-block cached CTR using GFNI for the S-box and the LFSR step |
+| `Cipher::x86_avx512_vbmi` | SSSE3, AVX2, GFNI, AVX-512F, AVX-512BW, AVX-512VBMI, OS support for ZMM and opmask state | 64-block cached CTR with the S-box held in four registers and GFNI for the LFSR step |
 | `Ghash::x86_pclmul` | SSSE3, PCLMULQDQ | Eight-block folding for long updates and four-block folding for shorter ones |
 | `Ghash::x86_vpclmul` | AVX2, VPCLMULQDQ, PCLMULQDQ, SSSE3, OS support for YMM state | Two parallel 128-bit lanes for four-block folding. Short updates use the PCLMULQDQ backend |
 
 The x86 implementations need a GNU-style compiler driver (GCC or Clang).
 Other compilers, such as MSVC, build the portable implementations.
 
-Cipher and GHASH implementations dispatch independently. Automatic selection
-prefers `Cipher::x86_avx2_prefix` and `Ghash::x86_vpclmul` when available.
-GFNI and AVX-512 VBMI can be selected explicitly. The measurements so far
-and the case for selecting them automatically are in
+Cipher and GHASH implementations dispatch independently. On x86-64,
+automatic selection prefers `Cipher::x86_avx2_prefix` and `Ghash::x86_vpclmul`
+when available. GFNI and AVX-512 VBMI can be selected explicitly. The
+measurements so far and the case for selecting them automatically are in
 [performance work](performance.md#open-directions).
+
+## AArch64 implementations
+
+| Implementation | Minimum hardware | Details |
+|---|---|---|
+| `Cipher::arm64_neon` | Any AArch64 processor (Advanced SIMD is part of the baseline) | Single-block and 16-block cached CTR kernels. The S-box uses TBL and TBX lookups in six table registers |
+| `Ghash::arm64_pmull` | PMULL (FEAT_PMULL), detected at runtime | Eight-block folding for long updates and four-block folding for shorter ones, in the layout of `Ghash::x86_pclmul` |
+
+The AArch64 implementations need a GNU-style compiler driver (GCC or Clang)
+and a little-endian target. They are selected automatically. PMULL detection
+uses `getauxval` on Linux and Android and `IsProcessorFeaturePresent` on
+Windows. Every Apple AArch64 processor has it. Builds for 32-bit Arm use the
+portable implementations.
+
+## Shared kernel design
 
 A cached CTR batch reuses three nonce-dependent word transformations in its
 first round pair and one in its second. Full batches XOR data while writing
 blocks out of the SIMD registers. Sealing can compute the tag mask from a
 spare counter lane. Opening verifies the full tag before writing any plaintext.
-For the AVX2 prefix, GFNI and AVX-512 VBMI ciphers, opens of at least half a
-batch (256 or 512 bytes) compute the tag mask and the first 31 or 63 payload
-keystream blocks in one batch in the default build. This speeds up valid
-packets and adds work to rejection. The fast-reject variant computes
-the tag mask separately and generates payload keystream after authentication
-succeeds. All backends use one caller thread. To enable fast rejection, see
+For the AVX2 prefix, GFNI, AVX-512 VBMI and NEON ciphers, batches use round
+keys with each byte replicated to 32 bits, prepared once per packet. Opens of
+at least half a batch (128, 256 or 512 bytes) compute the tag mask and the
+first 15, 31 or 63 payload keystream blocks in one batch in the default
+build. This speeds up valid packets and adds work to rejection. The
+fast-reject variant computes the tag mask separately and generates payload
+keystream after authentication succeeds. All backends use one caller thread. To enable fast rejection, see
 [Build variants](build-and-test.md#build-variants).
 
 ## Timing properties

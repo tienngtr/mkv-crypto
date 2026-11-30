@@ -30,6 +30,8 @@ std::string_view name(Cipher cipher) noexcept {
         return "x86-gfni";
     case Cipher::x86_avx512_vbmi:
         return "x86-avx512-vbmi";
+    case Cipher::arm64_neon:
+        return "arm64-neon";
     }
     return "unknown";
 }
@@ -44,6 +46,8 @@ std::string_view name(Ghash ghash) noexcept {
         return "x86-pclmul";
     case Ghash::x86_vpclmul:
         return "x86-vpclmul";
+    case Ghash::arm64_pmull:
+        return "arm64-pmull";
     }
     return "unknown";
 }

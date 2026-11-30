@@ -1,21 +1,24 @@
 // SPDX-License-Identifier: MIT
-#ifndef INCLUDED_ARCH_X86_PREFIX_PLANES_HPP_q7RcWm
-#define INCLUDED_ARCH_X86_PREFIX_PLANES_HPP_q7RcWm
-// The cached-prefix CTR kernel shared by the AVX2, GFNI and AVX-512 VBMI
-// backends. Everything is inlined into one function per backend: word
+#ifndef INCLUDED_ARCH_PREFIX_PLANES_HPP_q7RcWm
+#define INCLUDED_ARCH_PREFIX_PLANES_HPP_q7RcWm
+// The cached-prefix CTR kernel shared by the SIMD backends of every
+// architecture. Everything is inlined into one function per backend: word
 // indices are compile-time constants, and an Ops object holds the tables
 // and constants that its S-box keeps in registers for the whole batch.
 //
 // Ops provides:
 // - Vector, width (lanes) and xtime_offset (whether xtime returns
 //   x * f ^ 0x2b instead of x * f);
-// - static byte, key (broadcast of one wide key word), add (bytewise),
-//   load_lanes, carry_plane, unpack, store_row and xor_row;
-// - member substitute (the S-box without its 0x01 output offset) and xtime.
-#include "arch/x86/byte_planes.hpp"
+// - static byte, key (broadcast of one wide key word), spread_key (the 16
+//   words of key ^ offset with each byte replicated), add (bytewise),
+//   load_lanes, carry_plane, unpack (the low or high halves of two vectors
+//   interleaved in units of 1, 2, 4 or 8 bytes), store_row and xor_row;
+// - operator ^ on Vector;
+// - member substitute (the S-box without its 0x01 output offset) and xtime;
+// - optionally group, the number of words that round_pair interleaves
+//   (1, 2 or 4; default 4).
 #include "common/compiler.hpp"
-
-#include <tmmintrin.h>
+#include "mkv128/mkv128.hpp"
 
 namespace mkv::detail {
 
@@ -46,26 +49,22 @@ struct LfsrOffset {
 };
 inline constexpr LfsrOffset lfsr_offset{};
 
+// The offset as a key, for the bytes of all four words.
+inline constexpr Block lfsr_offset_key = [] {
+    Block key{};
+    for (unsigned i = 0; i < 16; ++i)
+        key[i] = lfsr_offset.d[i & 3];
+    return key;
+}();
+
 // Fills wide with the replicated round keys, folding in the LFSR offset if
 // the backend's xtime leaves one.
-MKV_INLINE void make_wide_keys(const Block* keys, WideKey* wide, bool xtime_offset) noexcept {
-    const auto offset = _mm_set1_epi32(
-        xtime_offset
-            ? static_cast<int>(lfsr_offset.d[0] | lfsr_offset.d[1] << 8 | lfsr_offset.d[2] << 16 |
-                               static_cast<unsigned>(lfsr_offset.d[3]) << 24)
-            : 0);
-    for (unsigned r = 0; r < round_keys; ++r) {
-        auto key = _mm_loadu_si128(reinterpret_cast<const __m128i*>(keys[r].data()));
-        if (r & 1)
-            key = _mm_xor_si128(key, offset);
-        for (unsigned q = 0; q < 4; ++q) {
-            const auto index =
-                _mm_add_epi8(_mm_setr_epi8(0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3),
-                             _mm_set1_epi8(static_cast<char>(4 * q)));
-            _mm_storeu_si128(reinterpret_cast<__m128i*>(wide + 16 * r + 4 * q),
-                             _mm_shuffle_epi8(key, index));
-        }
-    }
+template <class Ops> MKV_INLINE void make_wide_keys(const Block* keys, WideKey* wide) noexcept {
+    constexpr Block zero{};
+    MKV_UNROLL
+    for (unsigned r = 0; r < round_keys; ++r)
+        Ops::spread_key(keys[r], Ops::xtime_offset && (r & 1) ? lfsr_offset_key : zero,
+                        wide + 16 * r);
 }
 
 // Round pair on words First..Last-1 written phase by phase (first S-box layer
@@ -76,16 +75,22 @@ MKV_INLINE void make_wide_keys(const Block* keys, WideKey* wide, bool xtime_offs
 template <class Ops, unsigned First, unsigned Last>
 MKV_INLINE void round_pair(const Ops& ops, typename Ops::Vector* state, const WideKey* keys) {
     typename Ops::Vector t[16], sum[4];
-    for (unsigned w = First; w < Last; ++w)
+    MKV_UNROLL
+    for (unsigned w = First; w < Last; ++w) {
+        MKV_UNROLL
         for (unsigned i = 0; i < 4; ++i) {
             const unsigned r = (w + i) & 3;
             t[4 * w + i] = ops.substitute(state[4 * w + r] ^ Ops::key(keys + 4 * w + r));
         }
+    }
     // The LFSR keeps a ^ c ^ d in sum: with feedback b ^ d, the next element
     // is sum ^ xtime(feedback) and the next sum is feedback ^ next.
+    MKV_UNROLL
     for (unsigned w = First; w < Last; ++w)
         sum[w] = t[4 * w] ^ t[4 * w + 2] ^ t[4 * w + 3];
-    for (unsigned step = 0; step < 4; ++step)
+    MKV_UNROLL
+    for (unsigned step = 0; step < 4; ++step) {
+        MKV_UNROLL
         for (unsigned w = First; w < Last; ++w) {
             // Element j of the shift register is in slot (step + j) & 3.
             const auto b = t[4 * w + ((step + 1) & 3)];
@@ -95,18 +100,55 @@ MKV_INLINE void round_pair(const Ops& ops, typename Ops::Vector* state, const Wi
             sum[w] = feedback ^ next;
             t[4 * w + (step & 3)] = next;
         }
-    for (unsigned w = First; w < Last; ++w)
+    }
+    MKV_UNROLL
+    for (unsigned w = First; w < Last; ++w) {
+        MKV_UNROLL
         for (unsigned i = 0; i < 4; ++i)
             state[4 * w + i] = ops.substitute(t[4 * w + i] ^ Ops::key(keys + 16 + 4 * w + i));
+    }
+}
+
+// Words per round_pair call: Ops::group if given, else all four.
+template <class Ops> constexpr unsigned words_per_group = 4;
+template <class Ops>
+    requires requires { Ops::group; }
+constexpr unsigned words_per_group<Ops> = Ops::group;
+
+// A full round pair in groups of words_per_group words.
+template <class Ops, unsigned First = 0>
+MKV_INLINE void round_pairs(const Ops& ops, typename Ops::Vector* state, const WideKey* keys) {
+    if constexpr (First < 4) {
+        constexpr unsigned last = First + words_per_group<Ops>;
+        round_pair<Ops, First, last>(ops, state, keys);
+        round_pairs<Ops, last>(ops, state, keys);
+    }
 }
 
 template <class Ops> MKV_INLINE void mix_words(typename Ops::Vector* state) {
+    MKV_UNROLL
     for (unsigned i = 0; i < 4; ++i) {
         const auto sum = state[i] ^ state[4 + i] ^ state[8 + i] ^ state[12 + i];
         state[i] ^= sum;
         state[4 + i] ^= sum;
         state[8 + i] ^= sum;
         state[12 + i] ^= sum;
+    }
+}
+
+// One step of the byte-plane transpose: interleaves Group-byte units of
+// rows row + i and row + Group + i.
+template <class Ops, unsigned Group>
+MKV_INLINE void transpose_step(typename Ops::Vector (&out)[16],
+                               const typename Ops::Vector (&in)[16]) {
+    MKV_UNROLL
+    for (unsigned row = 0; row < 16; row += 2 * Group) {
+        MKV_UNROLL
+        for (unsigned i = 0; i < Group; ++i) {
+            auto a = in[row + i], b = in[row + Group + i];
+            out[row + 2 * i] = Ops::template unpack<Group, false>(a, b);
+            out[row + 2 * i + 1] = Ops::template unpack<Group, true>(a, b);
+        }
     }
 }
 
@@ -146,20 +188,23 @@ template <class Ops>
 MKV_INLINE void prefix_ctr(const Ops& ops, const WideKey* keys, const Block& prefix,
                            std::uint32_t counter, Byte* out, const Byte* in) {
     typename Ops::Vector state[16];
+    MKV_UNROLL
     for (unsigned i = 0; i < 12; ++i)
         state[i] = Ops::byte(prefix[i]);
     counter_planes<Ops>(state + 12, counter);
     round_pair<Ops, 3, 4>(ops, state, keys);
     mix_words<Ops>(state);
     round_pair<Ops, 0, 3>(ops, state, keys + 32);
+    MKV_UNROLL
     for (unsigned i = 12; i < 16; ++i)
         state[i] = Ops::byte(prefix[i]);
     mix_words<Ops>(state);
 #pragma GCC unroll 1
     for (unsigned round = 4; round < 18; round += 2) {
-        round_pair<Ops, 0, 4>(ops, state, keys + 16 * round);
+        round_pairs<Ops>(ops, state, keys + 16 * round);
         mix_words<Ops>(state);
     }
+    MKV_UNROLL
     for (unsigned i = 0; i < 16; ++i)
         state[i] ^= Ops::key(keys + 16 * 18 + i);
     typename Ops::Vector scratch[16];
@@ -168,9 +213,11 @@ MKV_INLINE void prefix_ctr(const Ops& ops, const WideKey* keys, const Block& pre
     transpose_step<Ops, 4>(scratch, state);
     transpose_step<Ops, 8>(state, scratch);
     if (in) {
+        MKV_UNROLL
         for (unsigned i = 0; i < 16; ++i)
             Ops::xor_row(out + 16 * i, in + 16 * i, state[i]);
     } else {
+        MKV_UNROLL
         for (unsigned i = 0; i < 16; ++i)
             Ops::store_row(out + 16 * i, state[i]);
     }
@@ -182,11 +229,11 @@ template <class Ops>
 MKV_INLINE void prefix_ctr_from_keys(const Block* keys, const Block& prefix, std::uint32_t counter,
                                      Byte* out, const Byte* in) {
     alignas(64) WideKey wide[wide_key_words];
-    make_wide_keys(keys, wide, Ops::xtime_offset);
+    make_wide_keys<Ops>(keys, wide);
     prefix_ctr(Ops(), wide, prefix, counter, out, in);
     // Do not leave the replicated round keys on the stack.
     secure_zero(wide, sizeof(wide));
 }
 } // namespace mkv::detail
 
-#endif // INCLUDED_ARCH_X86_PREFIX_PLANES_HPP_q7RcWm
+#endif // INCLUDED_ARCH_PREFIX_PLANES_HPP_q7RcWm

@@ -11,13 +11,6 @@ namespace mkv::detail {
 // their round keys absorb it; see fold_box_constant.
 Block ssse3_twice(const Block*, Block) noexcept;
 Block ssse3_block(const Block*, Block) noexcept;
-inline void fold_box_constant(Block* keys) noexcept {
-    // Both linear layers preserve a uniform byte of 0x01. Absorb the output
-    // offset of each S-box layer in the next key, including final whitening.
-    for (unsigned round = 1; round < round_keys; ++round)
-        for (auto& byte : keys[round])
-            byte ^= 1;
-}
 
 // Prefix shared by the cached counter kernels. The counter kernels store
 // keystream if the input is null, or XOR a full tile directly with the input.

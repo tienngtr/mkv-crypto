@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include <mkv/backend.hpp>
 #include <mkv/gcm.hpp>
+#ifdef MKV_BENCH_OPENSSL
 #include <openssl/evp.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -69,9 +71,11 @@ PacketBackends parse_packet_backends(int& argument, int argc, char** argv) {
         }
     }
     if (backends.ciphers.empty())
-        backends.ciphers.push_back(parse_backend("x86-avx2-prefix", backend::ciphers(), "cipher"));
-    if (backends.hash == Ghash::automatic && !backend::available(Ghash::x86_pclmul))
-        throw std::invalid_argument("default packet GHASH is unavailable; select a --hash backend");
+        backends.ciphers.push_back(Gcm(Key{}).cipher());
+    if (backends.hash == Ghash::automatic && std::ranges::none_of(backend::ghashes(), [](Ghash g) {
+            return g != Ghash::portable && backend::available(g);
+        }))
+        throw std::invalid_argument("no accelerated GHASH is available; select a --hash backend");
     return backends;
 }
 
@@ -96,6 +100,7 @@ void require(bool good) {
         throw std::runtime_error("benchmark AEAD operation failed");
 }
 
+#ifdef MKV_BENCH_OPENSSL
 struct Aes {
     using Context = std::unique_ptr<EVP_CIPHER_CTX, decltype(&EVP_CIPHER_CTX_free)>;
     Context context{EVP_CIPHER_CTX_new(), EVP_CIPHER_CTX_free};
@@ -125,6 +130,7 @@ struct Aes {
                     1);
     }
 };
+#endif
 
 struct Candidate {
     std::string label;
@@ -223,6 +229,7 @@ void run_case(std::size_t size, Work work, Aad aad, const PacketBackends* packet
             candidates.push_back(mkv_candidate(key, aad, cipher, hash, work));
         }
     }
+#ifdef MKV_BENCH_OPENSSL
     if (!packet) {
         const auto aes_seal = std::make_shared<Aes>(key, aad, false);
         const auto aes_run = work == Work::seal ? aes_seal : std::make_shared<Aes>(key, aad, true);
@@ -239,6 +246,7 @@ void run_case(std::size_t size, Work work, Aad aad, const PacketBackends* packet
              {},
              {}});
     }
+#endif
 
     std::vector<std::size_t> order(candidates.size());
     std::iota(order.begin(), order.end(), 0);
@@ -317,9 +325,13 @@ int main(int argc, char** argv) try {
     const std::array<Byte, 20> aad{};
     const auto associated = Aad(aad).first(packet ? 12 : aad.size());
     std::shuffle(cases.begin(), cases.end(), random);
-    std::cerr << OpenSSL_version(OPENSSL_VERSION) << ", AAD " << associated.size()
-              << " bytes, seed " << seed << ", " << rounds << " trials of at least " << milliseconds
-              << " ms\n";
+#ifdef MKV_BENCH_OPENSSL
+    std::cerr << OpenSSL_version(OPENSSL_VERSION) << ", ";
+#else
+    std::cerr << "Without OpenSSL, ";
+#endif
+    std::cerr << "AAD " << associated.size() << " bytes, seed " << seed << ", " << rounds
+              << " trials of at least " << milliseconds << " ms\n";
     std::cout << std::fixed << std::setprecision(3);
     std::cout << "backend,operation,bytes,median_ns,mib_per_second";
     for (unsigned round = 1; round <= rounds; ++round)

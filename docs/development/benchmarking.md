@@ -1,8 +1,10 @@
 # Benchmarking
 
-Install the OpenSSL development headers to enable the optional benchmark.
-Run the commands from the repository root. When using `add_subdirectory`
-from another project, set `MKV_BUILD_BENCHMARK=ON` in the parent project.
+Set `MKV_BUILD_BENCHMARK=ON` to build the benchmark. With the OpenSSL
+development headers installed, it also compares with OpenSSL AES-256-GCM;
+without them, as in Android NDK builds, it measures MKV Crypto only. Run the
+commands from the repository root. When using `add_subdirectory` from
+another project, set `MKV_BUILD_BENCHMARK=ON` in the parent project.
 
 ## OpenSSL comparison
 
@@ -24,8 +26,8 @@ build/mkv_bench 14263 > results.csv
 ## Packet benchmarks
 
 Use `--packet` to measure 1,400-byte packets with 12 bytes of AAD. The
-default uses `x86-avx2-prefix` with `x86-pclmul` and `x86-vpclmul` where
-available. The CSV reports sealing, valid opens, forged-tag rejection, and
+default uses the automatically selected cipher with every available
+accelerated GHASH. The CSV reports sealing, valid opens, forged-tag rejection, and
 opens that construct and destroy the key context on every iteration. Use the
 same seed and CPU for the default and fast-reject builds. The individual
 trials use elapsed time.
@@ -75,7 +77,21 @@ hardware. For kernels the host supports, count cycles directly:
 perf stat -e cycles:u build/mkv_kernel_cycles avx2-prefix 300000
 ```
 
-Divide by the call count and the block count that the driver prints.
+Divide by the call count and the block count that the driver prints. On
+AArch64 the driver has the `block`, `neon` and `neon-wide` kernels. In an
+[Android build](build-and-test.md#testing-other-targets-locally) configured
+with `-DMKV_BUILD_BENCHMARK=ON`, Android's `simpleperf` counts their cycles
+on a phone, here pinned to CPU 7:
+
+```sh
+adb push build-android/mkv_kernel_cycles /data/local/tmp/
+adb shell taskset 80 simpleperf stat -e cpu-cycles:u \
+  /data/local/tmp/mkv_kernel_cycles neon-wide 100000
+```
+
+Repeated runs of the same build agreed within 0.1 cycles per block on a
+Pixel 5a, which makes them a better guide than packet timings, which varied
+by a few percent between runs.
 
 ## Recorded results
 

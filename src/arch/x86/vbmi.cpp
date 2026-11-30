@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
+#include "arch/prefix_planes.hpp"
 #include "arch/x86/gfni_matrix.hpp"
-#include "arch/x86/prefix_planes.hpp"
+#include "arch/x86/spread_key.hpp"
 #include <immintrin.h>
 
 namespace mkv::detail {
@@ -21,6 +22,9 @@ struct Vbmi {
 
     static Vector byte(int b) { return _mm512_set1_epi8(static_cast<char>(b)); }
     static Vector key(const std::uint32_t* p) { return _mm512_set1_epi32(static_cast<int>(*p)); }
+    static void spread_key(const Block& key, const Block& offset, std::uint32_t* out) {
+        spread_key_ssse3(key, offset, out);
+    }
     static Vector add(Vector a, Vector b) { return _mm512_add_epi8(a, b); }
     static Vector load_lanes(const Byte* data) { return _mm512_load_si512(data); }
     // high + 1 in lanes where byte0 wrapped around below low, high elsewhere.

@@ -2,6 +2,7 @@
 #ifndef INCLUDED_ARCH_X86_AVX2_OPS_HPP_vbqAqB
 #define INCLUDED_ARCH_X86_AVX2_OPS_HPP_vbqAqB
 #include "arch/x86/shuffle_box.hpp"
+#include "arch/x86/spread_key.hpp"
 
 namespace mkv::detail {
 struct Avx2 {
@@ -17,6 +18,9 @@ struct Avx2 {
     static Vector shuffle(Vector a, Vector b) { return _mm256_shuffle_epi8(a, b); }
     static Vector byte(int b) { return _mm256_set1_epi8(static_cast<char>(b)); }
     static Vector key(const std::uint32_t* p) { return _mm256_set1_epi32(static_cast<int>(*p)); }
+    static void spread_key(const Block& key, const Block& offset, std::uint32_t* out) {
+        spread_key_ssse3(key, offset, out);
+    }
     // high + 1 in lanes where byte0 wrapped around below low, high elsewhere.
     static Vector carry_plane(Vector byte0, Vector low, unsigned high) {
         return add(byte(static_cast<int>(high + 1)), equal(_mm256_max_epu8(byte0, low), byte0));

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
+#include "arch/prefix_planes.hpp"
 #include "arch/x86/avx2_ops.hpp"
 #include "arch/x86/gfni_matrix.hpp"
-#include "arch/x86/prefix_planes.hpp"
 
 namespace mkv::detail {
 namespace {
@@ -96,7 +96,7 @@ void gfni_prefix_ctr32(const Block* keys, const Iv96&, const Block& prefix, std:
 }
 
 void gfni_wide_keys(const Block* keys, std::uint32_t* wide) noexcept {
-    make_wide_keys(keys, wide, Gfni::xtime_offset);
+    make_wide_keys<Gfni>(keys, wide);
 }
 
 void gfni_wide_ctr32(const std::uint32_t* wide, const Block& prefix, std::uint32_t counter,

@@ -130,14 +130,18 @@ jobs:
           name: fuzz-artifacts-${{ github.run_id }}
           path: artifacts/
 
-  # Portable builds for Linux on other architectures, run under QEMU user
-  # emulation. s390x is the big-endian target.
+  # Linux on other architectures with GCC, run under QEMU user emulation.
+  # aarch64 uses the AArch64 implementations, the others the portable ones.
+  # s390x is the big-endian target.
   cross:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         include:
+          - processor: aarch64
+            triple: aarch64-linux-gnu
+            require: --require-cipher arm64-neon --require-ghash arm64-pmull
           - processor: riscv64
             triple: riscv64-linux-gnu
           - processor: s390x
@@ -157,6 +161,8 @@ jobs:
             -DCMAKE_CROSSCOMPILING_EMULATOR=qemu-${{ matrix.processor }}
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
+      - if: matrix.require
+        run: qemu-${{ matrix.processor }} build/mkv_tests ${{ matrix.require }}
 
   # Static Android test binaries from the runner's NDK. The Arm ABIs run
   # under QEMU user emulation and x86_64 runs natively with the x86 code.
@@ -168,6 +174,7 @@ jobs:
         include:
           - abi: arm64-v8a
             emulator: qemu-aarch64
+            require: --require-cipher arm64-neon --require-ghash arm64-pmull
           - abi: armeabi-v7a
             emulator: qemu-arm
           - abi: x86_64
@@ -191,7 +198,7 @@ jobs:
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
       - if: matrix.require
-        run: build/mkv_tests ${{ matrix.require }}
+        run: ${EMULATOR} build/mkv_tests ${{ matrix.require }}
 
   # WebAssembly for the web, run under the Node.js that emsdk installs.
   emscripten:
@@ -222,7 +229,8 @@ jobs:
           cmake --build build-vendored --parallel
           ctest --test-dir build-vendored --output-on-failure
 
-  # MSVC and Apple Clang on arm64 both use the portable implementations.
+  # MSVC uses the portable implementations, and Apple Clang on arm64 the
+  # AArch64 ones.
   native:
     strategy:
       fail-fast: false
@@ -236,3 +244,5 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release --parallel
       - run: ctest --test-dir build --build-config Release --output-on-failure
+      - if: runner.os == 'macOS'
+        run: build/mkv_tests --require-cipher arm64-neon --require-ghash arm64-pmull

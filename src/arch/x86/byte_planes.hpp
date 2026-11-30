@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #ifndef INCLUDED_ARCH_X86_BYTE_PLANES_HPP_TVJdkk
 #define INCLUDED_ARCH_X86_BYTE_PLANES_HPP_TVJdkk
+#include "arch/prefix_planes.hpp"
 #include "arch/x86/kernels.hpp"
 
 namespace mkv::detail {
@@ -33,16 +34,6 @@ template <class Ops> void cross_words(typename Ops::Vector (&state)[16]) {
     }
 }
 
-template <class Ops, unsigned Group>
-void transpose_step(typename Ops::Vector (&out)[16], const typename Ops::Vector (&in)[16]) {
-    for (unsigned row = 0; row < 16; row += 2 * Group) {
-        for (unsigned i = 0; i < Group; ++i) {
-            auto a = in[row + i], b = in[row + Group + i];
-            out[row + 2 * i] = Ops::template unpack<Group, false>(a, b);
-            out[row + 2 * i + 1] = Ops::template unpack<Group, true>(a, b);
-        }
-    }
-}
 template <class Ops, bool Cached>
 void ctr_planes(const Block* keys, const Iv96& nonce, const Block& prefix, std::uint32_t counter,
                 Byte* out, const Byte* in) noexcept {

@@ -23,6 +23,7 @@ enum class Cipher : std::uint8_t {
     x86_avx2_prefix,
     x86_gfni,
     x86_avx512_vbmi,
+    arm64_neon,
 };
 
 enum class Ghash : std::uint8_t {
@@ -30,6 +31,7 @@ enum class Ghash : std::uint8_t {
     portable,
     x86_pclmul,
     x86_vpclmul,
+    arm64_pmull,
 };
 
 // Whether the implementation is compiled in and supported by this machine.

@@ -10,16 +10,17 @@ of operation over time.
 ## Current status
 
 The first supported mode is GCM over MKV-128 with a 256-bit key, a 96-bit
-nonce and a 128-bit tag. Optimized implementations exist for x86-64 and are
-selected at runtime. Other targets use portable C++ code. Other modes and
-optimized implementations for more architectures are planned but not yet
-implemented. See the [backend guide](docs/development/backends.md) for
+nonce and a 128-bit tag. Optimized implementations exist for x86-64 and
+AArch64 and are selected at runtime. Other targets use portable C++ code.
+Other modes and optimized implementations for more architectures are planned
+but not yet implemented. See the [backend guide](docs/development/backends.md) for
 hardware requirements and implementation details.
 
 ## Use as a library
 
 Use CMake 3.20 or later and a C++20 compiler. x86-64 Linux with GCC or Clang
-is the primary tested platform. The GCM API is in `<mkv/gcm.hpp>`. Both
+is the primary tested platform, and the AArch64 code is also tested on an
+Android phone. The GCM API is in `<mkv/gcm.hpp>`. Both
 integration methods provide the `mkv::crypto` static library target, which
 can also be linked into a shared library.
 

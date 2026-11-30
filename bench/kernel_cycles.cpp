@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: MIT
-// Runs one x86 CTR kernel for cycle estimates and measurements. With a
-// kernel name only, it runs one untraced call and then one call between two
-// SDE SSC marks, which kernel_cycles.py traces and passes to llvm-mca. With a
-// call count, it runs that many calls, for example under `perf stat`.
+// Runs one CTR kernel for cycle estimates and measurements. With a call
+// count, it runs that many calls, for example under `perf stat` or Android's
+// `simpleperf stat`. On x86 with a kernel name only, it runs one untraced
+// call and then one call between two SDE SSC marks, which kernel_cycles.py
+// traces and passes to llvm-mca.
+#if defined(__x86_64__)
 #include "arch/x86/kernels.hpp"
+#elif defined(__aarch64__)
+#include "arch/arm64/kernels.hpp"
+#endif
 
 #include <cstdio>
 #include <cstdlib>
@@ -13,10 +18,12 @@ namespace {
 using namespace mkv;
 using namespace mkv::detail;
 
+#if defined(__x86_64__)
 // An SSC mark: an fs addr32 nop with the marker value in ebx.
 inline void mark(unsigned value) {
     asm volatile("movl %0, %%ebx\n\t.byte 0x64, 0x67, 0x90" ::"r"(value) : "ebx", "memory");
 }
+#endif
 
 alignas(64) Block keys[round_keys];
 alignas(64) std::uint32_t wide[16 * round_keys];
@@ -38,6 +45,8 @@ struct Kernel {
 
 // The key and data values do not matter: the kernels do the same work for
 // any input. Counter 2 avoids the slow counter-carry path.
+#if defined(__x86_64__)
+constexpr auto single_block = ssse3_block;
 constexpr Kernel kernels[] = {
     {"block", 1, nullptr, nullptr},
     {"ssse3", 16, ssse3_ctr16, nullptr},
@@ -50,6 +59,14 @@ constexpr Kernel kernels[] = {
     {"vbmi", 64, vbmi_prefix_ctr64, nullptr},
     {"vbmi-wide", 64, nullptr, vbmi_wide_ctr64},
 };
+#elif defined(__aarch64__)
+constexpr auto single_block = neon_block;
+constexpr Kernel kernels[] = {
+    {"block", 1, nullptr, nullptr},
+    {"neon", 16, neon_prefix_ctr16, nullptr},
+    {"neon-wide", 16, nullptr, neon_wide_ctr16},
+};
+#endif
 
 void run(const Kernel& kernel) {
     if (kernel.ctr)
@@ -57,7 +74,7 @@ void run(const Kernel& kernel) {
     else if (kernel.wide_ctr)
         kernel.wide_ctr(wide, prefix, 2, output, input);
     else
-        block = ssse3_block(keys, block);
+        block = single_block(keys, block);
     asm volatile("" ::: "memory");
 }
 } // namespace
@@ -78,10 +95,15 @@ int main(int argc, char** argv) {
         for (long i = std::atol(argv[2]); i > 0; --i)
             run(*kernel);
     } else {
+#if defined(__x86_64__)
         run(*kernel);
         mark(0x111);
         run(*kernel);
         mark(0x222);
+#else
+        std::fprintf(stderr, "give a call count\n");
+        return 2;
+#endif
     }
     std::printf("%u\n", kernel->blocks);
     return output[0] == 1 && block[0] == 1;

@@ -32,7 +32,7 @@ TEST(Backend, AutomaticResolvesToAvailableImplementations) {
 }
 
 TEST(Backend, CreateSucceedsExactlyForAvailableCiphers) {
-    for (unsigned value = 0; value <= unsigned(Cipher::x86_avx512_vbmi); ++value) {
+    for (unsigned value = 0; value <= unsigned(Cipher::arm64_neon); ++value) {
         const auto cipher = static_cast<Cipher>(value);
         EXPECT_NE(backend::name(cipher), "unknown") << value;
         EXPECT_TRUE(cipher == Cipher::automatic || listed(backend::ciphers(), cipher) ||
@@ -45,7 +45,7 @@ TEST(Backend, CreateSucceedsExactlyForAvailableCiphers) {
 }
 
 TEST(Backend, CreateSucceedsExactlyForAvailableGhashes) {
-    for (unsigned value = 0; value <= unsigned(Ghash::x86_vpclmul); ++value) {
+    for (unsigned value = 0; value <= unsigned(Ghash::arm64_pmull); ++value) {
         const auto ghash = static_cast<Ghash>(value);
         EXPECT_NE(backend::name(ghash), "unknown") << value;
         EXPECT_TRUE(ghash == Ghash::automatic || listed(backend::ghashes(), ghash) ||

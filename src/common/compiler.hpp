@@ -18,6 +18,15 @@
 #define MKV_INLINE inline
 #endif
 
+// Fully unrolls the next loop, so that array indices become constants and
+// SIMD state stays in registers. Clang does not always do so by itself. GCC
+// does, and the pragma made its x86 kernels slower.
+#if defined(__clang__)
+#define MKV_UNROLL _Pragma("clang loop unroll(full)")
+#else
+#define MKV_UNROLL
+#endif
+
 namespace mkv::detail {
 
 // Returns x unchanged while hiding its value from the optimizer, so that

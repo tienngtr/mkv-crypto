@@ -1,6 +1,6 @@
 # Performance work
 
-This page records what has been tried on the x86 kernels, what each change
+This page records what has been tried on the SIMD kernels, what each change
 gained, and what is still open. Read it before starting an optimization, so
 that dropped ideas are not tried again without a new reason. Add an entry
 for every experiment, including the ones that failed, with the CPU and how
@@ -31,6 +31,14 @@ benchmark run 46313405233 at `c39be03`, with `x86-pclmul`:
 The fast-reject build rejects forged packets in about 379 ns for every
 cipher.
 
+On a Pixel 5a (Snapdragon 765G, big core at 2.4 GHz, Cortex-A76 class,
+pinned to CPU 7), with `arm64-pmull`:
+
+| Cipher | Seal | Open | Kernel |
+|---|---|---|---|
+| `arm64-neon` | 9.19 µs | 9.18 µs | 214 cycles per block (`neon-wide`); a single block costs about 1,000 |
+| `portable` | 1,102 µs | 1,096 µs | |
+
 ## Hardware levels
 
 Runtime dispatch picks a backend for each CPU, so every level ships in one
@@ -43,14 +51,14 @@ is:
 | GFNI | Intel Ice Lake and 12th gen Core onward, AMD Zen 4 onward | Shares the AVX2 kernel; tune only if it beats AVX2 prefix on a 12th–14th gen Core |
 | AVX-512 VBMI | Intel Ice Lake Xeon and Core 10th gen "G" laptops onward (not 12th gen and later consumer chips), AMD Zen 4 onward | Validate on Zen 4 and Ice Lake, select automatically, then stop |
 | SSSE3 | CPUs before 2013; its single-block path also handles short tails for every backend | Keep correct and constant-time; do not tune the batch |
+| AArch64 NEON | Every 64-bit Arm phone, Apple Silicon, AWS Graviton and other Arm servers | Main Arm tuning target; so far measured only on a Cortex-A76 class core |
 | Portable | Everything else | Correctness and constant-time behavior only |
 
-Make scheduling changes in [`prefix_planes.hpp`](../../src/arch/x86/prefix_planes.hpp),
-which the AVX2, GFNI and VBMI kernels share, rather than in one backend.
-Each level should only differ in its S-box and constants.
-
-An Arm64 NEON backend would likely help more users than further x86 work:
-phones, Apple Silicon and AWS Graviton run the portable code today.
+Make scheduling changes in [`prefix_planes.hpp`](../../src/arch/prefix_planes.hpp),
+which the AVX2, GFNI, VBMI and NEON kernels share, rather than in one
+backend. Each level should only differ in its S-box, constants and the
+number of words it interleaves. Check every change with both GCC and Clang:
+they unroll and allocate registers differently (see below).
 
 Real hardware still needed, in order:
 
@@ -60,6 +68,8 @@ Real hardware still needed, in order:
    and the copy-free S-box that llvm-mca favors there.
 3. Intel 12th–14th gen Core: should GFNI replace AVX2 prefix when AVX-512
    is missing?
+4. A newer Arm core (Cortex-A7xx or X-series, or Apple M-series) for the
+   NEON grouping and S-box choices, which were tuned on a Cortex-A76.
 
 A cloud VM is enough to rank backends, because the packet benchmark
 interleaves them in one run. Sapphire and Emerald Rapids share the Granite
@@ -76,8 +86,10 @@ next one:
    It predicted no change for the four-word schedule below, which measured
    10% faster on Zen 3+, so do not drop a change on a small predicted
    difference alone.
-2. **`perf stat`** on a host with the instruction set: measured kernel
-   cycles, without the packet code around them.
+2. **`perf stat`** on a host with the instruction set, or `simpleperf stat`
+   on an Android phone: measured kernel cycles, without the packet code
+   around them. On a Pixel 5a, repeated runs agreed within 0.1 cycles per
+   block while packet timings moved by a few percent.
 3. **Packet benchmarks** on the host: whole-packet effect. Laptop timings
    swing by up to 10% between runs, so interleave the old and new builds
    and repeat until the order is consistent.
@@ -98,9 +110,15 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | Fast open: E(J0) in lane 0 of the first batch, round keys prepared once per packet, full batches XOR straight into the output (`fff23da`) | −0.16 µs; rejection from 0.46 to 0.93 µs | i7-8700 |
 | PCLMULQDQ GHASH: bit reversal with two PSHUFB, eight-block aggregation (`fff23da`) | 90 blocks from 265 to 188 ns | i7-8700 |
 | Round-key bytes replicated to 32 bits, so key broadcasts are pure loads (`fff23da`) | −0.04 µs, within noise; kept because it frees the shuffle port | i7-8700 |
-| The inlined kernel, wide keys and fast open ported to GFNI and AVX-512 VBMI through [`prefix_planes.hpp`](../../src/arch/x86/prefix_planes.hpp) (`f5a620a`) | GFNI −20% seal, −27% open; VBMI −25% seal, −33% open | Xeon 6975P-C |
+| The inlined kernel, wide keys and fast open ported to GFNI and AVX-512 VBMI through [`prefix_planes.hpp`](../../src/arch/prefix_planes.hpp) (`f5a620a`) | GFNI −20% seal, −27% open; VBMI −25% seal, −33% open | Xeon 6975P-C |
 | Four words per round-pair phase instead of two, so the serial LFSR chains of different words overlap (`f5a620a`) | AVX2 79 to 71 cycles per block; 1–2% per packet on Granite Rapids | Zen 3+ (`perf`), Xeon 6975P-C |
 | Each engine uses only its widest batch: a 32-block AVX2 or GFNI batch, or a 64-block VBMI batch, costs less than the 16-block SSSE3 batch (`f5a620a`) | Short runs and tails no longer take the slower SSSE3 batch | Zen 3+, llvm-mca |
+| A NEON backend on the shared kernel, with PMULL GHASH in the PCLMULQDQ layout | 120 times faster than the portable code it replaced | Pixel 5a |
+| `MKV_UNROLL` (`clang loop unroll(full)`) on the kernel's fixed loops. Clang kept the round-pair arrays on the stack without it | Required for the NEON numbers here; Clang x86 `avx2-wide` from 68 to 64–67 cycles per block | Pixel 5a, Zen 3+ |
+| NEON S-box joins the two result nibbles with SLI instead of pre-shifted tables | Two fewer table registers; part of the 239.8-cycle baseline below | Pixel 5a |
+| NEON S-box handles both zero cases with one TBX: log 0 gets separate markers in the two log tables, so h - 0xc0 indexes a 32-byte table of zero-case outputs | 239.8 to 214.0 cycles per block (−11%) | Pixel 5a (`simpleperf`) |
+| Two words per round-pair phase on NEON (`Ops::group`) | 214.0 cycles per block, against 217.9 for one word and 217.3 for four | Pixel 5a |
+| Seal batches reuse the fast open context, so wide keys are built once per packet instead of in every batch | NEON seal 9.55 to 9.19 µs; GCC x86 saves about 4 cycles per block in seal batches | Pixel 5a, Zen 3+ |
 
 ## Tried and dropped
 
@@ -114,6 +132,10 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | Clang 18 instead of GCC 13; `-mtune=skylake` | No change | i7-8700 | |
 | A VEX-encoded GHASH copy | 188 to 183 ns | i7-8700 | Too small to justify a second GHASH |
 | VBMI S-box with two masked VPERMI2B into the input, avoiding table copies | 7% slower on the Granite Rapids model, 12% faster on the Ice Lake model; the Zen 4 model also favors the current form | llvm-mca only | Golden Cove permutes are three micro-ops and register copies are free; untested on real hardware |
+| `#pragma GCC unroll 16` for both compilers | GCC x86 `avx2-wide` from 66.9 to 74.4 cycles per block | Zen 3+ | GCC unrolls these loops by itself; `MKV_UNROLL` now applies to Clang only |
+| `make_wide_keys` in plain C++ | Clang's per-call key path about 3 cycles per block slower on x86, 10 on NEON | Zen 3+, Pixel 5a | Each Ops now supplies a vector `spread_key` |
+| AES instructions (AESE) for the S-box, with affine maps around them | Not possible | Analysis | The MKV S-box has differential uniformity 6 and nonlinearity 108; any affine equivalent of GF(2^8) inversion has 4 and 112 |
+| NEON S-box with the inverse-based select of the AVX2 S-box (two TBL, SLI, compare, BSL) | 239.8 cycles per block | Pixel 5a | Replaced by the TBX form above |
 
 ## Open directions
 
@@ -139,8 +161,16 @@ In order of expected value:
    predicts a gain.
 6. **Byte-swapped GHASH representation** on AVX2: estimated at −0.03 µs
    per packet, but needs a different format for the powers of H. Not tried.
-7. **Other architectures.** Apart from `make_wide_keys`, the kernel in
-   `prefix_planes.hpp` only uses its Ops object, so another SIMD
-   architecture can reuse its scheduling once it moves out of `arch/x86`.
-   Arm NEON TBL looks up 64-byte tables from four registers, closer to the
-   VBMI S-box than to the 16-byte PSHUFB tables of AVX2.
+7. **NEON register moves.** About 50 of 700 vector instructions per round
+   pair are register copies, mostly to form the consecutive register pair
+   that the two-register TBX needs. The kernel runs at about 87% of the
+   two-instructions-per-cycle limit on a Cortex-A76, so removing them is
+   worth a few percent.
+8. **GCC on AArch64.** Only compiled so far; Linux distributions build
+   with GCC, so measure it on Arm hardware.
+9. **32-entry exp tables on NEON** (TBL with two registers) would drop the
+   mod-15 reductions, saving at most one instruction slot per S-box for
+   three more table registers. Not tried.
+10. **Newer Arm features.** EOR3 (FEAT_SHA3) merges the three-way XORs of
+    the LFSR and MixWords; SVE2 allows wider vectors. Both need a core that
+    has them and a separate kernel selected at runtime.
