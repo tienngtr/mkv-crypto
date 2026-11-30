@@ -91,6 +91,7 @@ TEST(X86, CtrLanesMatchPortableBlocks) {
     detail::expand(key, keys, detail::ssse3_twice);
     detail::fold_box_constant(keys);
     detail::expand(key, canonical, detail::portable_twice);
+    detail::portable_prepare(canonical);
 
     struct Kernel {
         Cipher cipher;

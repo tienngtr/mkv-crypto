@@ -6,7 +6,7 @@
 |---|---|
 | `include/mkv/` | Public headers: shared types, one header per mode, and `backend.hpp` for choosing implementations explicitly |
 | `src/mkv128/` | MKV-128 S-box arithmetic, key schedule and portable block functions shared by every mode |
-| `src/engine/` | The interface between the modes and the kernels (`engine.hpp`: CTR batches and their plan, wide-key and lane batches), CTR over an engine, and packing several nonces into lane batches |
+| `src/engine/` | The interface between the modes and the kernels (`engine.hpp`: CTR batches and their plan, wide-key and lane batches), CTR over an engine, packing several nonces into lane batches, and the portable cipher's engine (`portable.cpp`) |
 | `src/gcm/` | The GCM mode: the public class (`gcm.cpp`), its key context (`state.hpp`), single packets (`seal_open.cpp`), several packets (`many.cpp`) and portable GHASH |
 | `src/arch/dispatch.hpp` | The interface each architecture implements: available implementations, runtime detection, and filling a key schedule and engine or GHASH powers |
 | `src/arch/prefix_planes.hpp` | The cached-prefix CTR kernel, shared by the SIMD backends of every architecture through an Ops object per backend |
@@ -54,7 +54,7 @@ block layout needs its own kernel entry points in each architecture.
 
 | Implementation | Minimum hardware | Details |
 |---|---|---|
-| `Cipher::portable`, `Ghash::portable` | Any target | Bitsliced GF(16) S-box arithmetic on 32-bit words and two-limb bit-serial GHASH |
+| `Cipher::portable`, `Ghash::portable` | Any target | Bitsliced GF(16) S-box arithmetic on 32-bit words, with a two-block CTR batch on 64-bit words, and two-limb bit-serial GHASH |
 | `Cipher::x86_ssse3` | SSSE3 | Single-block and 16-block cached CTR kernels with register shuffles |
 | `Cipher::x86_avx2` | SSSE3, AVX2, OS support for YMM state | 32-block cached CTR kernel, with 4- and 6-block kernels for short runs and SSSE3 single blocks for tails |
 | `Cipher::x86_gfni` | SSSE3, AVX2, GFNI, OS support for YMM state | 32-block cached CTR using GFNI for the S-box and the LFSR step |

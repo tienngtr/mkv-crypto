@@ -19,6 +19,7 @@ TEST(Mkv128, PortableKeyScheduleMatchesTcvnA13) {
 TEST(Mkv128, PortableBlockMatchesTcvnA13) {
     detail::Schedule keys;
     detail::expand(hex_array<32>(tcvn::a13_key), keys, detail::portable_twice);
+    detail::portable_prepare(keys);
     const auto ciphertext = detail::portable_block(keys.data(), hex_array<16>(tcvn::a13_plaintext));
     EXPECT_TRUE(std::ranges::equal(ciphertext, hex_array<16>(tcvn::a13_ciphertext)));
 }

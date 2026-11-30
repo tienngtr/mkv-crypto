@@ -95,6 +95,7 @@ TEST(Arm64, NeonSmallCtrMatchesPortableBlocks) {
         detail::expand(key, keys, set.twice);
         detail::fold_box_constant(keys);
         detail::expand(key, canonical, detail::portable_twice);
+        detail::portable_prepare(canonical);
         struct Kernel {
             unsigned width;
             Ctr run;
@@ -130,6 +131,7 @@ TEST(Arm64, NeonCtrLanesMatchPortableBlocks) {
         detail::expand(key, keys, set.twice);
         detail::fold_box_constant(keys);
         detail::expand(key, canonical, detail::portable_twice);
+        detail::portable_prepare(canonical);
         const auto prefix = set.prepare_prefix(keys.data(), nonce);
         alignas(64) static std::uint32_t wide[16 * detail::round_keys];
         set.wide_keys(keys.data(), wide);

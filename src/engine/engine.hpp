@@ -156,6 +156,9 @@ struct CipherState {
     CipherEngine engine;
 };
 
+// The portable cipher's engine, which every build has.
+void setup_portable(const Key256& key, CipherState& state) noexcept;
+
 } // namespace mkv::detail
 
 #endif // INCLUDED_ENGINE_ENGINE_HPP_p4Wq8e

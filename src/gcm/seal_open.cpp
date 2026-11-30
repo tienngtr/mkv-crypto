@@ -176,8 +176,7 @@ void initialize(State& state, const Key256& key, backend::Cipher cipher,
     state.cipher_backend = cipher;
     state.ghash_backend = ghash;
     if (cipher == backend::Cipher::portable) {
-        expand(key, state.cipher.keys, portable_twice);
-        state.cipher.engine.block = portable_block;
+        setup_portable(key, state.cipher);
     } else {
         arch::setup_cipher(cipher, key, state.cipher);
     }

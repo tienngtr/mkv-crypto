@@ -61,7 +61,13 @@ inline void fold_box_constant(Schedule& keys) noexcept {
 }
 
 void portable_twice(const Block*, Block*) noexcept;
+// Converts a schedule from expand to the layout that portable_block and
+// portable_pair take.
+void portable_prepare(Schedule& keys) noexcept;
 Block portable_block(const Block* schedule, Block) noexcept;
+// Encrypts in[0] and in[1] together, which costs less than two blocks on
+// 64-bit targets.
+void portable_pair(const Block* schedule, const Block* in, Block* out) noexcept;
 
 inline Block xor_block(Block left, const Block& right) noexcept {
     for (std::size_t i = 0; i < left.size(); ++i)
