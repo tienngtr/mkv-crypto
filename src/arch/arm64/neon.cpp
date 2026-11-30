@@ -141,7 +141,7 @@ alignas(16) constexpr std::uint32_t byte_masks[3][4] = {{0xff, 0xff, 0xff, 0xff}
                                                         {0xff0000, 0xff0000, 0xff0000, 0xff0000}};
 
 template <bool Canonical = false>
-Vector local(Vector x, Vector first, Vector second, const Box& t) {
+MKV_INLINE Vector local(Vector x, Vector first, Vector second, const Box& t) {
     x = vqtbl1q_u8(substitute<Canonical>(x ^ first, t), vld1q_u8(rotation));
     const auto index = vld1q_u8(first_byte);
     const auto one = vdupq_n_u8(1);
@@ -163,7 +163,7 @@ Vector local(Vector x, Vector first, Vector second, const Box& t) {
 }
 
 template <bool Canonical = false>
-Vector layer(Vector x, Vector first, Vector second, const Box& t) {
+MKV_INLINE Vector layer(Vector x, Vector first, Vector second, const Box& t) {
     x = local<Canonical>(x, first, second, t);
     auto sum = x ^ vextq_u8(x, x, 8);
     sum ^= vreinterpretq_u8_u32(vrev64q_u32(vreinterpretq_u32_u8(sum)));
@@ -176,6 +176,50 @@ Block save(Vector x) {
     return result;
 }
 } // namespace
+
+namespace {
+// Up to Registers counter blocks in the single-block layout, one per
+// register. The registers are independent, so their latency-bound round
+// chains overlap, unlike the single-block function.
+template <unsigned Registers>
+void small_ctr(const Block* keys, const Iv96& nonce, std::uint32_t counter, Byte* out,
+               const Byte* in) noexcept {
+    const Box t;
+    Vector x[Registers];
+    for (unsigned j = 0; j < Registers; ++j)
+        x[j] = load(counter_block(nonce, counter + j));
+    for (unsigned r = 0; r < 18; r += 2) {
+        const auto first = load(keys[r]), second = load(keys[r + 1]);
+        MKV_UNROLL
+        for (unsigned j = 0; j < Registers; ++j)
+            x[j] = layer(x[j], first, second, t);
+    }
+    const auto last = load(keys[18]);
+    for (unsigned j = 0; j < Registers; ++j) {
+        auto stream = x[j] ^ last;
+        if (in)
+            stream ^= vld1q_u8(in + 16 * j);
+        vst1q_u8(out + 16 * j, stream);
+    }
+}
+} // namespace
+
+void neon_ctr2(const Block* keys, const Iv96& nonce, const Block&, std::uint32_t counter, Byte* out,
+               const Byte* in) noexcept {
+    small_ctr<2>(keys, nonce, counter, out, in);
+}
+void neon_ctr3(const Block* keys, const Iv96& nonce, const Block&, std::uint32_t counter, Byte* out,
+               const Byte* in) noexcept {
+    small_ctr<3>(keys, nonce, counter, out, in);
+}
+void neon_ctr4(const Block* keys, const Iv96& nonce, const Block&, std::uint32_t counter, Byte* out,
+               const Byte* in) noexcept {
+    small_ctr<4>(keys, nonce, counter, out, in);
+}
+void neon_ctr6(const Block* keys, const Iv96& nonce, const Block&, std::uint32_t counter, Byte* out,
+               const Byte* in) noexcept {
+    small_ctr<6>(keys, nonce, counter, out, in);
+}
 
 Block neon_prepare_prefix(const Block* keys, const Iv96& nonce) noexcept {
     const Box t;

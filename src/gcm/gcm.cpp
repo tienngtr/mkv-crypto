@@ -15,8 +15,6 @@ namespace mkv {
 namespace detail {
 namespace {
 
-constexpr unsigned max_batch_width = 64;
-
 void encode_length(Byte* out, std::uint64_t bits) noexcept { store_be64(out, bits); }
 
 // Exactly in-place or disjoint. std::less gives a total order on pointers.
@@ -48,15 +46,6 @@ void xor_bytes(Byte* out, const Byte* in, const Byte* stream, std::size_t size) 
         out[i] = in[i] ^ stream[i];
 }
 
-const CtrBatch& batch_for(const CipherEngine& engine, std::size_t blocks) noexcept {
-    const auto& batches = engine.batches;
-    if (batches[2].run && blocks > batches[1].width)
-        return batches[2];
-    if (batches[1].run && blocks > batches[0].width)
-        return batches[1];
-    return batches[0];
-}
-
 // CTR from counter 2. A tag_mask that is not null receives E(J0), from a
 // spare lane of the last batch when that does not add a batch.
 void ctr(const GcmState& state, const Iv96& nonce, const Byte* in, Byte* out, std::size_t size,
@@ -65,36 +54,49 @@ void ctr(const GcmState& state, const Iv96& nonce, const Byte* in, Byte* out, st
     const auto* keys = state.keys.data();
     std::uint32_t counter = 2;
     auto blocks = (size + 15) / 16;
-    if (engine.batches[0].run && blocks >= engine.min_batch_blocks) {
+    if (const auto* plan = engine.plan) {
         // Batches as wide as the fast open path use its per-nonce context,
-        // such as round keys in another layout, prepared once here instead
-        // of in every batch.
+        // such as round keys in another layout. It and the prefix are
+        // prepared on first use, once per call instead of in every batch.
         const auto* path = engine.fast_open;
         KeystreamContext context;
-        if (path)
-            path->setup(keys, nonce, context);
+        bool context_ready = false, prefix_ready = false;
+        Block prefix{};
         unsigned period = 0;
-        bool other_batches = false;
-        for (const auto& batch : engine.batches) {
+        for (const auto& batch : engine.batches)
             period = std::max(period, batch.width);
-            other_batches |= batch.run && (!path || batch.width != path->width);
-        }
-        const auto prefix = engine.prefix && other_batches ? engine.prefix(keys, nonce) : Block{};
         const auto run = [&](const CtrBatch& batch, std::uint32_t first, Byte* to,
                              const Byte* from) {
-            if (path && batch.width == path->width)
+            if (path && batch.width == path->width) {
+                if (!context_ready)
+                    path->setup(keys, nonce, context);
+                context_ready = true;
                 path->run(context, first, to, from);
-            else
-                batch.run(keys, nonce, prefix, first, to, from);
+                return;
+            }
+            if (batch.uses_prefix && engine.prefix && !prefix_ready) {
+                prefix = engine.prefix(keys, nonce);
+                prefix_ready = true;
+            }
+            batch.run(keys, nonce, prefix, first, to, from);
         };
-        // Start at J0 when a spare lane lets sealing use the same number of
-        // batches. Opening computes J0 separately to keep rejection fast.
-        const auto tail = blocks % period;
-        bool include_tag =
-            tag_mask && tail >= engine.min_batch_blocks && tail < batch_for(engine, tail).width;
+        const auto& widest = engine.batches[plan->widest];
+        const auto next_batch = [&](std::size_t run_blocks) -> const CtrBatch* {
+            const auto choice = run_blocks >= plan->limit ? plan->widest : plan->next[run_blocks];
+            return choice == CtrPlan::single_blocks ? nullptr : &engine.batches[choice];
+        };
+        // Start at J0 when that costs less than a separate block, for
+        // example when it fills a spare lane. Longer runs share the plan of
+        // their last two widest batches. Opening computes J0 separately to
+        // keep rejection fast.
+        const auto tail = blocks >= plan->limit ? blocks % widest.width + widest.width : blocks;
+        bool include_tag = tag_mask && plan->tag[tail];
         std::array<Byte, 16 * max_batch_width> stream;
-        while (blocks >= engine.min_batch_blocks) {
-            const auto& batch = batch_for(engine, blocks);
+        while (blocks) {
+            const auto* next = next_batch(blocks + include_tag);
+            if (!next)
+                break;
+            const auto& batch = *next;
             const unsigned skip = include_tag ? 16 : 0;
             const auto chunk = std::min(size, 16 * std::size_t(batch.width) - skip);
             if (chunk == 16 * std::size_t(batch.width)) {
@@ -117,7 +119,7 @@ void ctr(const GcmState& state, const Iv96& nonce, const Byte* in, Byte* out, st
             out += chunk;
             blocks -= chunk / 16;
         }
-        if (path)
+        if (context_ready)
             secure_zero(&context, sizeof(context));
         secure_zero(stream.data(), 16 * std::size_t(period));
     }
@@ -221,6 +223,31 @@ std::optional<bool> fast_open(const GcmState& state, const Iv96& nonce, std::spa
 }
 
 } // namespace
+
+#ifndef MKV_GCM_FAST_REJECT
+// Opens packets too short for the fast open path with E(J0) from the same
+// batches as the payload keystream, which is computed into a buffer and
+// used only after the tag verifies. Like fast open in the default build,
+// this speeds up valid packets and adds keystream work to rejection; the
+// fast-reject build keeps the separate E(J0) block.
+constexpr std::size_t short_open_bytes = 512;
+std::optional<bool> short_open(const GcmState& state, const Iv96& nonce, std::span<const Byte> aad,
+                               const Byte* ciphertext, Byte* plaintext, std::size_t size,
+                               const Gcm::Tag& tag) noexcept {
+    if (!state.engine.plan || size == 0 || size > short_open_bytes)
+        return std::nullopt;
+    static constexpr std::array<Byte, short_open_bytes> zero{};
+    alignas(64) std::array<Byte, short_open_bytes> stream;
+    Block mask;
+    ctr(state, nonce, zero.data(), stream.data(), size, &mask);
+    const bool good = tags_equal(xor_block(authenticate(state, aad, ciphertext, size), mask), tag);
+    if (good)
+        xor_bytes(plaintext, ciphertext, stream.data(), size);
+    secure_zero(stream.data(), size);
+    secure_zero(mask.data(), mask.size());
+    return good;
+}
+#endif
 
 void gcm_initialize(GcmState& state, const Key256& key, backend::Cipher cipher,
                     backend::Ghash ghash) noexcept {
@@ -450,6 +477,11 @@ bool gcm_open(const GcmState& state, const Iv96& nonce, std::span<const Byte> ci
     if (const auto result =
             fast_open(state, nonce, aad, ciphertext.data(), plaintext.data(), size, tag))
         return *result;
+#ifndef MKV_GCM_FAST_REJECT
+    if (const auto result =
+            short_open(state, nonce, aad, ciphertext.data(), plaintext.data(), size, tag))
+        return *result;
+#endif
     const auto expected = xor_block(authenticate(state, aad, ciphertext.data(), size),
                                     state.engine.block(state.keys.data(), counter_block(nonce, 1)));
     if (!tags_equal(expected, tag))

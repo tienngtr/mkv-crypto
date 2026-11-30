@@ -86,13 +86,14 @@ struct Avx2Prefix : Avx2 {
     }
 };
 
-// One key schedule layer on two blocks, one per 128-bit lane, following the
-// SSSE3 single-block layer: the four words of a round side by side, with the
-// canonical S-box.
-__m256i schedule_layer(__m256i x, __m256i first, const Box& t) {
+// One round pair on two blocks, one per 128-bit lane, following the SSSE3
+// single-block layer: the four words of a round side by side. The key
+// schedule uses the canonical S-box; the CTR kernels take folded keys.
+template <bool Canonical>
+MKV_INLINE __m256i layer2(__m256i x, __m256i first, __m256i second, const Box& t) {
     const auto mask = _mm256_set1_epi8(15);
-    const auto one = _mm256_set1_epi8(1);
-    x = sbox(x ^ first, mask, t) ^ one;
+    const auto offset = _mm256_set1_epi8(Canonical ? 1 : 0);
+    x = sbox(x ^ first, mask, t) ^ offset;
     x = _mm256_shuffle_epi8(x, _mm256_broadcastsi128_si256(_mm_setr_epi8(
                                    0, 1, 2, 3, 5, 6, 7, 4, 10, 11, 8, 9, 15, 12, 13, 14)));
     const auto index = _mm256_broadcastsi128_si256(
@@ -115,12 +116,66 @@ __m256i schedule_layer(__m256i x, __m256i first, const Box& t) {
     // Pick one byte of each replicated word component.
     x = _mm256_blend_epi16(_mm256_blendv_epi8(a, b, _mm256_set1_epi32(0xff00)),
                            _mm256_blendv_epi8(c, d, _mm256_set1_epi32(-16777216)), 0xaa);
-    x = sbox(x, mask, t) ^ one;
+    x = sbox(x ^ second, mask, t) ^ offset;
     auto sum = x ^ _mm256_shuffle_epi32(x, 0x4e);
     sum ^= _mm256_shuffle_epi32(sum, 0xb1);
     return x ^ sum;
 }
+
+// Up to 2 * Registers counter blocks in the single-block layout, two per
+// register. The registers are independent, so their latency-bound round
+// chains overlap, unlike the single-block function. The engine uses them for
+// runs too short to fill a 32-block batch.
+template <unsigned Registers>
+void small_ctr(const Block* keys, const Iv96& nonce, std::uint32_t counter, Byte* out,
+               const Byte* in) noexcept {
+    const Box t;
+    __m256i x[Registers];
+    for (unsigned j = 0; j < Registers; ++j) {
+        const auto low = counter_block(nonce, counter + 2 * j);
+        const auto high = counter_block(nonce, counter + 2 * j + 1);
+        x[j] = _mm256_loadu2_m128i(reinterpret_cast<const __m128i*>(high.data()),
+                                   reinterpret_cast<const __m128i*>(low.data()));
+    }
+    const auto key = [keys](unsigned r) {
+        return _mm256_broadcastsi128_si256(
+            _mm_loadu_si128(reinterpret_cast<const __m128i*>(keys[r].data())));
+    };
+    for (unsigned r = 0; r < 18; r += 2) {
+        const auto first = key(r), second = key(r + 1);
+        MKV_UNROLL
+        for (unsigned j = 0; j < Registers; ++j)
+            x[j] = layer2<false>(x[j], first, second, t);
+    }
+    const auto last = key(18);
+    for (unsigned j = 0; j < Registers; ++j) {
+        auto stream = x[j] ^ last;
+        auto* dest = reinterpret_cast<__m128i*>(out + 32 * j);
+        if (in) {
+            const auto* source = reinterpret_cast<const __m128i*>(in + 32 * j);
+            stream ^= _mm256_loadu2_m128i(source + 1, source);
+        }
+        _mm256_storeu2_m128i(dest + 1, dest, stream);
+    }
+}
 } // namespace
+
+void avx2_ctr2(const Block* keys, const Iv96& nonce, const Block&, std::uint32_t counter, Byte* out,
+               const Byte* in) noexcept {
+    small_ctr<1>(keys, nonce, counter, out, in);
+}
+void avx2_ctr4(const Block* keys, const Iv96& nonce, const Block&, std::uint32_t counter, Byte* out,
+               const Byte* in) noexcept {
+    small_ctr<2>(keys, nonce, counter, out, in);
+}
+void avx2_ctr6(const Block* keys, const Iv96& nonce, const Block&, std::uint32_t counter, Byte* out,
+               const Byte* in) noexcept {
+    small_ctr<3>(keys, nonce, counter, out, in);
+}
+void avx2_ctr8(const Block* keys, const Iv96& nonce, const Block&, std::uint32_t counter, Byte* out,
+               const Byte* in) noexcept {
+    small_ctr<4>(keys, nonce, counter, out, in);
+}
 
 void avx2_twice(const Block* first, Block* states) noexcept {
     const Box t;
@@ -128,8 +183,9 @@ void avx2_twice(const Block* first, Block* states) noexcept {
         return _mm256_loadu2_m128i(reinterpret_cast<const __m128i*>(blocks[1].data()),
                                    reinterpret_cast<const __m128i*>(blocks[0].data()));
     };
-    auto x = schedule_layer(load2(states), load2(first), t);
-    x = schedule_layer(x, _mm256_setzero_si256(), t);
+    const auto zero = _mm256_setzero_si256();
+    auto x = layer2<true>(load2(states), load2(first), zero, t);
+    x = layer2<true>(x, zero, zero, t);
     _mm256_storeu2_m128i(reinterpret_cast<__m128i*>(states[1].data()),
                          reinterpret_cast<__m128i*>(states[0].data()), x);
 }

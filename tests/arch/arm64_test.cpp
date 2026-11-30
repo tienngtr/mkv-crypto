@@ -38,6 +38,43 @@ TEST(Arm64, PmullGhashMatchesPortable) {
 
 // Each lane of both CTR entry points must match the portable block on the
 // same counter, including carries across the counter bytes.
+TEST(Arm64, NeonSmallCtrMatchesPortableBlocks) {
+    Key256 key;
+    Nonce nonce;
+    for (unsigned i = 0; i < key.size(); ++i)
+        key[i] = static_cast<Byte>(3 * i);
+    for (unsigned i = 0; i < nonce.size(); ++i)
+        nonce[i] = static_cast<Byte>(0x50 + i);
+    detail::Schedule keys, canonical;
+    detail::expand(key, keys.data(), detail::neon_twice);
+    detail::fold_box_constant(keys.data());
+    detail::expand(key, canonical.data(), detail::portable_twice);
+    struct Kernel {
+        unsigned width;
+        void (*run)(const Block*, const detail::Iv96&, const Block&, std::uint32_t, Byte*,
+                    const Byte*) noexcept;
+    };
+    const Kernel kernels[] = {{2, detail::neon_ctr2},
+                              {3, detail::neon_ctr3},
+                              {4, detail::neon_ctr4},
+                              {6, detail::neon_ctr6}};
+    for (const auto& kernel : kernels)
+        for (std::uint32_t first : {1u, 0xfeu, 0xfffffffdu}) {
+            std::array<Byte, 96> input, output;
+            for (unsigned i = 0; i < input.size(); ++i)
+                input[i] = static_cast<Byte>(i * 5);
+            kernel.run(keys.data(), nonce, Block{}, first, output.data(), input.data());
+            for (unsigned i = 0; i < kernel.width; ++i) {
+                auto expected = detail::portable_block(canonical.data(),
+                                                       detail::counter_block(nonce, first + i));
+                for (unsigned j = 0; j < 16; ++j)
+                    expected[j] ^= input[16 * i + j];
+                EXPECT_TRUE(same_bytes(expected, std::span(output).subspan(16 * i, 16)))
+                    << kernel.width << " blocks, counter " << first << ", lane " << i;
+            }
+        }
+}
+
 TEST(Arm64, NeonCtrLanesMatchPortableBlocks) {
     Key256 key;
     Nonce nonce;

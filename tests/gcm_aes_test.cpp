@@ -63,9 +63,16 @@ constexpr detail::FastOpen fast_open{Width, Tail, aes_setup<Rounds>, aes_run<Rou
 Block fake_prefix(const Block*, const detail::Iv96&) noexcept { return Block{}; }
 
 // Engine layouts that cover every path of the GCM code.
-enum class Layout { block_only, one_batch, three_batches, fast_open_wide, fast_open_narrow };
-constexpr Layout layouts[] = {Layout::block_only, Layout::one_batch, Layout::three_batches,
-                              Layout::fast_open_wide, Layout::fast_open_narrow};
+enum class Layout {
+    block_only,
+    one_batch,
+    three_batches,
+    costed,
+    fast_open_wide,
+    fast_open_narrow
+};
+constexpr Layout layouts[] = {Layout::block_only, Layout::one_batch,      Layout::three_batches,
+                              Layout::costed,     Layout::fast_open_wide, Layout::fast_open_narrow};
 
 const char* name(Layout layout) {
     switch (layout) {
@@ -75,6 +82,8 @@ const char* name(Layout layout) {
         return "one batch";
     case Layout::three_batches:
         return "three batches";
+    case Layout::costed:
+        return "mixed widths";
     case Layout::fast_open_wide:
         return "fast open, width 4";
     case Layout::fast_open_narrow:
@@ -83,6 +92,22 @@ const char* name(Layout layout) {
     return "unknown";
 }
 
+// Batch costs that make the plans use every batch, partial batches and spare
+// lanes for E(J0), except the costed layout, whose plans mix widths.
+template <unsigned Rounds>
+constexpr std::array<detail::CtrBatch, 3> one_batch{{{aes_batch<Rounds, 2>, 2, 2}}};
+template <unsigned Rounds>
+constexpr std::array<detail::CtrBatch, 3> three_batches{
+    {{aes_batch<Rounds, 1>, 1, 1}, {aes_batch<Rounds, 2>, 2, 2}, {aes_batch<Rounds, 4>, 4, 4}}};
+template <unsigned Rounds>
+constexpr std::array<detail::CtrBatch, 3> costed{
+    {{aes_batch<Rounds, 2>, 2, 3}, {aes_batch<Rounds, 4>, 4, 4}, {aes_batch<Rounds, 8>, 8, 7}}};
+template <unsigned Rounds>
+constexpr std::array<detail::CtrBatch, 3> fast_open_batches{
+    {{aes_batch<Rounds, 2>, 2, 2}, {aes_batch<Rounds, 4>, 4, 4}}};
+template <const std::array<detail::CtrBatch, 3>& Batches>
+constexpr auto plan = detail::make_ctr_plan(Batches, 2);
+
 template <unsigned Rounds> detail::CipherEngine engine(Layout layout) {
     detail::CipherEngine engine;
     engine.block = aes_block<Rounds>;
@@ -90,18 +115,22 @@ template <unsigned Rounds> detail::CipherEngine engine(Layout layout) {
     case Layout::block_only:
         break;
     case Layout::one_batch:
-        engine.batches[0] = {aes_batch<Rounds, 2>, 2};
-        engine.min_batch_blocks = 2;
+        engine.batches = one_batch<Rounds>;
+        engine.plan = &plan<one_batch<Rounds>>;
         break;
     case Layout::three_batches:
-        engine.batches = {
-            {{aes_batch<Rounds, 1>, 1}, {aes_batch<Rounds, 2>, 2}, {aes_batch<Rounds, 4>, 4}}};
-        engine.min_batch_blocks = 1;
+        engine.batches = three_batches<Rounds>;
+        engine.plan = &plan<three_batches<Rounds>>;
+        engine.prefix = fake_prefix;
+        break;
+    case Layout::costed:
+        engine.batches = costed<Rounds>;
+        engine.plan = &plan<costed<Rounds>>;
         engine.prefix = fake_prefix;
         break;
     case Layout::fast_open_wide:
-        engine.batches = {{{aes_batch<Rounds, 2>, 2}, {aes_batch<Rounds, 4>, 4}, {}}};
-        engine.min_batch_blocks = 1;
+        engine.batches = fast_open_batches<Rounds>;
+        engine.plan = &plan<fast_open_batches<Rounds>>;
         engine.fast_open = &fast_open<Rounds, 4, 1>;
         break;
     case Layout::fast_open_narrow:

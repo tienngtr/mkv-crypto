@@ -15,6 +15,12 @@ namespace mkv::detail {
 void neon_twice(const Block*, Block*) noexcept;
 Block neon_block(const Block*, Block) noexcept;
 Block neon_prepare_prefix(const Block*, const Iv96&) noexcept;
+// 2, 3, 4 or 6 blocks in the single-block layout, for short runs; they
+// ignore the prefix.
+void neon_ctr2(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*, const Byte*) noexcept;
+void neon_ctr3(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*, const Byte*) noexcept;
+void neon_ctr4(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*, const Byte*) noexcept;
+void neon_ctr6(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*, const Byte*) noexcept;
 void neon_prefix_ctr16(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*,
                        const Byte*) noexcept;
 // Round keys with each byte replicated to 32 bits (19 * 16 words), and the

@@ -91,12 +91,18 @@ first round pair and one in its second. Full batches XOR data while writing
 blocks out of the SIMD registers. Sealing can compute the tag mask from a
 spare counter lane. Opening verifies the full tag before writing any plaintext.
 For the AVX2 prefix, GFNI, AVX-512 VBMI and NEON ciphers, batches use round
-keys with each byte replicated to 32 bits, prepared once per packet. Opens of
-at least half a batch (128, 256 or 512 bytes) compute the tag mask and the
-first 15, 31 or 63 payload keystream blocks in one batch in the default
-build. This speeds up valid packets and adds work to rejection. The
-fast-reject variant computes the tag mask separately and generates payload
-keystream after authentication succeeds. All backends use one caller thread. To enable fast rejection, see
+keys with each byte replicated to 32 bits, prepared once per packet. Short
+runs use kernels of 3 to 6 blocks in the single-block layout, whose
+independent round chains overlap. Each engine lists the cost of its batches
+and single blocks, and a plan computed at compile time picks the cheapest
+mix for every run length, including whether the tag mask joins the payload
+batches. Opens of at least half a batch (128, 256 or 512 bytes) compute the
+tag mask and the first 15, 31 or 63 payload keystream blocks in one batch in
+the default build, and shorter opens up to 512 bytes compute the tag mask in
+the same batches as the payload keystream. This speeds up valid packets and
+adds work to rejection. The fast-reject variant computes the tag mask
+separately and generates payload keystream after authentication succeeds.
+All backends use one caller thread. To enable fast rejection, see
 [Build variants](build-and-test.md#build-variants).
 
 ## Timing properties

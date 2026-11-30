@@ -29,7 +29,61 @@ using CtrBatchFunction = void (*)(const Block* keys, const Iv96& nonce, const Bl
 struct CtrBatch {
     CtrBatchFunction run = nullptr;
     unsigned width = 0;
+    // The relative time of one call, in the unit of the block cost passed
+    // to make_ctr_plan.
+    unsigned cost = 0;
+    // Whether run reads the engine's per-nonce prefix.
+    bool uses_prefix = true;
 };
+
+inline constexpr unsigned max_batch_width = 64;
+
+// The cheapest way to compute runs of keystream blocks with an engine's
+// batches and single blocks, from make_ctr_plan. A run of n < limit blocks
+// starts with batches[next[n]], or uses single blocks only if next[n] is
+// single_blocks. Longer runs start with the widest batch. tag[n] tells
+// whether one more block for E(J0) costs less than a separate block call.
+struct CtrPlan {
+    static constexpr std::uint8_t single_blocks = 3;
+    unsigned limit = 0;
+    std::uint8_t widest = 0;
+    std::array<std::uint8_t, 2 * max_batch_width + 2> next{};
+    std::array<bool, 2 * max_batch_width + 2> tag{};
+};
+
+// Finds the cheapest plans by dynamic programming, preferring batches and
+// wider batches on ties, so that single blocks come last.
+constexpr CtrPlan make_ctr_plan(const std::array<CtrBatch, 3>& batches, std::uint64_t block_cost) {
+    CtrPlan plan;
+    unsigned widest = 0;
+    for (std::uint8_t i = 0; i < batches.size(); ++i)
+        if (batches[i].run && batches[i].width > widest) {
+            widest = batches[i].width;
+            plan.widest = i;
+        }
+    plan.limit = 2 * widest + 2;
+    std::array<std::uint64_t, 2 * max_batch_width + 3> best{};
+    for (unsigned n = 1; n <= plan.limit; ++n) {
+        best[n] = best[n - 1] + block_cost;
+        std::uint8_t choice = CtrPlan::single_blocks;
+        for (std::uint8_t i = 0; i < batches.size(); ++i) {
+            if (!batches[i].run)
+                continue;
+            const auto cost = batches[i].cost + best[n - std::min(n, batches[i].width)];
+            if (cost < best[n] || (cost == best[n] && (choice == CtrPlan::single_blocks ||
+                                                       batches[i].width > batches[choice].width))) {
+                best[n] = cost;
+                choice = i;
+            }
+        }
+        if (n < plan.limit)
+            plan.next[n] = choice;
+    }
+    plan.next[0] = CtrPlan::single_blocks;
+    for (unsigned n = 0; n < plan.limit; ++n)
+        plan.tag[n] = best[n + 1] < best[n] + block_cost;
+    return plan;
+}
 
 // Per-nonce precomputation shared by an engine's CTR batches.
 using PrefixFunction = Block (*)(const Block* keys, const Iv96& nonce) noexcept;
@@ -64,10 +118,10 @@ struct LaneBatch {
 
 struct CipherEngine {
     BlockFunction block = nullptr;
-    // Batches in ascending width, unused entries empty. A run of at least
-    // min_batch_blocks blocks uses them.
+    // Batches, unused entries empty, and how to use them; without a plan
+    // the CTR code uses single blocks only.
     std::array<CtrBatch, 3> batches{};
-    unsigned min_batch_blocks = 0;
+    const CtrPlan* plan = nullptr;
     PrefixFunction prefix = nullptr;     // may be null
     const FastOpen* fast_open = nullptr; // may be null
     const LaneBatch* lanes = nullptr;    // may be null; needs prefix

@@ -80,9 +80,10 @@ cmake --build build-portable --parallel
 ctest --test-dir build-portable --output-on-failure
 ```
 
-The fast-reject build computes the tag mask separately for opens with a fast
-open path (the AVX2 prefix, GFNI, AVX-512 VBMI and NEON ciphers) and waits
-for authentication before generating payload keystream. The test run explicitly
+The fast-reject build computes the tag mask separately and waits for
+authentication before generating payload keystream, both for opens with a
+fast open path (the AVX2 prefix, GFNI, AVX-512 VBMI and NEON ciphers) and for
+opens of up to 512 bytes. The test run explicitly
 requires the AVX2 prefix cipher. Run it on a host with SSSE3, AVX2, and OS
 support for YMM state, and under Intel SDE for the other two.
 

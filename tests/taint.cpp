@@ -22,6 +22,9 @@ int main() {
             const auto gcm = mkv::Gcm::create(key, cipher, ghash);
             if (!gcm || !gcm->seal(nonce, in, out, aad))
                 return 1;
+            // A short packet, sealed with the small-run kernels.
+            if (!gcm->seal(nonce, std::span(in).first(40), std::span(out).first(40), aad))
+                return 1;
             // Short packets sharing lane batches, with secret plaintext.
             std::vector<mkv::Gcm::SealRequest> requests;
             for (std::size_t offset = 0, k = 0; offset + 100 <= in.size(); offset += 100, ++k) {

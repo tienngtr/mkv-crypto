@@ -17,10 +17,26 @@ constexpr std::array cipher_list{Cipher::portable, Cipher::x86_ssse3,
                                  Cipher::x86_gfni, Cipher::x86_avx512_vbmi};
 constexpr std::array ghash_list{Ghash::portable, Ghash::x86_pclmul, Ghash::x86_vpclmul};
 
-// A single SSSE3 block costs about 600 cycles. A 32-block AVX2 or GFNI batch
-// costs about four, and a 64-block AVX-512 VBMI batch fewer than three, so
-// runs from those sizes up use a batch. The SSSE3 16-block batch costs more
-// than either 32-block batch.
+// Batches and plans, with costs in cycles per call: perf on Zen 3+ for
+// SSSE3 and AVX2, and llvm-mca's Granite Rapids model for GFNI and AVX-512
+// VBMI. Short runs use the AVX2 kernels in the single-block layout, which
+// ignore the prefix; a single SSSE3 block costs about 578 cycles on Zen 3+.
+constexpr std::array<CtrBatch, 3> ssse3_batches{{{ssse3_prefix_ctr16, 16, 3700}}};
+constexpr std::array<CtrBatch, 3> avx2_batches{
+    {{ssse3_ctr16, 16, 3460, false}, {avx2_ctr32, 32, 2400, false}}};
+constexpr std::array<CtrBatch, 3> avx2_prefix_batches{
+    {{avx2_ctr4, 4, 739, false}, {avx2_ctr6, 6, 1042, false}, {avx2_prefix_ctr32, 32, 2146}}};
+constexpr std::array<CtrBatch, 3> gfni_batches{
+    {{avx2_ctr4, 4, 742, false}, {avx2_ctr6, 6, 1008, false}, {gfni_prefix_ctr32, 32, 2262}}};
+constexpr std::array<CtrBatch, 3> vbmi_batches{
+    {{avx2_ctr4, 4, 742, false}, {avx2_ctr6, 6, 1008, false}, {vbmi_prefix_ctr64, 64, 1606}}};
+constexpr auto ssse3_plan = make_ctr_plan(ssse3_batches, 578);
+constexpr auto avx2_plan = make_ctr_plan(avx2_batches, 578);
+constexpr auto avx2_prefix_plan = make_ctr_plan(avx2_prefix_batches, 578);
+constexpr auto gfni_plan = make_ctr_plan(gfni_batches, 725);
+constexpr auto vbmi_plan = make_ctr_plan(vbmi_batches, 725);
+
+// Final fast open runs shorter than this use single blocks.
 constexpr unsigned avx2_min_blocks = 4;
 constexpr unsigned vbmi_min_blocks = 3;
 
@@ -30,10 +46,6 @@ constexpr const FastOpen* gfni_open =
     &wide_open<32, avx2_min_blocks - 1, gfni_wide_keys, prepare_prefix, gfni_wide_ctr32>;
 constexpr const FastOpen* vbmi_open =
     &wide_open<64, vbmi_min_blocks - 1, gfni_wide_keys, prepare_prefix, vbmi_wide_ctr64>;
-
-// Runs shorter than this stay on the SSSE3 single-block path when the SSSE3
-// batch is the only one.
-constexpr unsigned ssse3_min_blocks = 6;
 
 // Intel CPUs that lower their clock when running 512-bit vector code, from
 // the zmm_exclusion_list in Linux's arch/x86/kernel/cpu/intel.c: Skylake-X
@@ -120,31 +132,30 @@ void setup_cipher(GcmState& state, const Key256& key) noexcept {
     case Cipher::x86_avx2:
         // The uncached kernels, for comparison with the prefix variants.
         engine.prefix = nullptr;
-        engine.batches[0] = {ssse3_ctr16, 16};
-        engine.batches[1] = {avx2_ctr32, 32};
-        engine.min_batch_blocks = ssse3_min_blocks;
+        engine.batches = avx2_batches;
+        engine.plan = &avx2_plan;
         break;
     case Cipher::x86_avx2_prefix:
-        engine.batches[0] = {avx2_prefix_ctr32, 32};
-        engine.min_batch_blocks = avx2_min_blocks;
+        engine.batches = avx2_prefix_batches;
+        engine.plan = &avx2_prefix_plan;
         engine.fast_open = avx2_prefix_open;
         engine.lanes = &wide_lanes<32, avx2_wide_keys, avx2_lanes_ctr32>;
         break;
     case Cipher::x86_gfni:
-        engine.batches[0] = {gfni_prefix_ctr32, 32};
-        engine.min_batch_blocks = avx2_min_blocks;
+        engine.batches = gfni_batches;
+        engine.plan = &gfni_plan;
         engine.fast_open = gfni_open;
         engine.lanes = &wide_lanes<32, gfni_wide_keys, gfni_lanes_ctr32>;
         break;
     case Cipher::x86_avx512_vbmi:
-        engine.batches[0] = {vbmi_prefix_ctr64, 64};
-        engine.min_batch_blocks = vbmi_min_blocks;
+        engine.batches = vbmi_batches;
+        engine.plan = &vbmi_plan;
         engine.fast_open = vbmi_open;
         engine.lanes = &wide_lanes<64, gfni_wide_keys, vbmi_lanes_ctr64>;
         break;
     default:
-        engine.batches[0] = {ssse3_prefix_ctr16, 16};
-        engine.min_batch_blocks = ssse3_min_blocks;
+        engine.batches = ssse3_batches;
+        engine.plan = &ssse3_plan;
         break;
     }
 }

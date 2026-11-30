@@ -36,8 +36,20 @@ bool has_pmull() noexcept {
 #endif
 }
 
-// On a Cortex-A76 a single NEON block costs about 1,000 cycles and a 16-block
-// batch about 3,400, so runs from four blocks up use the batch.
+// Costs in cycles per call on a Cortex-A76: a single NEON block costs about
+// 1,000, 3 and 4 blocks in the single-block layout about 1,200 and 1,470,
+// and a 16-block batch about 3,370. GCC spills the 4-block kernel, which
+// then costs more than the batch.
+#if defined(__clang__)
+constexpr unsigned neon_ctr4_cost = 1467;
+#else
+constexpr unsigned neon_ctr4_cost = 3289;
+#endif
+constexpr std::array<CtrBatch, 3> neon_batches{{{neon_ctr3, 3, 1193, false},
+                                                {neon_ctr4, 4, neon_ctr4_cost, false},
+                                                {neon_prefix_ctr16, 16, 3371}}};
+constexpr auto neon_plan = make_ctr_plan(neon_batches, 1008);
+// Final fast open runs shorter than this use single blocks.
 constexpr unsigned neon_min_blocks = 4;
 constexpr const FastOpen* neon_open =
     &wide_open<16, neon_min_blocks - 1, neon_wide_keys, neon_prepare_prefix, neon_wide_ctr16>;
@@ -62,8 +74,8 @@ void setup_cipher(GcmState& state, const Key256& key) noexcept {
     auto& engine = state.engine;
     engine.block = neon_block;
     engine.prefix = neon_prepare_prefix;
-    engine.batches[0] = {neon_prefix_ctr16, 16};
-    engine.min_batch_blocks = neon_min_blocks;
+    engine.batches = neon_batches;
+    engine.plan = &neon_plan;
     engine.fast_open = neon_open;
     engine.lanes = &wide_lanes<16, neon_wide_keys, neon_lanes_ctr16>;
 }

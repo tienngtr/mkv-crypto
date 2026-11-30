@@ -23,6 +23,12 @@ void ssse3_prefix_ctr16(const Block*, const Iv96&, const Block&, std::uint32_t, 
                         const Byte*) noexcept;
 void avx2_ctr32(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*,
                 const Byte*) noexcept;
+// 2, 4, 6 or 8 blocks in the single-block layout, for short runs; they
+// ignore the prefix.
+void avx2_ctr2(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*, const Byte*) noexcept;
+void avx2_ctr4(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*, const Byte*) noexcept;
+void avx2_ctr6(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*, const Byte*) noexcept;
+void avx2_ctr8(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*, const Byte*) noexcept;
 void avx2_prefix_ctr32(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*,
                        const Byte*) noexcept;
 bool avx2_sbox_selftest() noexcept;
