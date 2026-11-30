@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: MIT
 name: Benchmark
-# Manually triggered benchmarks on a hosted runner. Runner CPUs vary between
-# runs and share their host, so compare backends within one run rather than
-# across runs. Each result is stored next to the CPU it ran on.
+# Manually triggered benchmarks on hosted x86-64 Linux and Apple Silicon
+# macOS runners. Runner CPUs vary between runs and share their host, so
+# compare backends within one run rather than across runs. Each result is
+# stored next to the CPU it ran on.
 on:
   workflow_dispatch:
     inputs:
@@ -79,4 +80,62 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: benchmark-${{ github.run_id }}
+          path: results/
+
+  # Apple Silicon runners have no core pinning; macOS schedules the run.
+  arm64-macos:
+    runs-on: macos-15
+    env:
+      WORKLOAD: ${{ inputs.workload }}
+      SEED: ${{ inputs.seed }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          # Use Homebrew's OpenSSL for the AES comparison where it is installed.
+          openssl=$(brew --prefix openssl@3 2>/dev/null || true)
+          for variant in default fast-reject; do
+            fast=OFF
+            [[ $variant == fast-reject ]] && fast=ON
+            cmake -S . -B "build-$variant" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+              -DMKV_BUILD_BENCHMARK=ON -DMKV_GCM_FAST_REJECT=$fast \
+              ${openssl:+-DOPENSSL_ROOT_DIR="$openssl"}
+            cmake --build "build-$variant" --parallel
+          done
+      - name: Record the CPU
+        run: |
+          mkdir results
+          { sysctl -n machdep.cpu.brand_string; sysctl hw.ncpu hw.perflevel0.physicalcpu \
+              hw.perflevel1.physicalcpu hw.optional.arm.FEAT_PMULL 2>/dev/null; } > results/cpu.txt
+          cat results/cpu.txt
+      - name: Run benchmarks
+        run: |
+          [[ "$SEED" =~ ^[0-9]+$ ]] || { echo "seed must be decimal" >&2; exit 1; }
+          ciphers=(--cipher arm64-neon --cipher portable)
+          if [[ "$WORKLOAD" != records ]]; then
+            build-default/mkv_bench --packet "${ciphers[@]}" "$SEED" > results/packet-default.csv
+            build-fast-reject/mkv_bench --packet "${ciphers[@]}" "$SEED" \
+              > results/packet-fast-reject.csv
+          fi
+          if [[ "$WORKLOAD" != packet ]]; then
+            build-default/mkv_bench "$SEED" > results/records.csv
+          fi
+      - name: Summarize
+        run: |
+          {
+            echo "### $(sysctl -n machdep.cpu.brand_string)"
+            for csv in results/*.csv; do
+              echo
+              echo "#### $(basename "$csv")"
+              echo
+              echo '| Backend | Operation | Bytes | Median ns | MiB/s |'
+              echo '|---|---|---|---|---|'
+              tail -n +2 "$csv" | cut -d, -f1-5 | sed 's/,/ | /g; s/^/| /; s/$/ |/'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: benchmark-arm64-macos-${{ github.run_id }}
           path: results/

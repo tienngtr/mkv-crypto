@@ -105,10 +105,12 @@ other names gained an `x86-` prefix (`vbmi` became `x86-avx512-vbmi`).
 ## Hosted runner benchmarks
 
 The manually triggered [Benchmark workflow](../../.github/workflows/benchmark.yml)
-runs the packet benchmark, the record benchmark or both on a GitHub-hosted
-x86-64 runner. It interleaves every x86 cipher the runner supports, for the
-default and fast-reject builds. The run summary shows the medians, and the
-artifact holds the CSV files and the runner's `lscpu` output.
+runs the packet benchmark, the record benchmark or both on GitHub-hosted
+x86-64 Linux and Apple Silicon macOS runners. On x86-64 it interleaves every
+x86 cipher the runner supports; on macOS, NEON and the portable cipher. Both
+jobs cover the default and fast-reject builds. The run summary shows the
+medians, and each job's artifact holds its CSV files and a description of
+the runner's CPU. The macOS job cannot pin the benchmark to a core.
 
 ```sh
 gh workflow run benchmark.yml -f workload=packet -f seed=14263
