@@ -277,12 +277,14 @@ bool supported(Ghash ghash) noexcept {
 
 // AVX-512 VBMI is 1.8 times faster than the AVX2 prefix cipher on Granite
 // Rapids. Like Linux, skip 512-bit code on CPUs where it lowers the clock.
-// GFNI without AVX-512 was only 6% faster than AVX2 prefix there, too little
-// to select it without measurements on the CPUs that have it.
+// The GFNI cipher runs on 256-bit registers. It was faster than AVX2 prefix
+// everywhere measured: 6% on Granite Rapids, 3-7% on Raptor Lake P-cores
+// and 19% on its E-cores.
 Cipher best_cipher() noexcept {
     if (supported(Cipher::x86_avx512_vbmi) && !avoids_512_bit_vectors())
         return Cipher::x86_avx512_vbmi;
-    return supported(Cipher::x86_avx2)    ? Cipher::x86_avx2
+    return supported(Cipher::x86_gfni)    ? Cipher::x86_gfni
+           : supported(Cipher::x86_avx2)  ? Cipher::x86_avx2
            : supported(Cipher::x86_ssse3) ? Cipher::x86_ssse3
                                           : Cipher::portable;
 }

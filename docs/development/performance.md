@@ -117,8 +117,8 @@ is:
 
 | Level | CPUs that select it | Effort |
 |---|---|---|
-| AVX2 prefix | Intel Haswell (2013) onward, AMD Zen 1 onward; two words per group on Skylake-derived cores. It is the best path on Intel 12th–14th gen Core, Core Ultra and AMD Zen 1–3, which have no AVX-512. | Main tuning target |
-| GFNI | Intel Ice Lake and 12th gen Core onward, AMD Zen 4 onward | Shares the AVX2 kernel; tune only if it beats AVX2 prefix on a 12th–14th gen Core |
+| AVX2 prefix | Intel Haswell (2013) onward, AMD Zen 1 onward; two words per group on Skylake-derived cores. Selected on CPUs without GFNI: Intel before Ice Lake and 12th gen Core, and AMD Zen 1–3. | Main tuning target |
+| GFNI | Intel Ice Lake and 12th gen Core onward, AMD Zen 4 onward. Selected where VBMI is not: Intel 12th–14th gen Core and Core Ultra, Ice Lake and Tiger Lake | Shares the AVX2 kernel; measured on Raptor Lake P- and E-cores |
 | AVX-512 VBMI | Intel Ice Lake Xeon and Core 10th gen "G" laptops onward (not 12th gen and later consumer chips), AMD Zen 4 onward. Selected automatically except on Ice Lake and Tiger Lake | Validate on Zen 4, then stop |
 | SSSE3 | CPUs before 2013; its single-block path also handles short tails for every backend | Keep correct and constant-time; do not tune the batch |
 | AArch64 NEON with SHA3 | Armv9 phones whose cores include the cryptographic extension (Cortex-A510, A710, X2 and later), Apple M1 and later, AWS Graviton 3 and later | Main Arm tuning target; measured on Cortex-X925, X4 and A720 cores |
@@ -139,8 +139,8 @@ Real hardware still needed, in order:
    Automatic selection keeps AVX2 prefix there, following Linux; measure
    whether VBMI still wins despite the lower clock, and the copy-free S-box
    that llvm-mca favors there.
-3. Intel 12th–14th gen Core: should GFNI replace AVX2 prefix when AVX-512
-   is missing?
+3. Intel Ice Lake and Tiger Lake: GFNI is now selected there by analogy
+   with Raptor Lake and Granite Rapids; measure it against AVX2 prefix.
 4. Apple M-series under load, unvirtualized: the SHA3 plan was tuned on
    Cortex-X925, X4 and A720 cores, and the M1 runner is too noisy to rank
    plans.
@@ -215,6 +215,7 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | `arm64-neon-sha3`: the NEON kernels compiled again with `-march=armv8.2-a+sha3`. Through an optional `Ops::xor3`, `prefix_planes.hpp` merges MixWords with the next round key (each output is one EOR3 of the XOR of two words, a third word and its key word) and adds the last key there; the LFSR uses EOR3 for its sum and for s ^ xtime(f) | `wide` kernel 6–9% fewer cycles than `arm64-neon` on the same core (X4 173.7 to 157.3, A720 166.3 to 151.9, X925 74.3 to 70.0); single block 4–5% fewer; 1,400-byte packets 17–22% faster than before both NEON changes | Find X8 |
 | One word per round-pair group with EOR3 (two without) | X4 166.5 to 157.3 and A720 157.2 to 151.9 cycles per block (−3.5%); without EOR3 one word ties two on the A76 and costs 3% on the A55, so `arm64-neon` keeps two | Find X8, Pixel 5a |
 | `arm64-neon-sha3` plan with 3-, 6- and 16-block batches at Cortex-A720 costs, chosen from every pair of 2-, 3-, 4- and 6-block kernels and the A720, X4, X925 and a mixed cost table by the worst average loss against each core's best plan over 1–40 blocks | Worst loss 3.7% (X4 3.4%, A720 2.9%, X925 3.7%), against 7.3% on the X925 for the `arm64-neon` choice of 3 and 4 blocks; 64-byte seal on the X925 1.03 to 0.57 µs with the other changes | Find X8 |
+| GFNI selected automatically over AVX2 prefix when VBMI is not, after measuring an Intel Core i9-14900 (Raptor Lake; P-cores 0–15, E-cores 16–31, static GCC 16 and Clang 23 builds, wall-clock medians, best of three) | 1,400-byte seal on a P-core 1,532 to 1,425 ns with GCC (−7%) and 1,489 to 1,441 ns with Clang (−3%); on an E-core 4,720 to 3,812 and 4,780 to 3,858 ns (−19%). 256-byte seals and rejection of 1,400-byte forgeries likewise; 64-byte seals equal (shared small kernels). `x86-vpclmul` and `x86-pclmul` within noise on both cores | i9-14900 |
 | Portable cipher with bitsliced S-boxes: the block is transposed into four 32-bit planes (bit b of the low nibbles in one half, of the high nibbles in the other), x^14 = (x^4 x^3)^2 and the final product take three 31-operation GF(16) multiplications for all 32 nibbles, and squaring is two XORs. The linear layers run on four 32-bit words: one byte rotation and 4x4 byte transpose let the four LFSR steps run on all words at once, and MixWords is one XOR sum. The short four-word loops are written out, because GCC vectorized them and moved values between SSE and general registers (0.95 against 0.68 µs per block) | Per block: Zen 3+ 14.9 to 0.68 µs with GCC 16 (22×) and 8.6 to 0.58 µs with Clang 23 (15×); Cortex-X925 13.0 to 1.14, A720 12.8 to 0.97, A76 12.0 to 0.93, A55 23.9 to 1.80 µs; 32-bit Arm on the A76 14.5 to 1.28 and the A55 28.1 to 3.12 µs. Fuzzing runs about five times as many inputs per worker | Zen 3+, Find X8, Pixel 5a |
 | Portable two-block CTR batch (`portable_pair`): two blocks in the halves of 64-bit words, so each AND and XOR of the S-box planes and the word-wide linear layer serves both; each block still has its own plane transposes. The state also stays in planes from MixWords (four shifts and XORs per plane) through the next round's first key, stored in planes by `portable_prepare`, so a round converts between bytes and planes once each way instead of twice | Per block on the U74 (1.5 GHz): GCC 13 4.62 µs single to 3.00 µs paired, Clang 18 4.11 to 2.86 µs; single blocks 4.03 and 3.59 µs. Zen 3+ with GCC 16: 0.68 to 0.43 µs paired, 0.56 µs single. Portable GCM seal of 1,400 bytes on the U74: 463 to 347 µs with GCC, 467 to 340 µs with Clang (6,069 and 4,915 µs before the bitsliced S-boxes). Key setup about 10% slower for converting the keys | SiFive U74, Zen 3+ |
 | `Ghash::portable_mul`, an opt-in GHASH with integer multiplications (after BearSSL's `ghash_ctmul64`) for 64-bit targets without carryless multiplication | Per block on the U74: 886 to 281 ns with RV64GC builds (3.2×), 237 ns with Zba and Zbb. Portable 1,400-byte seals 348 to 299 µs with GCC 13 and 340 to 286 µs with Clang 18. Zen 3+: about 4× faster than the bit-serial GHASH | SiFive U74, Zen 3+ |
@@ -282,9 +283,7 @@ In order of expected value:
 4. **Check the automatic VBMI choice on Zen 4.** VBMI is now selected
    automatically except on the Intel CPUs that Linux excludes for
    downclocking. Zen 4 runs 512-bit instructions as two 256-bit halves, so
-   whether it beats AVX2 prefix there is unmeasured. GFNI without AVX-512
-   is only 6% faster than AVX2 prefix on Granite Rapids, too small a margin
-   to select it without measurements on Intel 12th–14th gen Core.
+   whether it beats AVX2 prefix there is unmeasured.
 5. **Measure GHASH's share** of a VBMI packet on the runner. On Zen 3+,
    `vpclmul` now takes about 400 of the 9,000 cycles of an AVX2 packet, and
    the VBMI cipher is 1.8 times faster than AVX2, so GHASH is likely under

@@ -79,11 +79,11 @@ and AVX-512 only when the operating system saves their registers.
 
 Cipher and GHASH implementations dispatch independently. On x86-64,
 automatic selection prefers `Cipher::x86_avx512_vbmi`, then
-`Cipher::x86_avx2`, and `Ghash::x86_vpclmul` when available. Like
-Linux, it skips the 512-bit VBMI code on Intel CPUs that lower their clock
-for it: Skylake-X (with Cascade Lake and Cooper Lake), Ice Lake and Tiger
-Lake. GFNI can be selected explicitly; see
-[performance work](performance.md#open-directions).
+`Cipher::x86_gfni`, then `Cipher::x86_avx2`, and `Ghash::x86_vpclmul` when
+available. Like Linux, it skips the 512-bit VBMI code on Intel CPUs that
+lower their clock for it: Skylake-X (with Cascade Lake and Cooper Lake),
+Ice Lake and Tiger Lake. The GFNI cipher uses 256-bit registers, so those
+CPUs select it when they have GFNI, as Linux keeps 256-bit VAES there.
 
 ## AArch64 implementations
 
