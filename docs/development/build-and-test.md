@@ -17,7 +17,8 @@ integration. It also runs the tests on these targets:
 - Android arm64-v8a with the AArch64 implementations and armeabi-v7a under
   QEMU, and Android x86_64 natively with the x86 implementations, all built
   with the NDK
-- WebAssembly built with Emscripten and run under Node.js
+- WebAssembly built with Emscripten and run under Node.js, with SIMD128,
+  without it, and with relaxed SIMD
 - Linux on aarch64 with GCC, riscv64 and s390x (big-endian) under QEMU
 - the unit tests under AddressSanitizer and UndefinedBehaviorSanitizer, with
   GCC and Clang, for the x86 and portable-only builds
@@ -28,7 +29,8 @@ integration. It also runs the tests on these targets:
 The configure step reports which implementations it selected. x86-64
 targets with GCC, Clang, MSVC or clang-cl use the x86 implementations, and
 64-bit little-endian Arm targets with a GNU-style compiler driver the AArch64
-ones. Other targets use the portable ones.
+ones, and Emscripten the WebAssembly SIMD128 one. Other targets use the
+portable ones.
 
 When using `add_subdirectory` from another project, set `MKV_BUILD_TESTS=ON`
 in the parent project to enable the tests.
@@ -137,6 +139,16 @@ cmake --build build-wasm --parallel
 ctest --test-dir build-wasm --output-on-failure
 ```
 
+WebAssembly has no runtime feature detection: a module that uses an
+instruction set fails to load on an engine without it. The build therefore
+chooses the instruction set. By default it uses SIMD128, which Chrome 91,
+Firefox 89, Safari 16.4 and Node.js 16.4 and later support. Set
+`MKV_WASM_SIMD128=OFF` for a portable build that loads everywhere, or
+`MKV_WASM_RELAXED_SIMD=ON` to also use relaxed SIMD, which Chrome 114,
+Firefox and Node.js 22 support, but not Safari. To serve every browser, build
+twice and pick the module in JavaScript, for example with
+[wasm-feature-detect](https://github.com/GoogleChromeLabs/wasm-feature-detect).
+
 ## Fuzzing
 
 `fuzz/gcm_fuzz.cpp` is a differential libFuzzer target. For every
@@ -243,9 +255,10 @@ translation units. Expose `include/` publicly and `src/` privately.
 | Sources | Use |
 |---|---|
 | `src/backend.cpp`, `src/engine/*.cpp`, `src/gcm/*.cpp`, `src/mkv128/*.cpp` | Always |
-| `src/arch/portable/dispatch.cpp` | Targets without x86 or AArch64 implementations |
+| `src/arch/portable/dispatch.cpp` | Targets without x86, AArch64 or WebAssembly SIMD128 implementations |
 | `src/arch/x86/*.cpp` | x86-64 with GCC or Clang, instead of the portable dispatch |
 | `src/arch/arm64/*.cpp` | Little-endian AArch64 with GCC or Clang, instead of the portable dispatch |
+| `src/arch/wasm/*.cpp` | WebAssembly with SIMD128, instead of the portable dispatch |
 
 For x86-64, use `-march=x86-64` for every source file and add the following
 flags by file to preserve runtime dispatch.
@@ -262,6 +275,11 @@ flags by file to preserve runtime dispatch.
 For AArch64, use `-march=armv8-a` for every source file except
 `src/arch/arm64/pmull.cpp`, which needs `-march=armv8-a+aes`, and
 `src/arch/arm64/neon_sha3.cpp`, which needs `-march=armv8.2-a+sha3`.
+
+For WebAssembly with SIMD128, compile every source file with `-msimd128
+-fno-vectorize -fno-slp-vectorize`, and add `-mrelaxed-simd` for relaxed
+SIMD. Every file may use the instruction set, since the module loads only
+where all of it is supported.
 
 For a fast-reject build, define `MKV_GCM_FAST_REJECT` when compiling
 `src/gcm/seal_open.cpp`. Do not enable link-time optimization for the x86 or

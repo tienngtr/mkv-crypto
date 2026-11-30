@@ -32,7 +32,7 @@ TEST(Backend, AutomaticResolvesToAvailableImplementations) {
 }
 
 TEST(Backend, CreateSucceedsExactlyForAvailableCiphers) {
-    for (unsigned value = 0; value <= unsigned(Cipher::arm64_neon_sha3); ++value) {
+    for (unsigned value = 0; value <= unsigned(Cipher::wasm_simd128); ++value) {
         const auto cipher = static_cast<Cipher>(value);
         EXPECT_NE(backend::name(cipher), "unknown") << value;
         EXPECT_TRUE(cipher == Cipher::automatic || listed(backend::ciphers(), cipher) ||

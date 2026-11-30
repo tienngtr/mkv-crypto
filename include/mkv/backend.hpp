@@ -24,6 +24,7 @@ enum class Cipher : std::uint8_t {
     x86_avx512_vbmi,
     arm64_neon,
     arm64_neon_sha3,
+    wasm_simd128,
 };
 
 enum class Ghash : std::uint8_t {

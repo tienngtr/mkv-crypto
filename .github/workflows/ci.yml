@@ -229,8 +229,22 @@ jobs:
       - if: matrix.require
         run: ${EMULATOR} build/mkv_tests ${{ matrix.require }}
 
-  # WebAssembly for the web, run under the Node.js that emsdk installs.
+  # WebAssembly for the web, run under the Node.js that emsdk installs: the
+  # default SIMD128 build, the scalar one and the relaxed SIMD one.
   emscripten:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: simd128
+            options: ""
+            require: --require-cipher wasm-simd128
+          - name: scalar
+            options: -DMKV_WASM_SIMD128=OFF
+          - name: relaxed-simd
+            options: -DMKV_WASM_RELAXED_SIMD=ON
+            require: --require-cipher wasm-simd128
+    name: emscripten (${{ matrix.name }})
     runs-on: ubuntu-24.04
     env:
       EMSDK_VERSION: 7.0.0
@@ -247,10 +261,15 @@ jobs:
       - name: Test
         run: |
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
-          emcmake cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          emcmake cmake -S . -B build -DCMAKE_BUILD_TYPE=Release ${{ matrix.options }}
           cmake --build build --parallel
           ctest --test-dir build --output-on-failure
+      - if: matrix.require
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          node build/mkv_tests.js ${{ matrix.require }}
       - name: Test vendored source integration with default flags
+        if: matrix.name == 'simd128'
         run: |
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           emcmake cmake -S tests/consumer -B build-vendored -DCMAKE_BUILD_TYPE=Release \

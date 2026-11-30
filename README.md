@@ -11,7 +11,8 @@ of operation over time.
 
 The first supported mode is GCM over MKV-128 with a 256-bit key, a 96-bit
 nonce and a 128-bit tag. Optimized implementations exist for x86-64 and
-AArch64 and are selected at runtime. Other targets use portable C++ code.
+AArch64, selected at runtime, and for WebAssembly with SIMD128, selected at
+build time. Other targets use portable C++ code.
 Other modes and optimized implementations for more architectures are planned
 but not yet implemented. See the [backend guide](docs/development/backends.md) for
 hardware requirements and implementation details.

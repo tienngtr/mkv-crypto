@@ -12,6 +12,7 @@
 | `src/arch/prefix_planes.hpp` | The cached-prefix CTR kernel, shared by the SIMD backends of every architecture through an Ops object per backend |
 | `src/arch/portable/` | Dispatch for builds without architecture-specific code |
 | `src/arch/x86/` | x86-64 kernels, runtime detection and their description as cipher engines |
+| `src/arch/wasm/` | WebAssembly SIMD128 kernels and their description as a cipher engine, chosen at build time |
 | `src/arch/arm64/` | AArch64 kernels (the NEON kernels in `neon_kernels.hpp`, compiled once for baseline Armv8-A and once with SHA3), runtime detection and their description as cipher engines |
 | `src/common/` | Compiler-specific primitives with portable fallbacks, and byte helpers |
 
@@ -102,6 +103,28 @@ Windows. Every Apple AArch64 processor has it. SHA3 detection uses
 feature. Builds for 32-bit Arm use the
 portable implementations.
 
+## WebAssembly implementations
+
+| Implementation | Minimum hardware | Details |
+|---|---|---|
+| `Cipher::wasm_simd128` | An engine with SIMD128, chosen at build time (`MKV_WASM_SIMD128`, on by default) | The NEON kernels on `i8x16.swizzle`, which returns zero past its 16-byte table like TBL. The exp tables span one period with an unsigned minimum as the reduction mod 15, since a 32-byte table takes two swizzles, and the zero cases take two swizzles of 16-byte tables. Single blocks, 2- and 3-block kernels in the single-block layout for short runs, and the 16-block cached CTR kernel |
+
+Emscripten builds use `src/arch/wasm/` with SIMD128 unless
+`MKV_WASM_SIMD128=OFF`. WebAssembly has no runtime feature detection: an
+engine rejects the whole module if any function uses an instruction it
+lacks, so the build decides, and every file of the library is compiled with
+SIMD128. The portable GHASH uses it only for byte swaps and bit reversals,
+which WebAssembly has no scalar instructions for. Auto-vectorization is off,
+because V8 expands the 64-bit vector multiplications it produced.
+`MKV_WASM_RELAXED_SIMD=ON` adds relaxed SIMD: the S-box lookups whose
+indices are below 16 or at least 0x80 use `i8x16.relaxed_swizzle`, which
+V8 compiles to a single PSHUFB on x86-64 instead of a saturating add and a
+PSHUFB.
+
+The kernels load their tables and constants through a pointer the compiler
+cannot see through. As `v128.const` values, V8 rebuilds each constant from
+immediates at every use on x86-64 instead of spilling it to the stack.
+
 ## Shared kernel design
 
 A cached CTR batch reuses three nonce-dependent word transformations in its
@@ -114,8 +137,8 @@ runs use kernels of 3 to 6 blocks in the single-block layout, whose
 independent round chains overlap. Each engine lists the cost of its batches
 and single blocks, and a plan computed at compile time picks the cheapest
 mix for every run length, including whether the tag mask joins the payload
-batches. With the AVX2, GFNI, AVX-512 VBMI and NEON ciphers, opens of at
-least half a batch (128, 256 or 512 bytes) compute the tag mask and the
+batches. With the AVX2, GFNI, AVX-512 VBMI, NEON and WebAssembly SIMD128
+ciphers, opens of at least half a batch (128, 256 or 512 bytes) compute the tag mask and the
 first 15, 31 or 63 payload keystream blocks in one batch in the default
 build, and shorter opens up to 512 bytes compute the tag mask in
 the same batches as the payload keystream. This speeds up valid packets and
@@ -133,7 +156,10 @@ all 16 bytes before branching on authentication success.
 `Ghash::portable_mul` assumes that 64-bit integer multiplication takes the
 same time for all operands. That holds on mainstream x86-64 and AArch64 cores
 and on RISC-V cores with Zkt, but not on every core, so only callers who
-know their target select it. The portable
+know their target select it. In WebAssembly, `i64.mul` becomes the host's
+multiplication instruction, so the same holds for engines on those cores.
+The WebAssembly swizzle compiles to PSHUFB on x86-64 and TBL on AArch64, so
+its secret indices select bytes within registers there too. The portable
 cipher uses only AND, OR, XOR, subtraction and shifts or rotations by
 constants, with no comparisons. The portable GHASH
 relies on `value_barrier` in `src/common/compiler.hpp` to keep compilers from

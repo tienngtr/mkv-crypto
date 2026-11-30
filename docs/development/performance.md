@@ -83,6 +83,25 @@ median; use these only to rank backends within the run:
 | `portable` | 832 µs | 1,247 µs | 1.6 MiB/s |
 | OpenSSL AES-256-GCM, 1,200 B | 0.46 µs | 0.37 µs | 4.1 GiB/s (median) |
 
+Under WebAssembly on a Ryzen 7 PRO 6850HS (Zen 3+), with V8's optimizing
+tier from the start (`node --no-liftoff`, Node.js 26), pinned to one core,
+1,200-byte seals with 12 bytes of AAD. Before the SIMD128 backend, every
+WebAssembly build used the portable code:
+
+| Build | `portable` GHASH | `portable-mul` GHASH |
+|---|---|---|
+| Portable cipher | 24.7 µs | 17.4 µs |
+| `wasm-simd128` | 14.7 µs | 7.2 µs |
+| `wasm-simd128`, relaxed SIMD | 13.6 µs | 6.5 µs |
+
+GHASH is most of a SIMD128 packet: per block, the bit-serial `portable`
+GHASH takes about 130 ns and `portable-mul` 34 ns, against 49 ns for the
+16-block cipher batch (40 ns with relaxed SIMD). In headless Firefox 160,
+`wasm-simd128` with `portable-mul` sealed in 7.8 µs (7.2 µs with relaxed
+SIMD), against 23.9 µs for the portable cipher. Chrome on a locked Pixel 5a
+ran the page throttled at about a tenth of native speed, where
+`wasm-simd128` was twice as fast as the portable cipher.
+
 ## Comparison with the design paper
 
 The [design paper](../README.md#design-paper) (Table 6) reports software
@@ -123,7 +142,8 @@ is:
 | SSSE3 | CPUs before 2013; its single-block path also handles short tails for every backend | Keep correct and constant-time; do not tune the batch |
 | AArch64 NEON with SHA3 | Armv9 phones whose cores include the cryptographic extension (Cortex-A510, A710, X2 and later), Apple M1 and later, AWS Graviton 3 and later | Main Arm tuning target; measured on Cortex-X925, X4 and A720 cores |
 | AArch64 NEON | Older 64-bit Arm phones (Cortex-A76 and A55 class), Graviton 2, Raspberry Pi 4 and 5 | Measured on Cortex-A76 class big and Cortex-A55 little cores; shares the SHA3 kernels' source |
-| Portable | Everything else: 64-bit RISC-V such as RV64IMAC, s390x, 32-bit Arm and x86, Windows on Arm64, WebAssembly | Tuned for 64-bit cores without SIMD; measured on a SiFive U74 (VisionFive 2) with RV64GC builds, whose integer code matches RV64IMAC |
+| WebAssembly SIMD128 | Every current browser and Node.js; chosen when building with Emscripten | The NEON kernels on swizzle; measured under V8 (Node.js 26) and SpiderMonkey (Firefox 160) on Zen 3+ |
+| Portable | Everything else: 64-bit RISC-V such as RV64IMAC, s390x, 32-bit Arm and x86, Windows on Arm64, WebAssembly built without SIMD128 | Tuned for 64-bit cores without SIMD; measured on a SiFive U74 (VisionFive 2) with RV64GC builds, whose integer code matches RV64IMAC |
 
 Make scheduling changes in [`prefix_planes.hpp`](../../src/arch/prefix_planes.hpp),
 which the AVX2, GFNI, VBMI and NEON kernels share, rather than in one
@@ -224,6 +244,12 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | `portable-mul` with H^1..H^4 in the key and one bit reversal of the high products and one reduction per four blocks, the products of a group added first | U74 per block: GCC 14 239 to 207 ns, Clang 18 284 to 225 ns. GCC 13 spilled the group's products (1,102 loads against Clang's 200) and took 321 ns, so RISC-V builds with GCC before 14 keep one block per reduction (273 ns). GCC 13 on x86-64 has no such problem: groups of four 37.6 to 35.1 ns on an i7-8700. Zen 3+ 41 to 33 ns with GCC 16. With the inversion above, portable 1,400-byte seals on the U74 with `portable-mul` take 291 µs with GCC 13 (from 299), 266 µs with GCC 14 and 272 µs with Clang 18 (from 286), about 4,600 cycles per block; with the bit-serial GHASH 338 µs and 331 µs (from 348 and 340) | SiFive U74, Zen 3+ |
 | Portable four-block CTR batch (`portable_quad`) that stays in byte planes for every round, after BearSSL's `aes_ct64`: plane k holds bit k of all 64 bytes, lane 16 j + 4 w + b for byte j of word w of block b. The S-boxes need no nibble swaps (low and high nibbles are separate planes); the per-word byte rotation is one masked rotation per word; each LFSR step is a shift of the 16-lane segments with doubling as plane renaming plus three XORs; MixWords sums within segments. The blocks convert to planes once per batch, and the round keys, spread over the four blocks, once per packet through the engine's wide batch (1,216 bytes, the size of `WideKeys`). The plan keeps pairs for runs of two or three blocks, since spreading the keys costs about one single block | Per block, cycles and instructions: Zen 3+ GCC 16 1,735 / 5,543 for a pair to 825 / 3,050, Clang 23 1,737 / 5,250 to 695 / 2,866. U74 (RV64GC) per block, cycles and instructions for a pair against the quad batch: GCC 13 4,199 / 6,943 to 2,106 / 3,473, GCC 14 3,866 / 6,446 to 1,849 / 3,121, Clang 18 3,943 / 5,304 to 1,913 / 2,742; with Zba and Zbb the quad batch takes 1,824 cycles with Clang. Portable GCM seals of 1,400 bytes with `portable-mul` on the U74: 272 to 155 µs with Clang 18, 291 to 175 µs with GCC 13, 266 to 152 µs with GCC 14; with the bit-serial GHASH 331 to 213 µs (Clang). i7-8700: 36.4 to 19.9 µs (Clang 18) and 43.3 to 22.9 µs (GCC 13). Zen 3+: 38.7 to 20.3 µs (Clang 23), 39.5 to 22.3 µs (GCC 16). Packets of 16 and 64 bytes are no slower. Also faster on Arm: 32-bit Cortex-A76 961 to 583 ns per block against the pair, A55 2,702 to 1,669 ns | SiFive U74, Zen 3+, i7-8700, Pixel 5a |
 | Portable fast open from 48 to 512 bytes (`fast_open_min_bytes` and `fast_open_max_bytes`): E(J0) and the first three payload blocks from the first four-block batch, the tag checked before the rest of the keystream, with single blocks only for a last run of one block (`batch_tail_blocks` 1). Before, `short_open` computed the whole keystream with E(J0) in a spare lane and then checked the tag | U74, open and reject of forged tags (minimum of three interleaved runs): 64 bytes 15.36 to 15.26 µs and 15.15 to 11.65 µs (Clang 18, `portable-mul`), 128 bytes 22.22 to 21.91 and 21.81 to 12.56 µs, 256 bytes 36.48 to 35.63 and 35.52 to 14.98 µs; GCC 13 and 14 alike (256-byte rejects 39.87 to 17.20 µs). Seals, and opens of 16, 32, 1,400 and 16,384 bytes take the same path as before. i7-8700: 256-byte rejects 4.39 to 1.77 µs (Clang 18), 5.12 to 1.98 µs (GCC 13) | SiFive U74, i7-8700, Zen 3+ |
+| `wasm-simd128`: the NEON kernels on `i8x16.swizzle`, which returns zero past its table like TBL. The exp tables span one period with `min_u(x, x - 15)` as the reduction mod 15 (one swizzle each instead of two for 32 bytes), and the zero-case outputs come from two 16-byte tables indexed by h + 0x2b | 1,200-byte seal from 24.7 to 14.7 µs with `portable` GHASH and from 17.4 to 7.2 µs with `portable-mul` (V8); 23.9 to 7.8 µs with `portable-mul` in Firefox | Zen 3+ |
+| SIMD128 tables and constants loaded through a pointer hidden from the compiler. As `v128.const`, V8 rebuilt each from immediates (MOVQ and PINSRQ) at every use on x86-64 | 16-block batch from 2,100 to 790 ns, single block from 294 to 220 ns | Zen 3+ (V8) |
+| SIMD128 LFSR doubling as an add of a hidden copy, and the high nibble from a 16-bit shift. LLVM turned the add and the sign mask into byte shifts, which V8 expands on x86-64 | Part of the gain above | Zen 3+ (V8) |
+| SIMD128 single-block byte masks loaded like the tables | Single block from 220 to 163 ns; the fast open tail threshold rose from 3 to 4 blocks | Zen 3+ (V8) |
+| Relaxed SIMD as a build option (`MKV_WASM_RELAXED_SIMD`): the three log and two exp lookups, whose indices are below 16 or at least 0x80, use `i8x16.relaxed_swizzle`, which V8 compiles to PSHUFB without the saturating add that keeps indices past 15 at zero | 16-block batch 15–20% faster under V8; 1,200-byte seal 7.2 to 6.5 µs in Node.js and 7.8 to 7.2 µs in Firefox | Zen 3+ |
+| `portable-mul` in WebAssembly builds: SIMD128 for the byte swaps and bit reversals, which WebAssembly has no scalar instruction for, and no auto-vectorization, whose `i64x2.mul` V8 expands into several instructions on x86-64 | Per block 47 ns auto-vectorized and 38 ns scalar, to 34 ns; a single block from 55 to 47 ns. GCC and Clang code for x86-64 and RISC-V stayed within 1% in size | Zen 3+ (V8) |
 
 ## Tried and dropped
 
@@ -233,6 +259,8 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | Portable fast open for every packet of 32 bytes or more | U74: 32-byte opens 0.3 µs slower with Clang 18 and 1.2-1.3 µs (11%) with GCC 13 and 14; 1,400-byte opens within ±0.45 µs, but rejects 24.74 to 30.83 µs with `portable-mul` (Clang 18) and 83.38 to 89.38 µs with the bit-serial GHASH; 16,384-byte rejects 6-8 µs slower | SiFive U74, i7-8700, Zen 3+ | Two payload blocks need the four-block batch and its key spreading, where a pair and a block cost less. Above 512 bytes the batch and key spreading cost more than the separate E(J0) block they replace for rejection, and save under 0.3% of a valid packet |
 | `portable-mul` groups of two or three blocks, and loading each power of H where it is used instead of once per call | Two blocks 285 ns with GCC 13 and 257 ns with Clang 18, three 324 and 235 ns, against 273 (one block) and 225 ns (four); per-use loads 392 and 252 ns | SiFive U74 | More live powers only hurt GCC 13, and the loads were not hoisted |
 | Portable S-box with the 16 high and 16 low nibbles of a block packed into one 64-bit word each, and lane-wise GF(16) arithmetic by shifts and masks | 0.89 µs per block with GCC 16, 0.83 µs with Clang 23 (17× and 10×) | Zen 3+ (`perf`) | 14,900 instructions per block at 4.2 per cycle: the shifts and 64-bit masks cost more than bitsliced planes. Computing a x^2 and a x^3 straight from a, to shorten the multiplication's chain, did not help |
+| `wasm-simd128` with one or two words per round-pair group instead of four | 840 ns per 16-block batch for both, against 790 ns | Zen 3+ (V8) | x86-64 hosts have 16 vector registers either way |
+| Relaxed swizzle for the zero-case lookups too | Not possible with markers alone | | Their indices must stay below 16 or at least 0x80 in every case; the constraints on the log 0 markers and the two offsets have no solution, so they would need an extra instruction each, which is what the plain swizzle costs |
 | GHASH stitched into the first CTR batch | No gain | i7-8700 | The batch is throughput-bound, and PSHUFB and PCLMULQDQ compete for port 5 on Skylake |
 | Software-pipelining the round pairs | 5% slower | i7-8700 | |
 | A smaller loop body for the micro-op cache | 7–10% slower | i7-8700 | |
@@ -268,45 +296,57 @@ Gains are per 1,400-byte packet unless stated otherwise.
 
 In order of expected value:
 
-1. **The NEON plans across core types.** The `arm64-neon` plan uses
+1. **GHASH in WebAssembly.** Without carryless multiplication, the default
+   bit-serial GHASH takes about half of a SIMD128 packet, and
+   `portable-mul` is four times faster. Engines compile `i64.mul` to the
+   host's multiply instruction, which is constant-time on 64-bit x86 and
+   Arm hosts, so choosing `portable-mul` automatically in WebAssembly
+   builds would halve packet times. A SIMD128 GHASH with
+   `i64x2.extmul_low_i32x4_u` (32-bit products, four bit classes) needs
+   more instructions per block by estimate and was not tried.
+2. **WebAssembly on Arm hosts and in Safari.** The SIMD128 plan costs come
+   from V8 on x86-64. On AArch64 hosts, V8 compiles swizzle to one TBL, so
+   the batches cost relatively less; measure on an unlocked phone, and in
+   Safari (JavaScriptCore), which needs a Mac or an iPhone.
+3. **The NEON plans across core types.** The `arm64-neon` plan uses
    Cortex-A76 costs. On a Cortex-A55 the 3- and 4-block kernels gain
    nothing per block, so a 2-block run costs about 30% more there than two
    single blocks. The `arm64-neon-sha3` plan is a measured compromise for
    the X925, X4 and A720 (see above); a wide core such as the X925 would
    prefer the 16-block batch from 5 blocks on. Threads move between core
    types, so any choice per core type needs a compromise.
-2. **Per-packet overhead of `seal_many` and `open_many`.** After batching
+4. **Per-packet overhead of `seal_many` and `open_many`.** After batching
    the prefixes, a 16-byte packet still spends about a quarter of its 415
    cycles on Zen 3+ outside keystream and GHASH, in copying requests into
    lanes and the per-packet GHASH setup.
-3. **AVX-512 VBMI on 256-bit registers** for Ice Lake and Tiger Lake, which
+5. **AVX-512 VBMI on 256-bit registers** for Ice Lake and Tiger Lake, which
    now use AVX2 to avoid their 512-bit clock penalty, and probably Zen 4: a
    32-lane kernel with 256-bit VPERMI2B (4 permutes per S-box instead of
    AVX2's 19 micro-ops) and VPTERNLOGD for the three-way XORs. Needs that
    hardware to measure; SDE and llvm-mca can check and estimate it.
-4. **Check the automatic VBMI choice on Zen 4.** VBMI is now selected
+6. **Check the automatic VBMI choice on Zen 4.** VBMI is now selected
    automatically except on the Intel CPUs that Linux excludes for
    downclocking. Zen 4 runs 512-bit instructions as two 256-bit halves, so
    whether it beats AVX2 prefix there is unmeasured.
-5. **Measure GHASH's share** of a VBMI packet on the runner. On Zen 3+,
+7. **Measure GHASH's share** of a VBMI packet on the runner. On Zen 3+,
    `vpclmul` now takes about 400 of the 9,000 cycles of an AVX2 packet, and
    the VBMI cipher is 1.8 times faster than AVX2, so GHASH is likely under
    10% of a VBMI packet. Stitching can at best hide that share.
-6. **A 512-bit VPCLMULQDQ GHASH** with 16 blocks per reduction would need
+8. **A 512-bit VPCLMULQDQ GHASH** with 16 blocks per reduction would need
    16 stored powers (256 more bytes of key context) and AVX-512. A packet
    has only 88 blocks, so measure step 5 first.
-7. **Stitch GHASH into the VBMI kernel**, only if step 5 shows a large share.
+9. **Stitch GHASH into the VBMI kernel**, only if step 5 shows a large share.
    The Skylake result above came from the AVX2 kernel, where GHASH's share
    is smaller, so measure again rather than rely on it.
-8. **Copy-free VBMI S-box** on real Ice Lake hardware, where the model
+10. **Copy-free VBMI S-box** on real Ice Lake hardware, where the model
    predicts a gain.
-9. **Register copies and spills on NEON.** With the current S-box, Clang
+11. **Register copies and spills on NEON.** With the current S-box, Clang
    18's `sha3-wide` round loop still has about 47 register copies and 50
    stack loads and stores per round pair of 705 instructions. With EOR3,
    Clang's kernel takes 7–9% fewer cycles than GCC 16's on the X4 and A720;
    without it, GCC is 2% faster on the A76. Hand-scheduled assembly is the
    remaining option.
-10. **SVE2.** The Find X8 has SVE2, but its vector length is probably 128
+12. **SVE2.** The Find X8 has SVE2, but its vector length is probably 128
    bits (not readable from the shell), the same as NEON. SVE2's TBL with
    two registers and BCAX add nothing over the NEON forms used here, so
    SVE2 only helps on cores with longer vectors, such as Neoverse V1 (256

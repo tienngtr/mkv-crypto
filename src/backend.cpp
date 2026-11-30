@@ -34,6 +34,8 @@ std::string_view name(Cipher cipher) noexcept {
         return "arm64-neon";
     case arm64_neon_sha3:
         return "arm64-neon-sha3";
+    case wasm_simd128:
+        return "wasm-simd128";
     }
     return "unknown";
 }

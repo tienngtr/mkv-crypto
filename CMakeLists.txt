@@ -3,6 +3,9 @@ cmake_minimum_required(VERSION 3.20)
 project(mkv_crypto VERSION 0.1.0 LANGUAGES CXX)
 
 option(MKV_PORTABLE_ONLY "Build only the portable implementations" OFF)
+option(MKV_WASM_SIMD128 "Use SIMD128 in WebAssembly builds, which then need an engine with it" ON)
+option(MKV_WASM_RELAXED_SIMD
+  "Also use relaxed SIMD in WebAssembly builds, which then need an engine with it" OFF)
 option(MKV_GCM_FAST_REJECT "Verify tags before generating payload keystream" OFF)
 
 # Pick the architecture-specific implementations for the target. Anything
@@ -23,6 +26,8 @@ if(NOT MKV_PORTABLE_ONLY)
          AND CMAKE_SIZEOF_VOID_P EQUAL 8
          AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
     set(mkv_arch arm64)
+  elseif(EMSCRIPTEN AND MKV_WASM_SIMD128)
+    set(mkv_arch wasm)
   endif()
 endif()
 message(STATUS "MKV Crypto: using ${mkv_arch} implementations")
@@ -108,6 +113,17 @@ elseif(mkv_arch STREQUAL "arm64")
   set_source_files_properties(src/arch/arm64/pmull.cpp PROPERTIES COMPILE_OPTIONS "-march=armv8-a+aes")
   set_source_files_properties(src/arch/arm64/neon_sha3.cpp PROPERTIES
     COMPILE_OPTIONS "-march=armv8.2-a+sha3")
+elseif(mkv_arch STREQUAL "wasm")
+  # A module validates as a whole, so SIMD128 in one file already requires
+  # it from the engine, and the portable GHASH uses it too. Auto-vectorized
+  # 64-bit multiplications made portable-mul 20% slower under V8 on x86-64.
+  target_compile_options(mkv_crypto PRIVATE -msimd128 -fno-vectorize -fno-slp-vectorize)
+  if(MKV_WASM_RELAXED_SIMD)
+    target_compile_options(mkv_crypto PRIVATE -mrelaxed-simd)
+  endif()
+  target_sources(mkv_crypto PRIVATE
+    src/arch/wasm/dispatch.cpp
+    src/arch/wasm/simd128.cpp)
 else()
   target_sources(mkv_crypto PRIVATE src/arch/portable/dispatch.cpp)
 endif()
@@ -158,6 +174,8 @@ if(mkv_build_tests)
     target_sources(mkv_tests PRIVATE tests/arch/x86_test.cpp)
   elseif(mkv_arch STREQUAL "arm64")
     target_sources(mkv_tests PRIVATE tests/arch/arm64_test.cpp)
+  elseif(mkv_arch STREQUAL "wasm")
+    target_sources(mkv_tests PRIVATE tests/arch/wasm_test.cpp)
   endif()
   target_include_directories(mkv_tests PRIVATE src tests)
   target_link_libraries(mkv_tests PRIVATE mkv::crypto GTest::gtest)
