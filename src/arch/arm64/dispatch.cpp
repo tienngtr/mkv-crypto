@@ -3,7 +3,6 @@
 #include "arch/dispatch.hpp"
 
 #include "arch/arm64/kernels.hpp"
-#include "arch/wide_open.hpp"
 
 #include <array>
 
@@ -71,45 +70,51 @@ bool has_sha3() noexcept {
 // runs up to 40 blocks. GCC 16 spills the 6-block kernel, which then costs
 // more than the 16-block batch, so its plan leaves it out.
 #if defined(__clang__)
-constexpr std::array<CtrBatch, 3> armv8_batches{{{armv8::neon_ctr3, 3, 1191, false},
-                                                 {armv8::neon_ctr4, 4, 1518, false},
-                                                 {armv8::neon_prefix_ctr16, 16, 3114}}};
-constexpr std::array<CtrBatch, 3> sha3_batches{{{sha3::neon_ctr3, 3, 1037, false},
-                                                {sha3::neon_ctr6, 6, 2013, false},
-                                                {sha3::neon_prefix_ctr16, 16, 2545}}};
+constexpr CtrBatches armv8_batches{
+    {{.run = armv8::neon_ctr3, .width = 3, .cost = 1191, .uses_prefix = false},
+     {.run = armv8::neon_ctr4, .width = 4, .cost = 1518, .uses_prefix = false},
+     {.run = armv8::neon_prefix_ctr16, .width = 16, .cost = 3114}}};
+constexpr CtrBatches sha3_batches{
+    {{.run = sha3::neon_ctr3, .width = 3, .cost = 1037, .uses_prefix = false},
+     {.run = sha3::neon_ctr6, .width = 6, .cost = 2013, .uses_prefix = false},
+     {.run = sha3::neon_prefix_ctr16, .width = 16, .cost = 2545}}};
 constexpr auto armv8_plan = make_ctr_plan(armv8_batches, 931);
 constexpr auto sha3_plan = make_ctr_plan(sha3_batches, 797);
 #else
-constexpr std::array<CtrBatch, 3> armv8_batches{{{armv8::neon_ctr3, 3, 1077, false},
-                                                 {armv8::neon_ctr4, 4, 2723, false},
-                                                 {armv8::neon_prefix_ctr16, 16, 2976}}};
-constexpr std::array<CtrBatch, 3> sha3_batches{{{sha3::neon_ctr3, 3, 1003, false},
-                                                {sha3::neon_ctr6, 6, 3268, false},
-                                                {sha3::neon_prefix_ctr16, 16, 2706}}};
+constexpr CtrBatches armv8_batches{
+    {{.run = armv8::neon_ctr3, .width = 3, .cost = 1077, .uses_prefix = false},
+     {.run = armv8::neon_ctr4, .width = 4, .cost = 2723, .uses_prefix = false},
+     {.run = armv8::neon_prefix_ctr16, .width = 16, .cost = 2976}}};
+constexpr CtrBatches sha3_batches{
+    {{.run = sha3::neon_ctr3, .width = 3, .cost = 1003, .uses_prefix = false},
+     {.run = sha3::neon_ctr6, .width = 6, .cost = 3268, .uses_prefix = false},
+     {.run = sha3::neon_prefix_ctr16, .width = 16, .cost = 2706}}};
 constexpr auto armv8_plan = make_ctr_plan(armv8_batches, 872);
 constexpr auto sha3_plan = make_ctr_plan(sha3_batches, 765);
 #endif
 
-// Final fast open runs shorter than this use single blocks.
-constexpr unsigned neon_min_blocks = 4;
-
-// The engine for one instruction set's kernels (armv8::Kernels or
-// sha3::Kernels).
+// The engine of one instruction set's kernels (armv8::Kernels or
+// sha3::Kernels). Final fast open runs of up to three blocks use single
+// blocks.
 template <class K>
-void setup_neon(GcmState& state, const Key256& key, const std::array<CtrBatch, 3>& batches,
-                const CtrPlan& plan) noexcept {
-    expand(key, state.keys.data(), K::twice);
-    fold_box_constant(state.keys.data());
-    auto& engine = state.engine;
-    engine.block = K::block;
-    engine.prefix = K::prepare_prefix;
-    engine.batches = batches;
-    engine.plan = &plan;
-    engine.fast_open =
-        &wide_open<16, neon_min_blocks - 1, K::wide_keys, K::prepare_prefix, K::wide_ctr16>;
-    engine.prefixes = K::prepare_prefixes;
-    engine.lanes = &wide_lanes<16, K::wide_keys, K::lanes_ctr16>;
+constexpr FastOpen neon_open{
+    .width = 16, .batch_tail_blocks = 3, .wide_keys = K::wide_keys, .run = K::wide_ctr16};
+template <class K>
+constexpr LaneBatch neon_lanes{.width = 16, .wide_keys = K::wide_keys, .run = K::lanes_ctr16};
+
+template <class K>
+constexpr CipherEngine neon_engine(const CtrBatches& batches, const CtrPlan& plan) {
+    return {.block = K::block,
+            .batches = batches,
+            .plan = &plan,
+            .prefix = K::prepare_prefix,
+            .prefixes = K::prepare_prefixes,
+            .fast_open = &neon_open<K>,
+            .lanes = &neon_lanes<K>};
 }
+
+constexpr auto armv8_engine = neon_engine<armv8::Kernels>(armv8_batches, armv8_plan);
+constexpr auto sha3_engine = neon_engine<sha3::Kernels>(sha3_batches, sha3_plan);
 
 } // namespace
 
@@ -129,16 +134,16 @@ Ghash best_ghash() noexcept {
     return supported(Ghash::arm64_pmull) ? Ghash::arm64_pmull : Ghash::portable;
 }
 
-void setup_cipher(GcmState& state, const Key256& key) noexcept {
-    if (state.cipher == Cipher::arm64_neon_sha3)
-        setup_neon<sha3::Kernels>(state, key, sha3_batches, sha3_plan);
-    else
-        setup_neon<armv8::Kernels>(state, key, armv8_batches, armv8_plan);
+void setup_cipher(Cipher id, const Key256& key, CipherState& cipher) noexcept {
+    const bool eor3 = id == Cipher::arm64_neon_sha3;
+    expand(key, cipher.keys, eor3 ? sha3::neon_twice : armv8::neon_twice);
+    fold_box_constant(cipher.keys);
+    cipher.engine = eor3 ? sha3_engine : armv8_engine;
 }
 
-void setup_ghash(GcmState& state) noexcept {
-    state.ghash = pmull_hash;
-    pmull_powers(state.powers.data());
+GhashFunction setup_ghash(Ghash, GhashPowers& powers) noexcept {
+    pmull_powers(powers.data());
+    return pmull_hash;
 }
 
 } // namespace mkv::detail::arch

@@ -31,7 +31,7 @@ template <class Check> void for_each_set(Check check) {
 TEST(Arm64, NeonKeyScheduleMatchesTcvnA13) {
     for_each_set([](auto set) {
         detail::Schedule keys;
-        detail::expand(hex_array<32>(tcvn::a13_key), keys.data(), set.twice);
+        detail::expand(hex_array<32>(tcvn::a13_key), keys, set.twice);
         for (unsigned i = 0; i < detail::round_keys; ++i)
             EXPECT_TRUE(same_bytes(keys[i], hex_array<16>(tcvn::a13_round_keys[i])))
                 << "round key " << i;
@@ -41,8 +41,8 @@ TEST(Arm64, NeonKeyScheduleMatchesTcvnA13) {
 TEST(Arm64, NeonBlockWithFoldedKeysMatchesTcvnA13) {
     for_each_set([](auto set) {
         detail::Schedule keys;
-        detail::expand(hex_array<32>(tcvn::a13_key), keys.data(), set.twice);
-        detail::fold_box_constant(keys.data());
+        detail::expand(hex_array<32>(tcvn::a13_key), keys, set.twice);
+        detail::fold_box_constant(keys);
         const auto ciphertext = set.block(keys.data(), hex_array<16>(tcvn::a13_plaintext));
         EXPECT_TRUE(same_bytes(ciphertext, hex_array<16>(tcvn::a13_ciphertext)));
     });
@@ -54,8 +54,8 @@ TEST(Arm64, NeonPrefixesMatchPreparePrefix) {
         for (unsigned i = 0; i < key.size(); ++i)
             key[i] = static_cast<Byte>(7 * i + 1);
         detail::Schedule keys;
-        detail::expand(key, keys.data(), set.twice);
-        detail::fold_box_constant(keys.data());
+        detail::expand(key, keys, set.twice);
+        detail::fold_box_constant(keys);
         std::array<detail::Iv96, 9> nonces;
         for (unsigned k = 0; k < nonces.size(); ++k)
             for (unsigned i = 0; i < 12; ++i)
@@ -91,9 +91,9 @@ TEST(Arm64, NeonSmallCtrMatchesPortableBlocks) {
         for (unsigned i = 0; i < nonce.size(); ++i)
             nonce[i] = static_cast<Byte>(0x50 + i);
         detail::Schedule keys, canonical;
-        detail::expand(key, keys.data(), set.twice);
-        detail::fold_box_constant(keys.data());
-        detail::expand(key, canonical.data(), detail::portable_twice);
+        detail::expand(key, keys, set.twice);
+        detail::fold_box_constant(keys);
+        detail::expand(key, canonical, detail::portable_twice);
         struct Kernel {
             unsigned width;
             Ctr run;
@@ -126,9 +126,9 @@ TEST(Arm64, NeonCtrLanesMatchPortableBlocks) {
         for (unsigned i = 0; i < nonce.size(); ++i)
             nonce[i] = static_cast<Byte>(0x20 + i);
         detail::Schedule keys, canonical;
-        detail::expand(key, keys.data(), set.twice);
-        detail::fold_box_constant(keys.data());
-        detail::expand(key, canonical.data(), detail::portable_twice);
+        detail::expand(key, keys, set.twice);
+        detail::fold_box_constant(keys);
+        detail::expand(key, canonical, detail::portable_twice);
         const auto prefix = set.prepare_prefix(keys.data(), nonce);
         alignas(64) static std::uint32_t wide[16 * detail::round_keys];
         set.wide_keys(keys.data(), wide);

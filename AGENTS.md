@@ -8,7 +8,8 @@ style guides. Use the [README](README.md) for library integration and API usage.
 ## Working in the codebase
 
 - For API or dispatch changes, trace calls from [`include/mkv/gcm.hpp`](include/mkv/gcm.hpp)
-  through [`src/gcm/gcm.cpp`](src/gcm/gcm.cpp) and
+  through [`src/gcm/gcm.cpp`](src/gcm/gcm.cpp), [`src/gcm/seal_open.cpp`](src/gcm/seal_open.cpp),
+  [`src/engine/engine.hpp`](src/engine/engine.hpp) and
   [`src/arch/dispatch.hpp`](src/arch/dispatch.hpp) to the affected backends.
   See the [source layout](docs/development/backends.md#source-layout) for
   where new modes and architectures go.

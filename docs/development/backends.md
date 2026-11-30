@@ -6,13 +6,14 @@
 |---|---|
 | `include/mkv/` | Public headers: shared types, one header per mode, and `backend.hpp` for choosing implementations explicitly |
 | `src/mkv128/` | MKV-128 S-box arithmetic, key schedule and portable block functions shared by every mode |
-| `src/gcm/` | The GCM mode, including CTR batching and the fast open path, its key context and cipher engine interface (`state.hpp`), and portable GHASH |
-| `src/arch/dispatch.hpp` | The interface each architecture implements: available implementations, runtime detection and key context setup |
-| `src/arch/prefix_planes.hpp`, `src/arch/wide_open.hpp` | The cached-prefix CTR kernel and its fast open path, shared by the SIMD backends of every architecture through an Ops object per backend |
+| `src/engine/` | The interface between the modes and the kernels (`engine.hpp`: CTR batches and their plan, wide keys, fast open and lane batches), CTR over an engine, and packing several nonces into lane batches |
+| `src/gcm/` | The GCM mode: the public class (`gcm.cpp`), its key context (`state.hpp`), single packets (`seal_open.cpp`), several packets (`many.cpp`) and portable GHASH |
+| `src/arch/dispatch.hpp` | The interface each architecture implements: available implementations, runtime detection, and filling a key schedule and engine or GHASH powers |
+| `src/arch/prefix_planes.hpp` | The cached-prefix CTR kernel, shared by the SIMD backends of every architecture through an Ops object per backend |
 | `src/arch/portable/` | Dispatch for builds without architecture-specific code |
 | `src/arch/x86/` | x86-64 kernels, runtime detection and their description as cipher engines |
 | `src/arch/arm64/` | AArch64 kernels (the NEON kernels in `neon_kernels.hpp`, compiled once for baseline Armv8-A and once with SHA3), runtime detection and their description as cipher engines |
-| `src/common/` | Compiler-specific primitives with portable fallbacks |
+| `src/common/` | Compiler-specific primitives with portable fallbacks, and byte helpers |
 
 Code outside `src/arch/` must stay portable C++20. It must not use intrinsics,
 inline assembly or compiler builtins except through `src/common/compiler.hpp`.
@@ -27,16 +28,17 @@ inline assembly or compiler builtins except through `src/common/compiler.hpp`.
    step; `src/arch/arm64/neon_kernels.hpp` is the smallest example.
    `setup_cipher` fills the key schedule and the `detail::CipherEngine`:
    the block function, CTR batches with their widths, an optional per-nonce
-   prefix and an optional fast open path. `setup_ghash` fills `ghash` and
-   any extra powers of H. Use compile-time detection where the platform has
-   no runtime feature detection.
+   prefix, and optional wide-key fast open and lane batches. `setup_ghash`
+   fills any extra powers of H and returns the GHASH function. Use
+   compile-time detection where the platform has no runtime feature
+   detection.
 3. Select the sources and per-file compiler flags for the target in
    `CMakeLists.txt`, falling back to `src/arch/portable/` otherwise.
 4. Add `tests/arch/<arch>_test.cpp` for direct kernel checks, compiled only
    for that architecture, and add a CI job that runs the tests on it.
 
-The GCM code reaches the cipher only through the engine, so the architecture
-code holds no mode logic. The tests run the same GCM code with AES engines
+The modes reach the cipher only through the engine, so the architecture
+code holds no mode logic and does not depend on any mode's key context. The tests run the same GCM code with AES engines
 against NIST vectors. The `mkv::Gcm` key context must fit in its fixed
 storage, which a `static_assert` in `src/gcm/gcm.cpp` checks.
 

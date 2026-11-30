@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: MIT
+#ifndef INCLUDED_ENGINE_ENGINE_HPP_p4Wq8e
+#define INCLUDED_ENGINE_ENGINE_HPP_p4Wq8e
+// The interface between the modes and the architecture kernels. Each
+// architecture describes its MKV-128 kernels as a CipherEngine; the modes
+// only see the block cipher through it, so they can also be tested with
+// another 128-bit block cipher such as AES.
+
+#include "mkv128/mkv128.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+namespace mkv::detail {
+
+// Writes `width` keystream blocks E(nonce || counter + i) to out, or XORs
+// them into in and writes the result if in is not null. prefix holds the
+// engine's per-nonce precomputation, if any.
+using CtrBatchFunction = void (*)(const Block* keys, const Iv96& nonce, const Block& prefix,
+                                  std::uint32_t counter, Byte* out, const Byte* in) noexcept;
+
+struct CtrBatch {
+    CtrBatchFunction run = nullptr;
+    unsigned width = 0;
+    // The relative time of one call, in the unit of the block cost passed
+    // to make_ctr_plan.
+    unsigned cost = 0;
+    // Whether run reads the engine's per-nonce prefix.
+    bool uses_prefix = true;
+};
+
+inline constexpr unsigned max_batch_width = 64;
+
+using CtrBatches = std::array<CtrBatch, 3>;
+
+// The cheapest way to compute runs of keystream blocks with an engine's
+// batches and single blocks, from make_ctr_plan. A run of n < limit blocks
+// starts with batches[next[n]], or uses single blocks only if next[n] is
+// single_blocks. Longer runs start with the widest batch. preceding[n]
+// tells whether one more block before the run, such as GCM's E(J0), costs
+// less than a separate block call.
+struct CtrPlan {
+    static constexpr std::uint8_t single_blocks = 3;
+    unsigned limit = 0;
+    std::uint8_t widest = 0;
+    std::array<std::uint8_t, 2 * max_batch_width + 2> next{};
+    std::array<bool, 2 * max_batch_width + 2> preceding{};
+};
+
+// Finds the cheapest plans by dynamic programming, preferring batches and
+// wider batches on ties, so that single blocks come last.
+// Unused batches have width 0; comparing function pointers is not a
+// constant expression for GCC with sanitizers.
+constexpr CtrPlan make_ctr_plan(const CtrBatches& batches, std::uint64_t block_cost) {
+    CtrPlan plan;
+    unsigned widest = 0;
+    for (std::uint8_t i = 0; i < batches.size(); ++i)
+        if (batches[i].width > widest) {
+            widest = batches[i].width;
+            plan.widest = i;
+        }
+    plan.limit = 2 * widest + 2;
+    std::array<std::uint64_t, 2 * max_batch_width + 3> best{};
+    for (unsigned n = 1; n <= plan.limit; ++n) {
+        best[n] = best[n - 1] + block_cost;
+        std::uint8_t choice = CtrPlan::single_blocks;
+        for (std::uint8_t i = 0; i < batches.size(); ++i) {
+            if (!batches[i].width)
+                continue;
+            const auto cost = batches[i].cost + best[n - std::min(n, batches[i].width)];
+            if (cost < best[n] || (cost == best[n] && (choice == CtrPlan::single_blocks ||
+                                                       batches[i].width > batches[choice].width))) {
+                best[n] = cost;
+                choice = i;
+            }
+        }
+        if (n < plan.limit)
+            plan.next[n] = choice;
+    }
+    plan.next[0] = CtrPlan::single_blocks;
+    for (unsigned n = 0; n < plan.limit; ++n)
+        plan.preceding[n] = best[n + 1] < best[n] + block_cost;
+    return plan;
+}
+
+// Per-nonce precomputation shared by an engine's CTR batches, and the same
+// for several nonces at once.
+using PrefixFunction = Block (*)(const Block* keys, const Iv96& nonce) noexcept;
+using PrefixesFunction = void (*)(const Block* keys, const Iv96* nonces, Block* prefixes,
+                                  std::size_t count) noexcept;
+
+// Round keys with every byte replicated into a 32-bit word: wide[16 * r + i]
+// holds byte i of round key r. A 32-bit broadcast from memory is a pure
+// load, unlike a byte broadcast, which also needs the shuffle port. The
+// batch kernels take them, prepared once per packet.
+using WideKey = std::uint32_t;
+inline constexpr unsigned wide_key_words = 16 * round_keys;
+using WideKeys = std::array<WideKey, wide_key_words>;
+
+using WideKeysFunction = void (*)(const Block* keys, WideKey* wide) noexcept;
+// Like CtrBatchFunction, with wide keys.
+using WideCtrFunction = void (*)(const WideKey* wide, const Block& prefix, std::uint32_t counter,
+                                 Byte* out, const Byte* in) noexcept;
+// Writes width keystream blocks: block i is E(nonce_i || counters[i]), where
+// prefixes[i] is the engine's prefix of nonce_i.
+using LanesFunction = void (*)(const WideKey* wide, const Block* prefixes,
+                               const std::uint32_t* counters, Byte* out) noexcept;
+
+// The per-packet context of the wide batches.
+struct WideContext {
+    alignas(64) WideKeys keys;
+    Block prefix;
+};
+
+// Batches with wide keys, which the modes use for every batch of this width
+// once per packet. Opening uses them to verify the tag with E(J0) from the
+// same batch as the first width - 1 payload keystream blocks.
+struct FastOpen {
+    unsigned width;
+    // Final runs longer than this many blocks use one more batch; shorter
+    // ones use the block function.
+    unsigned batch_tail_blocks;
+    WideKeysFunction wide_keys;
+    WideCtrFunction run;
+};
+
+// Keystream batches with a nonce per lane, which pack the blocks of several
+// short packets into one batch.
+struct LaneBatch {
+    unsigned width;
+    WideKeysFunction wide_keys;
+    LanesFunction run;
+};
+
+struct CipherEngine {
+    BlockFunction block = nullptr;
+    // Batches, unused entries empty, and how to use them; without a plan
+    // the CTR code uses single blocks only.
+    CtrBatches batches{};
+    const CtrPlan* plan = nullptr;
+    PrefixFunction prefix = nullptr;     // may be null; needed by fast_open and lanes
+    PrefixesFunction prefixes = nullptr; // may be null
+    const FastOpen* fast_open = nullptr; // may be null
+    const LaneBatch* lanes = nullptr;    // may be null
+};
+
+// A key schedule in the engine's layout and the engine that uses it.
+struct CipherState {
+    alignas(16) Schedule keys;
+    CipherEngine engine;
+};
+
+} // namespace mkv::detail
+
+#endif // INCLUDED_ENGINE_ENGINE_HPP_p4Wq8e

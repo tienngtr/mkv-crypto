@@ -22,15 +22,10 @@
 //   xtime_xor (s ^ xtime(f)). With xor3, MixWords also adds the next round
 //   key, so that every output is one xor3 of three inputs.
 #include "common/compiler.hpp"
+#include "engine/engine.hpp"
 #include "mkv128/mkv128.hpp"
 
 namespace mkv::detail {
-
-// Round keys with every byte replicated into a 32-bit word: wide[16 * r + i]
-// holds byte i of round key r. A 32-bit broadcast from memory is a pure
-// load, unlike a byte broadcast, which also needs the shuffle port.
-using WideKey = std::uint32_t;
-inline constexpr unsigned wide_key_words = 16 * round_keys;
 
 // LFSR state offset left by xtime(f) = x * f ^ 0x2b after the four steps of
 // one word; the second key of each round pair absorbs it.

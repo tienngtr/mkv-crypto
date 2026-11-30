@@ -97,13 +97,15 @@ class Gcm {
     [[nodiscard]] backend::Cipher cipher() const noexcept;
     [[nodiscard]] backend::Ghash ghash() const noexcept;
 
-    // Only Gcm can make a Passkey; this constructor lets create() build its
-    // result in place.
+  private:
+    // Only Gcm can make a Passkey, so only create() can call the public
+    // constructor below, which lets it build its result in place.
     class Passkey {
         friend class Gcm;
         Passkey() = default;
     };
 
+  public:
     explicit Gcm(Passkey) noexcept {}
 
   private:

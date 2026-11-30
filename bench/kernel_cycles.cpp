@@ -10,6 +10,8 @@
 #include "arch/arm64/kernels.hpp"
 #endif
 
+#include "engine/engine.hpp"
+
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -26,8 +28,8 @@ inline void mark(unsigned value) {
 }
 #endif
 
-alignas(64) Block keys[round_keys];
-alignas(64) std::uint32_t wide[16 * round_keys];
+alignas(64) Schedule keys;
+alignas(64) WideKeys wide;
 alignas(64) Byte input[16 * 88], output[16 * 64];
 alignas(64) Block powers[16];
 Iv96 nonce{};
@@ -103,15 +105,15 @@ constexpr auto ghash_powers = pmull_powers;
 
 void run(const Kernel& kernel) {
     if (kernel.ctr)
-        kernel.ctr(keys, nonce, prefix, 2, output, input);
+        kernel.ctr(keys.data(), nonce, prefix, 2, output, input);
     else if (kernel.wide_ctr)
-        kernel.wide_ctr(wide, prefix, 2, output, input);
+        kernel.wide_ctr(wide.data(), prefix, 2, output, input);
     else if (kernel.ghash)
         kernel.ghash(hash, powers, input, kernel.blocks);
     else if (kernel.expand)
         expand(key, keys, kernel.expand);
     else
-        block = (kernel.single ? kernel.single : single_block)(keys, block);
+        block = (kernel.single ? kernel.single : single_block)(keys.data(), block);
     asm volatile("" ::: "memory");
 }
 

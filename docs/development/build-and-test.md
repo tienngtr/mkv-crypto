@@ -217,7 +217,7 @@ translation units. Expose `include/` publicly and `src/` privately.
 
 | Sources | Use |
 |---|---|
-| `src/backend.cpp`, `src/gcm/*.cpp`, `src/mkv128/*.cpp` | Always |
+| `src/backend.cpp`, `src/engine/*.cpp`, `src/gcm/*.cpp`, `src/mkv128/*.cpp` | Always |
 | `src/arch/portable/dispatch.cpp` | Targets without x86 or AArch64 implementations |
 | `src/arch/x86/*.cpp` | x86-64 with GCC or Clang, instead of the portable dispatch |
 | `src/arch/arm64/*.cpp` | Little-endian AArch64 with GCC or Clang, instead of the portable dispatch |
@@ -239,6 +239,6 @@ For AArch64, use `-march=armv8-a` for every source file except
 `src/arch/arm64/neon_sha3.cpp`, which needs `-march=armv8.2-a+sha3`.
 
 For a fast-reject build, define `MKV_GCM_FAST_REJECT` when compiling
-`src/gcm/gcm.cpp`. Do not enable link-time optimization for the x86 or
+`src/gcm/seal_open.cpp`. Do not enable link-time optimization for the x86 or
 AArch64 sources, since it could move optional instructions into baseline
 code.

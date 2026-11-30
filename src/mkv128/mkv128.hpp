@@ -49,12 +49,12 @@ using Schedule = std::array<Block, round_keys>;
 using DoubleRound = void (*)(const Block* first, Block* states) noexcept;
 using BlockFunction = Block (*)(const Block* schedule, Block) noexcept;
 
-void expand(const Key256& key, Block* schedule, DoubleRound double_round) noexcept;
+void expand(const Key256& key, Schedule& schedule, DoubleRound double_round) noexcept;
 
 // For SIMD S-boxes that omit the constant 0x01 output offset of box. Both
 // linear layers preserve a uniform byte of 0x01, so the next key of each
 // S-box layer absorbs the offset, including the final whitening key.
-inline void fold_box_constant(Block* keys) noexcept {
+inline void fold_box_constant(Schedule& keys) noexcept {
     for (unsigned round = 1; round < round_keys; ++round)
         for (auto& byte : keys[round])
             byte ^= 1;

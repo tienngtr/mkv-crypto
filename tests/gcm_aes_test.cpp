@@ -35,31 +35,33 @@ void aes_batch(const Block* keys, const detail::Iv96& nonce, const Block&, std::
     }
 }
 
-// The fast open context holds a copy of the round keys and the nonce.
-struct AesContext {
-    std::array<Block, 15> keys;
-    detail::Iv96 nonce;
-};
+// The fast open path keeps a copy of the AES round keys in its wide keys,
+// and the engine's prefix of a nonce is its counter block.
+static_assert(sizeof(std::array<Block, 15>) <= sizeof(detail::WideKeys));
 
-static_assert(sizeof(AesContext) <= sizeof(detail::KeystreamContext));
-
-template <unsigned Rounds>
-void aes_setup(const Block* keys, const detail::Iv96& nonce,
-               detail::KeystreamContext& context) noexcept {
-    auto& aes = *reinterpret_cast<AesContext*>(context.bytes.data());
-    std::copy_n(keys, Rounds + 1, aes.keys.begin());
-    aes.nonce = nonce;
+template <unsigned Rounds> void aes_wide_keys(const Block* keys, detail::WideKey* wide) noexcept {
+    std::memcpy(wide, keys, 16 * (Rounds + 1));
 }
 
 template <unsigned Rounds, unsigned Width>
-void aes_run(const detail::KeystreamContext& context, std::uint32_t counter, Byte* out,
-             const Byte* in) noexcept {
-    const auto& aes = *reinterpret_cast<const AesContext*>(context.bytes.data());
-    aes_batch<Rounds, Width>(aes.keys.data(), aes.nonce, Block{}, counter, out, in);
+void aes_wide_run(const detail::WideKey* wide, const Block& prefix, std::uint32_t counter,
+                  Byte* out, const Byte* in) noexcept {
+    std::array<Block, 15> keys;
+    std::memcpy(keys.data(), wide, 16 * (Rounds + 1));
+    detail::Iv96 nonce;
+    std::copy_n(prefix.begin(), nonce.size(), nonce.begin());
+    aes_batch<Rounds, Width>(keys.data(), nonce, Block{}, counter, out, in);
+}
+
+Block nonce_prefix(const Block*, const detail::Iv96& nonce) noexcept {
+    return detail::counter_block(nonce, 0);
 }
 
 template <unsigned Rounds, unsigned Width, unsigned Tail>
-constexpr detail::FastOpen fast_open{Width, Tail, aes_setup<Rounds>, aes_run<Rounds, Width>};
+constexpr detail::FastOpen fast_open{.width = Width,
+                                     .batch_tail_blocks = Tail,
+                                     .wide_keys = aes_wide_keys<Rounds>,
+                                     .run = aes_wide_run<Rounds, Width>};
 
 Block fake_prefix(const Block*, const detail::Iv96&) noexcept { return Block{}; }
 
@@ -95,18 +97,20 @@ const char* name(Layout layout) {
 
 // Batch costs that make the plans use every batch, partial batches and spare
 // lanes for E(J0), except the costed layout, whose plans mix widths.
+template <unsigned Rounds, unsigned Width> constexpr detail::CtrBatch batch(unsigned cost) {
+    return {.run = aes_batch<Rounds, Width>, .width = Width, .cost = cost};
+}
+
+template <unsigned Rounds> constexpr detail::CtrBatches one_batch{{batch<Rounds, 2>(2)}};
 template <unsigned Rounds>
-constexpr std::array<detail::CtrBatch, 3> one_batch{{{aes_batch<Rounds, 2>, 2, 2}}};
+constexpr detail::CtrBatches three_batches{
+    {batch<Rounds, 1>(1), batch<Rounds, 2>(2), batch<Rounds, 4>(4)}};
 template <unsigned Rounds>
-constexpr std::array<detail::CtrBatch, 3> three_batches{
-    {{aes_batch<Rounds, 1>, 1, 1}, {aes_batch<Rounds, 2>, 2, 2}, {aes_batch<Rounds, 4>, 4, 4}}};
+constexpr detail::CtrBatches costed{
+    {batch<Rounds, 2>(3), batch<Rounds, 4>(4), batch<Rounds, 8>(7)}};
 template <unsigned Rounds>
-constexpr std::array<detail::CtrBatch, 3> costed{
-    {{aes_batch<Rounds, 2>, 2, 3}, {aes_batch<Rounds, 4>, 4, 4}, {aes_batch<Rounds, 8>, 8, 7}}};
-template <unsigned Rounds>
-constexpr std::array<detail::CtrBatch, 3> fast_open_batches{
-    {{aes_batch<Rounds, 2>, 2, 2}, {aes_batch<Rounds, 4>, 4, 4}}};
-template <const std::array<detail::CtrBatch, 3>& Batches>
+constexpr detail::CtrBatches fast_open_batches{{batch<Rounds, 2>(2), batch<Rounds, 4>(4)}};
+template <const detail::CtrBatches& Batches>
 constexpr auto plan = detail::make_ctr_plan(Batches, 2);
 
 template <unsigned Rounds> detail::CipherEngine engine(Layout layout) {
@@ -132,26 +136,28 @@ template <unsigned Rounds> detail::CipherEngine engine(Layout layout) {
     case Layout::fast_open_wide:
         engine.batches = fast_open_batches<Rounds>;
         engine.plan = &plan<fast_open_batches<Rounds>>;
+        engine.prefix = nonce_prefix;
         engine.fast_open = &fast_open<Rounds, 4, 1>;
         break;
     case Layout::fast_open_narrow:
+        engine.prefix = nonce_prefix;
         engine.fast_open = &fast_open<Rounds, 2, 0>;
         break;
     }
     return engine;
 }
 
-std::optional<detail::GcmState> aes_state(std::span<const Byte> key, Layout layout, Ghash ghash) {
+std::optional<detail::gcm::State> aes_state(std::span<const Byte> key, Layout layout, Ghash ghash) {
     aes::Schedule schedule;
     if (!aes::expand(key, schedule))
         return std::nullopt;
-    detail::GcmState state{};
-    std::copy_n(schedule.keys.begin(), schedule.rounds + 1, state.keys.begin());
-    state.engine = schedule.rounds == 10   ? engine<10>(layout)
-                   : schedule.rounds == 12 ? engine<12>(layout)
-                                           : engine<14>(layout);
+    detail::gcm::State state{};
+    std::copy_n(schedule.keys.begin(), schedule.rounds + 1, state.cipher.keys.begin());
+    state.cipher.engine = schedule.rounds == 10   ? engine<10>(layout)
+                          : schedule.rounds == 12 ? engine<12>(layout)
+                                                  : engine<14>(layout);
     state.ghash_backend = ghash;
-    detail::gcm_setup_ghash(state);
+    detail::gcm::setup_ghash(state);
     return state;
 }
 
@@ -205,16 +211,16 @@ void expect_vectors(std::span<const AesGcmVector> vectors) {
             out.fill(0xa5);
             const auto output = std::span<Byte>(out).first(ct.size());
             if (vector.valid) {
-                const auto sealed = detail::gcm_seal(*state, nonce, pt, output, associated);
+                const auto sealed = detail::gcm::seal(*state, nonce, pt, output, associated);
                 ASSERT_TRUE(sealed.has_value()) << vector.name << ", " << label;
                 EXPECT_TRUE(same_bytes(output, ct)) << vector.name << ", " << label;
                 EXPECT_EQ(*sealed, tag) << vector.name << ", " << label;
                 out.fill(0xa5);
-                EXPECT_TRUE(detail::gcm_open(*state, nonce, ct, output, tag, associated))
+                EXPECT_TRUE(detail::gcm::open(*state, nonce, ct, output, tag, associated))
                     << vector.name << ", " << label;
                 EXPECT_TRUE(same_bytes(output, pt)) << vector.name << ", " << label;
             } else {
-                EXPECT_FALSE(detail::gcm_open(*state, nonce, ct, output, tag, associated))
+                EXPECT_FALSE(detail::gcm::open(*state, nonce, ct, output, tag, associated))
                     << vector.name << ", " << label;
                 EXPECT_TRUE(std::all_of(out.begin(), out.end(), [](Byte x) { return x == 0xa5; }))
                     << vector.name << ", " << label << ": rejection wrote output";
@@ -247,16 +253,16 @@ TEST(GcmAes, BatchedEnginesMatchBlockEngineOnLongRecords) {
         const auto message = std::span<const Byte>(input).first(size);
         const auto associated = std::span<const Byte>(aad).first(size % aad.size());
         const auto want = std::span<Byte>(expected).first(size);
-        const auto expected_tag = detail::gcm_seal(*reference, nonce, message, want, associated);
+        const auto expected_tag = detail::gcm::seal(*reference, nonce, message, want, associated);
         ASSERT_TRUE(expected_tag.has_value());
         for_each_configuration([&](Layout layout, Ghash ghash, const char* label) {
             const auto state = aes_state(key, layout, ghash);
             ASSERT_TRUE(state.has_value());
             const auto got = std::span<Byte>(output).first(size);
-            EXPECT_EQ(detail::gcm_seal(*state, nonce, message, got, associated), expected_tag)
+            EXPECT_EQ(detail::gcm::seal(*state, nonce, message, got, associated), expected_tag)
                 << label << ", size " << size;
             EXPECT_TRUE(same_bytes(got, want)) << label << ", size " << size;
-            EXPECT_TRUE(detail::gcm_open(*state, nonce, want, got, *expected_tag, associated))
+            EXPECT_TRUE(detail::gcm::open(*state, nonce, want, got, *expected_tag, associated))
                 << label << ", size " << size;
             EXPECT_TRUE(same_bytes(got, message)) << label << ", size " << size;
         });

@@ -4,16 +4,13 @@
 // Interface implemented once per target architecture: src/arch/<arch>/ for
 // accelerated targets, or src/arch/portable/ when the build has none.
 
+#include "engine/engine.hpp"
+#include "gcm/ghash.hpp"
+
 #include <mkv/backend.hpp>
 #include <mkv/types.hpp>
 
 #include <span>
-
-namespace mkv::detail {
-
-struct GcmState;
-
-}
 
 namespace mkv::detail::arch {
 
@@ -30,11 +27,13 @@ bool supported(backend::Ghash) noexcept;
 backend::Cipher best_cipher() noexcept;
 backend::Ghash best_ghash() noexcept;
 
-// Fill the key schedule and the cipher engine, or the GHASH function and
-// the extra powers of H, for an available architecture-specific choice. The
-// GHASH setup runs after state.powers[0] holds H.
-void setup_cipher(GcmState& state, const Key256& key) noexcept;
-void setup_ghash(GcmState& state) noexcept;
+// Fills the key schedule and the engine for an available
+// architecture-specific cipher.
+void setup_cipher(backend::Cipher, const Key256& key, CipherState& cipher) noexcept;
+
+// Fills the powers of H after powers[0], which holds H, for an available
+// architecture-specific GHASH, and returns its function.
+GhashFunction setup_ghash(backend::Ghash, GhashPowers& powers) noexcept;
 
 } // namespace mkv::detail::arch
 

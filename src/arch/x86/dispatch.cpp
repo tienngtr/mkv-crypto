@@ -2,7 +2,6 @@
 // Runtime dispatch for x86-64. Compiled for baseline x86-64 only.
 #include "arch/dispatch.hpp"
 
-#include "arch/wide_open.hpp"
 #include "arch/x86/kernels.hpp"
 
 #include <cpuid.h>
@@ -24,33 +23,77 @@ constexpr std::array ghash_list{Ghash::portable, Ghash::x86_pclmul, Ghash::x86_v
 // SSSE3 and AVX2, and llvm-mca's Granite Rapids model for GFNI and AVX-512
 // VBMI. Short runs use the AVX2 kernels in the single-block layout, which
 // ignore the prefix; a single SSSE3 block costs about 578 cycles on Zen 3+.
-constexpr std::array<CtrBatch, 3> ssse3_batches{{{ssse3_prefix_ctr16, 16, 3700}}};
-constexpr std::array<CtrBatch, 3> avx2_prefix_batches{
-    {{avx2_ctr4, 4, 739, false}, {avx2_ctr6, 6, 1042, false}, {avx2_prefix_ctr32, 32, 2146}}};
-constexpr std::array<CtrBatch, 3> gfni_batches{
-    {{avx2_ctr4, 4, 742, false}, {avx2_ctr6, 6, 1008, false}, {gfni_prefix_ctr32, 32, 2262}}};
-constexpr std::array<CtrBatch, 3> vbmi_batches{
-    {{avx2_ctr4, 4, 742, false}, {avx2_ctr6, 6, 1008, false}, {vbmi_prefix_ctr64, 64, 1606}}};
+constexpr CtrBatches ssse3_batches{{{.run = ssse3_prefix_ctr16, .width = 16, .cost = 2940}}};
+constexpr CtrBatches avx2_batches{
+    {{.run = avx2_ctr4, .width = 4, .cost = 739, .uses_prefix = false},
+     {.run = avx2_ctr6, .width = 6, .cost = 1042, .uses_prefix = false},
+     {.run = avx2_prefix_ctr32, .width = 32, .cost = 2146}}};
+constexpr CtrBatches skylake_batches{
+    {{.run = avx2_ctr4, .width = 4, .cost = 739, .uses_prefix = false},
+     {.run = avx2_ctr6, .width = 6, .cost = 1042, .uses_prefix = false},
+     {.run = skylake_prefix_ctr32, .width = 32, .cost = 2050}}};
+constexpr CtrBatches gfni_batches{
+    {{.run = avx2_ctr4, .width = 4, .cost = 742, .uses_prefix = false},
+     {.run = avx2_ctr6, .width = 6, .cost = 1008, .uses_prefix = false},
+     {.run = gfni_prefix_ctr32, .width = 32, .cost = 2262}}};
+constexpr CtrBatches vbmi_batches{
+    {{.run = avx2_ctr4, .width = 4, .cost = 742, .uses_prefix = false},
+     {.run = avx2_ctr6, .width = 6, .cost = 1008, .uses_prefix = false},
+     {.run = vbmi_prefix_ctr64, .width = 64, .cost = 1606}}};
 constexpr auto ssse3_plan = make_ctr_plan(ssse3_batches, 578);
-constexpr auto avx2_prefix_plan = make_ctr_plan(avx2_prefix_batches, 578);
-constexpr std::array<CtrBatch, 3> skylake_batches{
-    {{avx2_ctr4, 4, 739, false}, {avx2_ctr6, 6, 1042, false}, {skylake_prefix_ctr32, 32, 2050}}};
+constexpr auto avx2_plan = make_ctr_plan(avx2_batches, 578);
 constexpr auto skylake_plan = make_ctr_plan(skylake_batches, 578);
 constexpr auto gfni_plan = make_ctr_plan(gfni_batches, 725);
 constexpr auto vbmi_plan = make_ctr_plan(vbmi_batches, 725);
 
-// Final fast open runs shorter than this use single blocks.
-constexpr unsigned avx2_min_blocks = 4;
-constexpr unsigned vbmi_min_blocks = 3;
+// Wide-key batches for opening and for every batch of their width, and lane
+// batches for several packets. Final fast open runs of up to
+// batch_tail_blocks blocks use single blocks.
+constexpr FastOpen avx2_open{
+    .width = 32, .batch_tail_blocks = 3, .wide_keys = avx2_wide_keys, .run = avx2_wide_ctr32};
+constexpr FastOpen skylake_open{
+    .width = 32, .batch_tail_blocks = 3, .wide_keys = avx2_wide_keys, .run = skylake_wide_ctr32};
+constexpr FastOpen gfni_open{
+    .width = 32, .batch_tail_blocks = 3, .wide_keys = gfni_wide_keys, .run = gfni_wide_ctr32};
+constexpr FastOpen vbmi_open{
+    .width = 64, .batch_tail_blocks = 2, .wide_keys = gfni_wide_keys, .run = vbmi_wide_ctr64};
+constexpr LaneBatch avx2_lanes{.width = 32, .wide_keys = avx2_wide_keys, .run = avx2_lanes_ctr32};
+constexpr LaneBatch skylake_lanes{
+    .width = 32, .wide_keys = avx2_wide_keys, .run = skylake_lanes_ctr32};
+constexpr LaneBatch gfni_lanes{.width = 32, .wide_keys = gfni_wide_keys, .run = gfni_lanes_ctr32};
+constexpr LaneBatch vbmi_lanes{.width = 64, .wide_keys = gfni_wide_keys, .run = vbmi_lanes_ctr64};
 
-constexpr const FastOpen* avx2_prefix_open =
-    &wide_open<32, avx2_min_blocks - 1, avx2_wide_keys, prepare_prefix, avx2_wide_ctr32>;
-constexpr const FastOpen* skylake_open =
-    &wide_open<32, avx2_min_blocks - 1, avx2_wide_keys, prepare_prefix, skylake_wide_ctr32>;
-constexpr const FastOpen* gfni_open =
-    &wide_open<32, avx2_min_blocks - 1, gfni_wide_keys, prepare_prefix, gfni_wide_ctr32>;
-constexpr const FastOpen* vbmi_open =
-    &wide_open<64, vbmi_min_blocks - 1, gfni_wide_keys, prepare_prefix, vbmi_wide_ctr64>;
+// The engines. Every x86 cipher uses the SSSE3 single-block path.
+constexpr CipherEngine ssse3_engine{
+    .block = ssse3_block, .batches = ssse3_batches, .plan = &ssse3_plan, .prefix = prepare_prefix};
+constexpr CipherEngine avx2_engine{.block = ssse3_block,
+                                   .batches = avx2_batches,
+                                   .plan = &avx2_plan,
+                                   .prefix = prepare_prefix,
+                                   .prefixes = avx2_prepare_prefixes,
+                                   .fast_open = &avx2_open,
+                                   .lanes = &avx2_lanes};
+constexpr CipherEngine skylake_engine{.block = ssse3_block,
+                                      .batches = skylake_batches,
+                                      .plan = &skylake_plan,
+                                      .prefix = prepare_prefix,
+                                      .prefixes = avx2_prepare_prefixes,
+                                      .fast_open = &skylake_open,
+                                      .lanes = &skylake_lanes};
+constexpr CipherEngine gfni_engine{.block = ssse3_block,
+                                   .batches = gfni_batches,
+                                   .plan = &gfni_plan,
+                                   .prefix = prepare_prefix,
+                                   .prefixes = avx2_prepare_prefixes,
+                                   .fast_open = &gfni_open,
+                                   .lanes = &gfni_lanes};
+constexpr CipherEngine vbmi_engine{.block = ssse3_block,
+                                   .batches = vbmi_batches,
+                                   .plan = &vbmi_plan,
+                                   .prefix = prepare_prefix,
+                                   .prefixes = avx2_prepare_prefixes,
+                                   .fast_open = &vbmi_open,
+                                   .lanes = &vbmi_lanes};
 
 // Whether this is an Intel family 6 CPU with one of the given models. CPUID
 // traps to the hypervisor in virtual machines, costing microseconds, so the
@@ -141,52 +184,28 @@ Ghash best_ghash() noexcept {
                                           : Ghash::portable;
 }
 
-void setup_cipher(GcmState& state, const Key256& key) noexcept {
-    // Every x86 cipher uses the SSSE3 single-block path with folded keys.
-    expand(key, state.keys.data(), supported(Cipher::x86_avx2) ? avx2_twice : ssse3_twice);
-    fold_box_constant(state.keys.data());
-    auto& engine = state.engine;
-    engine.block = ssse3_block;
-    engine.prefix = prepare_prefix;
-    switch (state.cipher) {
+void setup_cipher(Cipher id, const Key256& key, CipherState& cipher) noexcept {
+    expand(key, cipher.keys, supported(Cipher::x86_avx2) ? avx2_twice : ssse3_twice);
+    fold_box_constant(cipher.keys);
+    switch (id) {
     case Cipher::x86_avx2:
-        engine.prefixes = avx2_prepare_prefixes;
-        if (skylake_core()) {
-            engine.batches = skylake_batches;
-            engine.plan = &skylake_plan;
-            engine.fast_open = skylake_open;
-            engine.lanes = &wide_lanes<32, avx2_wide_keys, skylake_lanes_ctr32>;
-        } else {
-            engine.batches = avx2_prefix_batches;
-            engine.plan = &avx2_prefix_plan;
-            engine.fast_open = avx2_prefix_open;
-            engine.lanes = &wide_lanes<32, avx2_wide_keys, avx2_lanes_ctr32>;
-        }
+        cipher.engine = skylake_core() ? skylake_engine : avx2_engine;
         break;
     case Cipher::x86_gfni:
-        engine.batches = gfni_batches;
-        engine.plan = &gfni_plan;
-        engine.fast_open = gfni_open;
-        engine.prefixes = avx2_prepare_prefixes;
-        engine.lanes = &wide_lanes<32, gfni_wide_keys, gfni_lanes_ctr32>;
+        cipher.engine = gfni_engine;
         break;
     case Cipher::x86_avx512_vbmi:
-        engine.batches = vbmi_batches;
-        engine.plan = &vbmi_plan;
-        engine.fast_open = vbmi_open;
-        engine.prefixes = avx2_prepare_prefixes;
-        engine.lanes = &wide_lanes<64, gfni_wide_keys, vbmi_lanes_ctr64>;
+        cipher.engine = vbmi_engine;
         break;
     default:
-        engine.batches = ssse3_batches;
-        engine.plan = &ssse3_plan;
+        cipher.engine = ssse3_engine;
         break;
     }
 }
 
-void setup_ghash(GcmState& state) noexcept {
-    state.ghash = state.ghash_backend == Ghash::x86_vpclmul ? vpclmul_hash : pclmul_hash;
-    pclmul_powers(state.powers.data());
+GhashFunction setup_ghash(Ghash id, GhashPowers& powers) noexcept {
+    pclmul_powers(powers.data());
+    return id == Ghash::x86_vpclmul ? vpclmul_hash : pclmul_hash;
 }
 
 } // namespace mkv::detail::arch

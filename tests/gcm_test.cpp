@@ -117,9 +117,9 @@ TEST(Gcm, RejectsInvalidBuffers) {
 
 TEST(Gcm, EnforcesLengthLimits) {
     constexpr std::uint64_t max_payload = (std::uint64_t{0xffffffff} - 1) * 16;
-    EXPECT_TRUE(detail::gcm_lengths_valid(0, max_payload));
-    EXPECT_FALSE(detail::gcm_lengths_valid(0, max_payload + 1));
-    EXPECT_FALSE(detail::gcm_lengths_valid(std::uint64_t{1} << 61, 0));
+    EXPECT_TRUE(detail::gcm::lengths_valid(0, max_payload));
+    EXPECT_FALSE(detail::gcm::lengths_valid(0, max_payload + 1));
+    EXPECT_FALSE(detail::gcm::lengths_valid(std::uint64_t{1} << 61, 0));
 }
 
 TEST(Gcm, CopiesAreIndependentOfTheirSource) {

@@ -29,8 +29,11 @@ message(STATUS "MKV Crypto: using ${mkv_arch} implementations")
 
 add_library(mkv_crypto STATIC
   src/backend.cpp
+  src/engine/ctr.cpp
   src/gcm/gcm.cpp
   src/gcm/ghash_portable.cpp
+  src/gcm/many.cpp
+  src/gcm/seal_open.cpp
   src/mkv128/key_schedule.cpp
   src/mkv128/portable.cpp)
 add_library(mkv::crypto ALIAS mkv_crypto)

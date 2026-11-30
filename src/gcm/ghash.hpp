@@ -3,9 +3,14 @@
 #define INCLUDED_GCM_GHASH_HPP_KBGPO0
 #include "mkv128/mkv128.hpp"
 
+#include <array>
 #include <cstddef>
 
 namespace mkv::detail {
+
+// H, or the powers of H for carryless-multiply implementations, in a layout
+// of their own.
+using GhashPowers = std::array<Block, 8>;
 
 // Absorbs whole 16-byte blocks into the GHASH state. powers[0] holds H; the
 // layout of further entries belongs to the implementation.

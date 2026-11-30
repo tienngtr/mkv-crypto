@@ -17,7 +17,7 @@ constexpr Block right_constant{0xd4, 0xda, 0x00, 0xf3, 0x3f, 0x11, 0xfd, 0x88,
 // constant applied to the previous right key and the right constant applied
 // to the new left key. Both inputs of a step are known together, so every
 // call of double_round computes one derivation of each.
-void expand(const Key256& key, Block* schedule, DoubleRound double_round) noexcept {
+void expand(const Key256& key, Schedule& schedule, DoubleRound double_round) noexcept {
     auto constant = [](Block value, unsigned index) {
         value.back() ^= static_cast<Byte>(index);
         return value;
