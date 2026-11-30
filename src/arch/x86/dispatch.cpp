@@ -53,7 +53,9 @@ constexpr const FastOpen* gfni_open =
 constexpr const FastOpen* vbmi_open =
     &wide_open<64, vbmi_min_blocks - 1, gfni_wide_keys, prepare_prefix, vbmi_wide_ctr64>;
 
-// Whether this is an Intel family 6 CPU with one of the given models.
+// Whether this is an Intel family 6 CPU with one of the given models. CPUID
+// traps to the hypervisor in virtual machines, costing microseconds, so the
+// callers below run it once per process.
 bool intel_model(std::span<const unsigned> models) noexcept {
     unsigned eax, ebx, ecx, edx;
     if (!__get_cpuid(0, &eax, &ebx, &ecx, &edx))
@@ -73,7 +75,8 @@ bool intel_model(std::span<const unsigned> models) noexcept {
 // Rocket Lake, Sapphire Rapids and later, and AMD Zen 4 and later.
 bool avoids_512_bit_vectors() noexcept {
     constexpr unsigned models[] = {0x55, 0x6a, 0x6c, 0x7d, 0x7e, 0x9d, 0x8c, 0x8d};
-    return intel_model(models);
+    static const bool result = intel_model(models);
+    return result;
 }
 
 // Intel cores derived from Skylake, which run byte shuffles on one port:
@@ -83,7 +86,8 @@ bool avoids_512_bit_vectors() noexcept {
 // shuffle port but are not measured.
 bool skylake_core() noexcept {
     constexpr unsigned models[] = {0x4e, 0x5e, 0x55, 0x8e, 0x9e, 0xa5, 0xa6};
-    return intel_model(models);
+    static const bool result = intel_model(models);
+    return result;
 }
 } // namespace
 

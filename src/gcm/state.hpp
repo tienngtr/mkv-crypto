@@ -53,11 +53,13 @@ struct CtrPlan {
 
 // Finds the cheapest plans by dynamic programming, preferring batches and
 // wider batches on ties, so that single blocks come last.
+// Unused batches have width 0; comparing function pointers is not a
+// constant expression for GCC with sanitizers.
 constexpr CtrPlan make_ctr_plan(const std::array<CtrBatch, 3>& batches, std::uint64_t block_cost) {
     CtrPlan plan;
     unsigned widest = 0;
     for (std::uint8_t i = 0; i < batches.size(); ++i)
-        if (batches[i].run && batches[i].width > widest) {
+        if (batches[i].width > widest) {
             widest = batches[i].width;
             plan.widest = i;
         }
@@ -67,7 +69,7 @@ constexpr CtrPlan make_ctr_plan(const std::array<CtrBatch, 3>& batches, std::uin
         best[n] = best[n - 1] + block_cost;
         std::uint8_t choice = CtrPlan::single_blocks;
         for (std::uint8_t i = 0; i < batches.size(); ++i) {
-            if (!batches[i].run)
+            if (!batches[i].width)
                 continue;
             const auto cost = batches[i].cost + best[n - std::min(n, batches[i].width)];
             if (cost < best[n] || (cost == best[n] && (choice == CtrPlan::single_blocks ||
