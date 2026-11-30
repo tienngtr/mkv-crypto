@@ -100,9 +100,13 @@ Block prepare_prefix(const Block* keys, const Iv96& nonce) noexcept {
     return cached;
 }
 
-Block ssse3_twice(const Block* constant, Block state) noexcept {
+void ssse3_twice(const Block* first, Block* states) noexcept {
+    // Two independent latency-bound chains, which the CPU overlaps.
     const auto zero = _mm_setzero_si128();
-    return save(layer<true>(layer<true>(load(state), load(*constant), zero), zero, zero));
+    auto a = layer<true>(load(states[0]), load(first[0]), zero);
+    auto b = layer<true>(load(states[1]), load(first[1]), zero);
+    states[0] = save(layer<true>(a, zero, zero));
+    states[1] = save(layer<true>(b, zero, zero));
 }
 
 Block ssse3_block(const Block* schedule, Block state) noexcept {

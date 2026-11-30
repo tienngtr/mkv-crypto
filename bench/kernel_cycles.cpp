@@ -30,6 +30,7 @@ alignas(64) std::uint32_t wide[16 * round_keys];
 alignas(64) Byte input[16 * 88], output[16 * 64];
 alignas(64) Block powers[16];
 Iv96 nonce{};
+Key256 key{};
 Block prefix{}, block{}, hash{};
 
 using Ctr = void (*)(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*,
@@ -44,11 +45,13 @@ struct Kernel {
     Ctr ctr;
     WideCtr wide_ctr;
     Ghash ghash = nullptr;
+    DoubleRound expand = nullptr;
 };
 
 // The key and data values do not matter: the kernels do the same work for
 // any input. Counter 2 avoids the slow counter-carry path. The GHASH
-// kernels absorb the 88 ciphertext blocks of a 1,400-byte packet.
+// kernels absorb the 88 ciphertext blocks of a 1,400-byte packet; the
+// expand kernels run the key schedule once.
 #if defined(__x86_64__)
 constexpr auto single_block = ssse3_block;
 constexpr Kernel kernels[] = {
@@ -64,6 +67,8 @@ constexpr Kernel kernels[] = {
     {"vbmi-wide", 64, nullptr, vbmi_wide_ctr64},
     {"pclmul", 88, nullptr, nullptr, pclmul_hash},
     {"vpclmul", 88, nullptr, nullptr, vpclmul_hash},
+    {"expand-ssse3", 1, nullptr, nullptr, nullptr, ssse3_twice},
+    {"expand-avx2", 1, nullptr, nullptr, nullptr, avx2_twice},
 };
 constexpr auto ghash_powers = pclmul_powers;
 #elif defined(__aarch64__)
@@ -73,6 +78,7 @@ constexpr Kernel kernels[] = {
     {"neon", 16, neon_prefix_ctr16, nullptr},
     {"neon-wide", 16, nullptr, neon_wide_ctr16},
     {"pmull", 88, nullptr, nullptr, pmull_hash},
+    {"expand-neon", 1, nullptr, nullptr, nullptr, neon_twice},
 };
 constexpr auto ghash_powers = pmull_powers;
 #endif
@@ -84,6 +90,8 @@ void run(const Kernel& kernel) {
         kernel.wide_ctr(wide, prefix, 2, output, input);
     else if (kernel.ghash)
         kernel.ghash(hash, powers, input, kernel.blocks);
+    else if (kernel.expand)
+        expand(key, keys, kernel.expand);
     else
         block = single_block(keys, block);
     asm volatile("" ::: "memory");

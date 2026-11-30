@@ -188,10 +188,14 @@ Block neon_prepare_prefix(const Block* keys, const Iv96& nonce) noexcept {
     return cached;
 }
 
-Block neon_twice(const Block* constant, Block state) noexcept {
+void neon_twice(const Block* first, Block* states) noexcept {
+    // Two independent latency-bound chains, which the CPU overlaps.
     const Box t;
     const auto zero = vdupq_n_u8(0);
-    return save(layer<true>(layer<true>(load(state), load(*constant), zero, t), zero, zero, t));
+    auto a = layer<true>(load(states[0]), load(first[0]), zero, t);
+    auto b = layer<true>(load(states[1]), load(first[1]), zero, t);
+    states[0] = save(layer<true>(a, zero, zero, t));
+    states[1] = save(layer<true>(b, zero, zero, t));
 }
 
 Block neon_block(const Block* schedule, Block state) noexcept {

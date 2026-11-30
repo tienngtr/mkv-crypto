@@ -142,6 +142,7 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | NEON S-box handles both zero cases with one TBX: log 0 gets separate markers in the two log tables, so h - 0xc0 indexes a 32-byte table of zero-case outputs | 239.8 to 214.0 cycles per block (−11%) | Pixel 5a (`simpleperf`) |
 | Two words per round-pair phase on NEON (`Ops::group`) | 214.0 cycles per block with Clang, against 217.9 for one word and 217.3 for four; 203.0 with GCC, against 204.5 and 215.4 | Pixel 5a |
 | NEON `Box` pins only its three constants in registers and leaves the six tables visible, so the compiler reloads them from read-only memory (load pipes) instead of spilling them | 214.0 to 210.7 cycles per block with Clang 18, 203.0 to 199.5 with GCC 16, unchanged at 208.6 with Clang 23; Clang's register copies per round pair from 50 to 40 | Pixel 5a |
+| Key schedule computes its two derivation chains together: each step's left and right derivations are independent, so `DoubleRound` takes two blocks. x86 runs them in the two lanes of one AVX2 register when available | x86 key setup (`Gcm::create`) 902 to 531 ns, expansion 3,170 to 1,526 cycles (2,159 with two SSSE3 chains); Pixel 5a key setup about 2.2 to 1.6 µs | Zen 3+, Pixel 5a |
 | Seal batches reuse the fast open context, so wide keys are built once per packet instead of in every batch | NEON seal 9.55 to 9.19 µs; GCC x86 saves about 4 cycles per block in seal batches | Pixel 5a, Zen 3+ |
 
 ## Tried and dropped

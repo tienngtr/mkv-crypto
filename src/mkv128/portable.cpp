@@ -33,8 +33,9 @@ Block round(Block input, const Block& first, const Block& second) noexcept {
 }
 } // namespace
 
-Block portable_twice(const Block* schedule, Block state) noexcept {
-    return round(round(state, schedule[0], Block{}), Block{}, Block{});
+void portable_twice(const Block* first, Block* states) noexcept {
+    for (unsigned i = 0; i < 2; ++i)
+        states[i] = round(round(states[i], first[i], Block{}), Block{}, Block{});
 }
 
 Block portable_block(const Block* schedule, Block state) noexcept {

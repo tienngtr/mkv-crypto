@@ -111,7 +111,7 @@ Ghash best_ghash() noexcept {
 
 void setup_cipher(GcmState& state, const Key256& key) noexcept {
     // Every x86 cipher uses the SSSE3 single-block path with folded keys.
-    expand(key, state.keys.data(), ssse3_twice);
+    expand(key, state.keys.data(), supported(Cipher::x86_avx2) ? avx2_twice : ssse3_twice);
     fold_box_constant(state.keys.data());
     auto& engine = state.engine;
     engine.block = ssse3_block;

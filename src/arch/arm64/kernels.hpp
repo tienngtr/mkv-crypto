@@ -12,7 +12,7 @@ namespace mkv::detail {
 
 // The NEON S-box omits the constant 0x01 output offset, so these take round
 // keys adjusted by fold_box_constant, except neon_twice for the key schedule.
-Block neon_twice(const Block*, Block) noexcept;
+void neon_twice(const Block*, Block*) noexcept;
 Block neon_block(const Block*, Block) noexcept;
 Block neon_prepare_prefix(const Block*, const Iv96&) noexcept;
 void neon_prefix_ctr16(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*,

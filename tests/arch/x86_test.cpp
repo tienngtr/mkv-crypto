@@ -22,6 +22,16 @@ TEST(X86, Ssse3KeyScheduleMatchesTcvnA13) {
             << "round key " << i;
 }
 
+TEST(X86, Avx2KeyScheduleMatchesTcvnA13) {
+    if (!backend::available(Cipher::x86_avx2))
+        GTEST_SKIP() << "AVX2 unavailable";
+    detail::Schedule keys;
+    detail::expand(hex_array<32>(tcvn::a13_key), keys.data(), detail::avx2_twice);
+    for (unsigned i = 0; i < detail::round_keys; ++i)
+        EXPECT_TRUE(same_bytes(keys[i], hex_array<16>(tcvn::a13_round_keys[i])))
+            << "round key " << i;
+}
+
 TEST(X86, Ssse3BlockWithFoldedKeysMatchesTcvnA13) {
     if (!backend::available(Cipher::x86_ssse3))
         GTEST_SKIP() << "SSSE3 unavailable";

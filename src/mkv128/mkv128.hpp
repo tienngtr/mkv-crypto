@@ -43,9 +43,10 @@ constexpr Byte box(Byte x) {
 constexpr unsigned round_keys = 19;
 using Schedule = std::array<Block, round_keys>;
 
-// Applies two rounds keyed by (*first, zero, zero, zero) to a block. The key
-// schedule uses it, so implementations may pass a faster equivalent.
-using DoubleRound = Block (*)(const Block* first, Block) noexcept;
+// Applies two rounds keyed by (first[i], zero, zero, zero) to states[i] for
+// i = 0 and 1. The key schedule uses it for two independent derivations at
+// a time, so implementations may pass a faster equivalent that overlaps them.
+using DoubleRound = void (*)(const Block* first, Block* states) noexcept;
 using BlockFunction = Block (*)(const Block* schedule, Block) noexcept;
 
 void expand(const Key256& key, Block* schedule, DoubleRound double_round) noexcept;
@@ -58,7 +59,7 @@ inline void fold_box_constant(Block* keys) noexcept {
         for (auto& byte : keys[round])
             byte ^= 1;
 }
-Block portable_twice(const Block*, Block) noexcept;
+void portable_twice(const Block*, Block*) noexcept;
 Block portable_block(const Block* schedule, Block) noexcept;
 
 inline Block xor_block(Block left, const Block& right) noexcept {

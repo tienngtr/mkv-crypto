@@ -9,7 +9,9 @@ namespace mkv::detail {
 
 // The SIMD S-boxes omit the constant 0x01 output offset of the S-box, so
 // their round keys absorb it; see fold_box_constant.
-Block ssse3_twice(const Block*, Block) noexcept;
+void ssse3_twice(const Block*, Block*) noexcept;
+// The same for both derivations at once in one 256-bit register.
+void avx2_twice(const Block*, Block*) noexcept;
 Block ssse3_block(const Block*, Block) noexcept;
 
 // Prefix shared by the cached counter kernels. The counter kernels store
