@@ -39,6 +39,17 @@ pinned to CPU 7), with `arm64-pmull`:
 | `arm64-neon` | 9.19 µs | 9.18 µs | 214 cycles per block (`neon-wide`); a single block costs about 1,000 |
 | `portable` | 1,102 µs | 1,096 µs | |
 
+On the macOS runner's Apple M1 (virtual, 3 vCPUs, unpinned), benchmark run
+46347872969 at `622b25a`, with `arm64-pmull`. Trials of the same case
+varied by up to three times, so the fastest trial is shown next to the
+median; use these only to rank backends within the run:
+
+| Cipher | Seal, median (fastest) | Open, median (fastest) | 256 KiB seal, fastest |
+|---|---|---|---|
+| `arm64-neon` | 4.65 µs (3.89) | 6.54 µs (4.98) | 424 MiB/s |
+| `portable` | 832 µs | 1,247 µs | 1.6 MiB/s |
+| OpenSSL AES-256-GCM, 1,200 B | 0.46 µs | 0.37 µs | 4.1 GiB/s (median) |
+
 ## Hardware levels
 
 Runtime dispatch picks a backend for each CPU, so every level ships in one
