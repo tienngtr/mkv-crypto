@@ -34,7 +34,11 @@ constexpr auto portable_plan = make_ctr_plan(portable_batches, 100);
 void setup_portable(const Key256& key, CipherState& state) noexcept {
     expand(key, state.keys, portable_twice);
     portable_prepare(state.keys);
-    state.engine = {.block = portable_block, .batches = portable_batches, .plan = &portable_plan};
+    state.engine = {
+        .block = portable_block,
+        .batches = portable_batches,
+        .plan = &portable_plan,
+    };
 }
 
 } // namespace mkv::detail

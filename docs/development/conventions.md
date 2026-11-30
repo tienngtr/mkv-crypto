@@ -17,6 +17,11 @@ git ls-files -z -- '*.cpp' '*.hpp' '*.inc' | xargs -0 clang-format --dry-run --W
 git ls-files -z -- '*.cpp' '*.hpp' '*.inc' | xargs -0 clang-format -i
 ```
 
+End a braced initializer list that does not fit on one line, such as an
+engine's designated initializers, with a trailing comma. clang-format then
+puts one element per line at the normal indent instead of aligning them
+with the opening brace.
+
 CI checks formatting with the clang-format version pinned in the
 [CI workflow](../../.github/workflows/ci.yml). If another version formats
 differently, follow CI and update the pin when moving to a newer release.

@@ -76,44 +76,36 @@ constexpr LaneBatch gfni_lanes{.width = 32, .wide_keys = gfni_wide_keys, .run = 
 constexpr LaneBatch vbmi_lanes{.width = 64, .wide_keys = gfni_wide_keys, .run = vbmi_lanes_ctr64};
 
 // The engines. Every x86 cipher uses the SSSE3 single-block path.
-constexpr CipherEngine ssse3_engine{.block = ssse3_block,
-                                    .batches = ssse3_batches,
-                                    .plan = &ssse3_plan,
-                                    .prefix = prepare_prefix,
-                                    .wide = &ssse3_wide,
-                                    .lanes = &ssse3_lanes};
-constexpr CipherEngine avx2_engine{.block = ssse3_block,
-                                   .batches = avx2_batches,
-                                   .plan = &avx2_plan,
-                                   .prefix = prepare_prefix,
-                                   .prefixes = avx2_prepare_prefixes,
-                                   .wide = &avx2_wide,
-                                   .lanes = &avx2_lanes,
-                                   .fast_open = true};
-constexpr CipherEngine skylake_engine{.block = ssse3_block,
-                                      .batches = skylake_batches,
-                                      .plan = &skylake_plan,
-                                      .prefix = prepare_prefix,
-                                      .prefixes = avx2_prepare_prefixes,
-                                      .wide = &skylake_wide,
-                                      .lanes = &skylake_lanes,
-                                      .fast_open = true};
-constexpr CipherEngine gfni_engine{.block = ssse3_block,
-                                   .batches = gfni_batches,
-                                   .plan = &gfni_plan,
-                                   .prefix = prepare_prefix,
-                                   .prefixes = avx2_prepare_prefixes,
-                                   .wide = &gfni_wide,
-                                   .lanes = &gfni_lanes,
-                                   .fast_open = true};
-constexpr CipherEngine vbmi_engine{.block = ssse3_block,
-                                   .batches = vbmi_batches,
-                                   .plan = &vbmi_plan,
-                                   .prefix = prepare_prefix,
-                                   .prefixes = avx2_prepare_prefixes,
-                                   .wide = &vbmi_wide,
-                                   .lanes = &vbmi_lanes,
-                                   .fast_open = true};
+constexpr CipherEngine ssse3_engine{
+    .block = ssse3_block,
+    .batches = ssse3_batches,
+    .plan = &ssse3_plan,
+    .prefix = prepare_prefix,
+    .wide = &ssse3_wide,
+    .lanes = &ssse3_lanes,
+};
+
+// The AVX2 kernels and those built on them, which also prepare several
+// prefixes at once and take E(J0) from their wide batch when opening.
+constexpr CipherEngine avx2_family_engine(const CtrBatches& batches, const CtrPlan& plan,
+                                          const WideBatch& wide, const LaneBatch& lanes) {
+    return {
+        .block = ssse3_block,
+        .batches = batches,
+        .plan = &plan,
+        .prefix = prepare_prefix,
+        .prefixes = avx2_prepare_prefixes,
+        .wide = &wide,
+        .lanes = &lanes,
+        .fast_open = true,
+    };
+}
+
+constexpr auto avx2_engine = avx2_family_engine(avx2_batches, avx2_plan, avx2_wide, avx2_lanes);
+constexpr auto skylake_engine =
+    avx2_family_engine(skylake_batches, skylake_plan, skylake_wide, skylake_lanes);
+constexpr auto gfni_engine = avx2_family_engine(gfni_batches, gfni_plan, gfni_wide, gfni_lanes);
+constexpr auto vbmi_engine = avx2_family_engine(vbmi_batches, vbmi_plan, vbmi_wide, vbmi_lanes);
 
 #if defined(_MSC_VER)
 // MSVC and clang-cl have no __builtin_cpu_supports or <cpuid.h>. Like

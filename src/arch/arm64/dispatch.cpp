@@ -104,14 +104,16 @@ constexpr LaneBatch neon_lanes{.width = 16, .wide_keys = K::wide_keys, .run = K:
 
 template <class K>
 constexpr CipherEngine neon_engine(const CtrBatches& batches, const CtrPlan& plan) {
-    return {.block = K::block,
-            .batches = batches,
-            .plan = &plan,
-            .prefix = K::prepare_prefix,
-            .prefixes = K::prepare_prefixes,
-            .wide = &neon_wide<K>,
-            .lanes = &neon_lanes<K>,
-            .fast_open = true};
+    return {
+        .block = K::block,
+        .batches = batches,
+        .plan = &plan,
+        .prefix = K::prepare_prefix,
+        .prefixes = K::prepare_prefixes,
+        .wide = &neon_wide<K>,
+        .lanes = &neon_lanes<K>,
+        .fast_open = true,
+    };
 }
 
 constexpr auto armv8_engine = neon_engine<armv8::Kernels>(armv8_batches, armv8_plan);
