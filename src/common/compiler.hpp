@@ -9,13 +9,18 @@
 #include <cstdint>
 #include <cstring>
 
+// MKV_INLINE forces inlining of a function; MKV_INLINE_LAMBDA goes after a
+// lambda's parameter list to do the same for it.
 #if defined(__GNUC__) || defined(__clang__)
 #define MKV_GNU_COMPATIBLE 1
 #define MKV_INLINE inline __attribute__((always_inline))
+#define MKV_INLINE_LAMBDA __attribute__((always_inline))
 #elif defined(_MSC_VER)
 #define MKV_INLINE __forceinline
+#define MKV_INLINE_LAMBDA
 #else
 #define MKV_INLINE inline
+#define MKV_INLINE_LAMBDA
 #endif
 
 // Fully unrolls the next loop, so that array indices become constants and

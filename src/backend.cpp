@@ -15,38 +15,40 @@ bool available(Ghash ghash) noexcept {
 }
 
 std::string_view name(Cipher cipher) noexcept {
+    using enum Cipher;
     switch (cipher) {
-    case Cipher::automatic:
+    case automatic:
         return "automatic";
-    case Cipher::portable:
+    case portable:
         return "portable";
-    case Cipher::x86_ssse3:
+    case x86_ssse3:
         return "x86-ssse3";
-    case Cipher::x86_avx2:
+    case x86_avx2:
         return "x86-avx2";
-    case Cipher::x86_gfni:
+    case x86_gfni:
         return "x86-gfni";
-    case Cipher::x86_avx512_vbmi:
+    case x86_avx512_vbmi:
         return "x86-avx512-vbmi";
-    case Cipher::arm64_neon:
+    case arm64_neon:
         return "arm64-neon";
-    case Cipher::arm64_neon_sha3:
+    case arm64_neon_sha3:
         return "arm64-neon-sha3";
     }
     return "unknown";
 }
 
 std::string_view name(Ghash ghash) noexcept {
+    using enum Ghash;
     switch (ghash) {
-    case Ghash::automatic:
+    case automatic:
         return "automatic";
-    case Ghash::portable:
+    case portable:
         return "portable";
-    case Ghash::x86_pclmul:
+    case x86_pclmul:
         return "x86-pclmul";
-    case Ghash::x86_vpclmul:
+    case x86_vpclmul:
         return "x86-vpclmul";
-    case Ghash::arm64_pmull:
+    case arm64_pmull:
         return "arm64-pmull";
     }
     return "unknown";

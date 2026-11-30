@@ -58,10 +58,10 @@ Block nonce_prefix(const Block*, const detail::Iv96& nonce) noexcept {
 }
 
 template <unsigned Rounds, unsigned Width, unsigned Tail>
-constexpr detail::FastOpen fast_open{.width = Width,
-                                     .batch_tail_blocks = Tail,
-                                     .wide_keys = aes_wide_keys<Rounds>,
-                                     .run = aes_wide_run<Rounds, Width>};
+constexpr detail::WideBatch wide{.width = Width,
+                                 .batch_tail_blocks = Tail,
+                                 .wide_keys = aes_wide_keys<Rounds>,
+                                 .run = aes_wide_run<Rounds, Width>};
 
 Block fake_prefix(const Block*, const detail::Iv96&) noexcept { return Block{}; }
 
@@ -137,11 +137,13 @@ template <unsigned Rounds> detail::CipherEngine engine(Layout layout) {
         engine.batches = fast_open_batches<Rounds>;
         engine.plan = &plan<fast_open_batches<Rounds>>;
         engine.prefix = nonce_prefix;
-        engine.fast_open = &fast_open<Rounds, 4, 1>;
+        engine.wide = &wide<Rounds, 4, 1>;
+        engine.fast_open = true;
         break;
     case Layout::fast_open_narrow:
         engine.prefix = nonce_prefix;
-        engine.fast_open = &fast_open<Rounds, 2, 0>;
+        engine.wide = &wide<Rounds, 2, 0>;
+        engine.fast_open = true;
         break;
     }
     return engine;
@@ -185,7 +187,8 @@ TEST(GcmAes, TestAesMatchesFips197) {
     for (unsigned i = 0; i < 3; ++i) {
         aes::Schedule schedule;
         ASSERT_TRUE(aes::expand(std::span<const Byte>(key).first(16 + 8 * i), schedule));
-        EXPECT_TRUE(same_bytes(aes::encrypt(schedule, plaintext), hex_array<16>(expected[i])))
+        EXPECT_TRUE(
+            std::ranges::equal(aes::encrypt(schedule, plaintext), hex_array<16>(expected[i])))
             << "AES-" << 128 + 64 * i;
     }
 }
@@ -213,12 +216,12 @@ void expect_vectors(std::span<const AesGcmVector> vectors) {
             if (vector.valid) {
                 const auto sealed = detail::gcm::seal(*state, nonce, pt, output, associated);
                 ASSERT_TRUE(sealed.has_value()) << vector.name << ", " << label;
-                EXPECT_TRUE(same_bytes(output, ct)) << vector.name << ", " << label;
+                EXPECT_TRUE(std::ranges::equal(output, ct)) << vector.name << ", " << label;
                 EXPECT_EQ(*sealed, tag) << vector.name << ", " << label;
                 out.fill(0xa5);
                 EXPECT_TRUE(detail::gcm::open(*state, nonce, ct, output, tag, associated))
                     << vector.name << ", " << label;
-                EXPECT_TRUE(same_bytes(output, pt)) << vector.name << ", " << label;
+                EXPECT_TRUE(std::ranges::equal(output, pt)) << vector.name << ", " << label;
             } else {
                 EXPECT_FALSE(detail::gcm::open(*state, nonce, ct, output, tag, associated))
                     << vector.name << ", " << label;
@@ -261,10 +264,10 @@ TEST(GcmAes, BatchedEnginesMatchBlockEngineOnLongRecords) {
             const auto got = std::span<Byte>(output).first(size);
             EXPECT_EQ(detail::gcm::seal(*state, nonce, message, got, associated), expected_tag)
                 << label << ", size " << size;
-            EXPECT_TRUE(same_bytes(got, want)) << label << ", size " << size;
+            EXPECT_TRUE(std::ranges::equal(got, want)) << label << ", size " << size;
             EXPECT_TRUE(detail::gcm::open(*state, nonce, want, got, *expected_tag, associated))
                 << label << ", size " << size;
-            EXPECT_TRUE(same_bytes(got, message)) << label << ", size " << size;
+            EXPECT_TRUE(std::ranges::equal(got, message)) << label << ", size " << size;
         });
     }
 }

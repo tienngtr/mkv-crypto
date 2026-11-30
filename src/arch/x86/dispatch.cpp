@@ -46,17 +46,23 @@ constexpr auto skylake_plan = make_ctr_plan(skylake_batches, 578);
 constexpr auto gfni_plan = make_ctr_plan(gfni_batches, 725);
 constexpr auto vbmi_plan = make_ctr_plan(vbmi_batches, 725);
 
-// Wide-key batches for opening and for every batch of their width, and lane
-// batches for several packets. Final fast open runs of up to
-// batch_tail_blocks blocks use single blocks.
-constexpr FastOpen avx2_open{
+// Wide-key batches and lane batches for several packets. Final fast open
+// runs of up to batch_tail_blocks blocks use single blocks. SSSE3 keeps a
+// separate E(J0) block for opening: its batch costs five single blocks, so
+// taking E(J0) from it would make rejecting forgeries of over 512 bytes
+// three times slower.
+constexpr WideBatch ssse3_wide{
+    .width = 16, .batch_tail_blocks = 4, .wide_keys = ssse3_wide_keys, .run = ssse3_wide_ctr16};
+constexpr WideBatch avx2_wide{
     .width = 32, .batch_tail_blocks = 3, .wide_keys = avx2_wide_keys, .run = avx2_wide_ctr32};
-constexpr FastOpen skylake_open{
+constexpr WideBatch skylake_wide{
     .width = 32, .batch_tail_blocks = 3, .wide_keys = avx2_wide_keys, .run = skylake_wide_ctr32};
-constexpr FastOpen gfni_open{
+constexpr WideBatch gfni_wide{
     .width = 32, .batch_tail_blocks = 3, .wide_keys = gfni_wide_keys, .run = gfni_wide_ctr32};
-constexpr FastOpen vbmi_open{
+constexpr WideBatch vbmi_wide{
     .width = 64, .batch_tail_blocks = 2, .wide_keys = gfni_wide_keys, .run = vbmi_wide_ctr64};
+constexpr LaneBatch ssse3_lanes{
+    .width = 16, .wide_keys = ssse3_wide_keys, .run = ssse3_lanes_ctr16};
 constexpr LaneBatch avx2_lanes{.width = 32, .wide_keys = avx2_wide_keys, .run = avx2_lanes_ctr32};
 constexpr LaneBatch skylake_lanes{
     .width = 32, .wide_keys = avx2_wide_keys, .run = skylake_lanes_ctr32};
@@ -64,36 +70,44 @@ constexpr LaneBatch gfni_lanes{.width = 32, .wide_keys = gfni_wide_keys, .run = 
 constexpr LaneBatch vbmi_lanes{.width = 64, .wide_keys = gfni_wide_keys, .run = vbmi_lanes_ctr64};
 
 // The engines. Every x86 cipher uses the SSSE3 single-block path.
-constexpr CipherEngine ssse3_engine{
-    .block = ssse3_block, .batches = ssse3_batches, .plan = &ssse3_plan, .prefix = prepare_prefix};
+constexpr CipherEngine ssse3_engine{.block = ssse3_block,
+                                    .batches = ssse3_batches,
+                                    .plan = &ssse3_plan,
+                                    .prefix = prepare_prefix,
+                                    .wide = &ssse3_wide,
+                                    .lanes = &ssse3_lanes};
 constexpr CipherEngine avx2_engine{.block = ssse3_block,
                                    .batches = avx2_batches,
                                    .plan = &avx2_plan,
                                    .prefix = prepare_prefix,
                                    .prefixes = avx2_prepare_prefixes,
-                                   .fast_open = &avx2_open,
-                                   .lanes = &avx2_lanes};
+                                   .wide = &avx2_wide,
+                                   .lanes = &avx2_lanes,
+                                   .fast_open = true};
 constexpr CipherEngine skylake_engine{.block = ssse3_block,
                                       .batches = skylake_batches,
                                       .plan = &skylake_plan,
                                       .prefix = prepare_prefix,
                                       .prefixes = avx2_prepare_prefixes,
-                                      .fast_open = &skylake_open,
-                                      .lanes = &skylake_lanes};
+                                      .wide = &skylake_wide,
+                                      .lanes = &skylake_lanes,
+                                      .fast_open = true};
 constexpr CipherEngine gfni_engine{.block = ssse3_block,
                                    .batches = gfni_batches,
                                    .plan = &gfni_plan,
                                    .prefix = prepare_prefix,
                                    .prefixes = avx2_prepare_prefixes,
-                                   .fast_open = &gfni_open,
-                                   .lanes = &gfni_lanes};
+                                   .wide = &gfni_wide,
+                                   .lanes = &gfni_lanes,
+                                   .fast_open = true};
 constexpr CipherEngine vbmi_engine{.block = ssse3_block,
                                    .batches = vbmi_batches,
                                    .plan = &vbmi_plan,
                                    .prefix = prepare_prefix,
                                    .prefixes = avx2_prepare_prefixes,
-                                   .fast_open = &vbmi_open,
-                                   .lanes = &vbmi_lanes};
+                                   .wide = &vbmi_wide,
+                                   .lanes = &vbmi_lanes,
+                                   .fast_open = true};
 
 // Whether this is an Intel family 6 CPU with one of the given models. CPUID
 // traps to the hypervisor in virtual machines, costing microseconds, so the

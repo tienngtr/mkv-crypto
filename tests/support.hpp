@@ -9,6 +9,7 @@
 #include <mkv/backend.hpp>
 #include <mkv/gcm.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <optional>
@@ -35,16 +36,6 @@ template <std::size_t N> std::array<Byte, N> hex_array(std::string_view input) {
     std::array<Byte, N> out{};
     hex(input, out);
     return out;
-}
-
-template <class A, class B> bool same_bytes(const A& a, const B& b) {
-    const std::span<const Byte> left(a), right(b);
-    if (left.size() != right.size())
-        return false;
-    for (std::size_t i = 0; i < left.size(); ++i)
-        if (left[i] != right[i])
-            return false;
-    return true;
 }
 
 // A readable label for failure messages, such as "x86-avx2+x86-pclmul".

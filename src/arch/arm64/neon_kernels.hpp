@@ -24,11 +24,11 @@ MKV_INLINE Vector load(const Block& block) { return vld1q_u8(block.data()); }
 // periods (indices 0..31), and the S-box outputs for the zero cases indexed
 // by h + 0x2b: inverse(a) at 13 log a when b is zero, and inverse(b) << 4 at
 // 16 + log b when a is zero.
-struct ZeroTables {
+struct NeonTables {
     Block log1{}, log13{};
     Byte exp1[32]{}, exp11[32]{}, zero[32]{};
 
-    constexpr ZeroTables() {
+    constexpr NeonTables() {
         log1 = box_tables.log1;
         log1[0] = 0xd5;
         log13 = box_tables.log13;
@@ -45,7 +45,7 @@ struct ZeroTables {
     }
 };
 
-alignas(16) constexpr ZeroTables zero_tables{};
+alignas(16) constexpr NeonTables neon_tables{};
 
 // The S-box tables and constants. The empty asm hides the constants from the
 // compiler so that it keeps them in registers instead of re-materializing
@@ -58,10 +58,10 @@ struct Box {
     uint8x16x2_t exp1, exp11, zero;
 
     MKV_INLINE Box()
-        : log1(load(zero_tables.log1)), log11(load(box_tables.log11)),
-          log13(load(zero_tables.log13)), mask(vdupq_n_u8(15)), reduction(vdupq_n_u8(0x2b)),
-          exp1(vld1q_u8_x2(zero_tables.exp1)), exp11(vld1q_u8_x2(zero_tables.exp11)),
-          zero(vld1q_u8_x2(zero_tables.zero)) {
+        : log1(load(neon_tables.log1)), log11(load(box_tables.log11)),
+          log13(load(neon_tables.log13)), mask(vdupq_n_u8(15)), reduction(vdupq_n_u8(0x2b)),
+          exp1(vld1q_u8_x2(neon_tables.exp1)), exp11(vld1q_u8_x2(neon_tables.exp11)),
+          zero(vld1q_u8_x2(neon_tables.zero)) {
         asm("" : "+w"(mask), "+w"(reduction));
     }
 };

@@ -3,29 +3,49 @@
 #define INCLUDED_ARCH_PREFIX_PLANES_HPP_q7RcWm
 // The cached-prefix CTR kernel shared by the SIMD backends of every
 // architecture. Everything is inlined into one function per backend: word
-// indices are compile-time constants, and an Ops object holds the tables
-// and constants that its S-box keeps in registers for the whole batch.
-//
-// Ops provides:
-// - Vector, width (lanes) and xtime_offset (whether xtime returns
-//   x * f ^ 0x2b instead of x * f);
-// - static byte, key (broadcast of one wide key word), spread_key (the 16
-//   words of key ^ offset with each byte replicated), add (bytewise),
-//   load_lanes, carry_plane, unpack (the low or high halves of two vectors
-//   interleaved in units of 1, 2, 4 or 8 bytes), store_row, xor_row and
-//   load_row (the inverse of store_row);
-// - operator ^ on Vector;
-// - member substitute (the S-box without its 0x01 output offset) and xtime;
-// - optionally group, the number of words that round_pair interleaves
-//   (1, 2 or 4; default 4);
-// - optionally static xor3 (a three-way XOR in one instruction) and member
-//   xtime_xor (s ^ xtime(f)). With xor3, MixWords also adds the next round
-//   key, so that every output is one xor3 of three inputs.
+// indices are compile-time constants, and an Ops object (see PlaneOps)
+// holds the tables and constants that its S-box keeps in registers for the
+// whole batch.
 #include "common/compiler.hpp"
 #include "engine/engine.hpp"
 #include "mkv128/mkv128.hpp"
 
+#include <concepts>
+
 namespace mkv::detail {
+
+// The operations a SIMD backend provides to the kernel, on vectors of width
+// lanes of one byte each.
+template <class Ops>
+concept PlaneOps = requires(const Ops& ops, typename Ops::Vector v, const Block& block,
+                            const WideKey* key, WideKey* wide, Byte* out, const Byte* in) {
+    { Ops::width } -> std::convertible_to<unsigned>;
+    // Whether xtime returns x * f ^ 0x2b instead of x * f.
+    { Ops::xtime_offset } -> std::convertible_to<bool>;
+    // A byte in every lane, and the broadcast of one wide key word.
+    { Ops::byte(0) } -> std::same_as<typename Ops::Vector>;
+    { Ops::key(key) } -> std::same_as<typename Ops::Vector>;
+    // The 16 words of key ^ offset with each byte replicated.
+    Ops::spread_key(block, block, wide);
+    { Ops::add(v, v) } -> std::same_as<typename Ops::Vector>;
+    { v ^ v } -> std::convertible_to<typename Ops::Vector>;
+    { Ops::load_lanes(in) } -> std::same_as<typename Ops::Vector>;
+    // high + 1 in lanes where byte0 wrapped around below low, high elsewhere.
+    { Ops::carry_plane(v, v, 0u) } -> std::same_as<typename Ops::Vector>;
+    // The low or high halves of two vectors interleaved in units of 1, 2,
+    // 4 or 8 bytes.
+    { Ops::template unpack<1, false>(v, v) } -> std::same_as<typename Ops::Vector>;
+    // One output row of 16 bytes per 128-bit part; load_row is the inverse
+    // of store_row.
+    Ops::store_row(out, v);
+    Ops::xor_row(out, in, v);
+    { Ops::load_row(in) } -> std::same_as<typename Ops::Vector>;
+    // The S-box without its 0x01 output offset, and the LFSR step.
+    { ops.substitute(v) } -> std::same_as<typename Ops::Vector>;
+    { ops.xtime(v) } -> std::same_as<typename Ops::Vector>;
+    // Optional: group, the number of words that round_pair interleaves (1,
+    // 2 or 4; default 4), and xor3 with xtime_xor (see HasXor3).
+};
 
 // LFSR state offset left by xtime(f) = x * f ^ 0x2b after the four steps of
 // one word; the second key of each round pair absorbs it.
@@ -60,7 +80,7 @@ inline constexpr Block lfsr_offset_key = [] {
 
 // Fills wide with the replicated round keys, folding in the LFSR offset if
 // the backend's xtime leaves one.
-template <class Ops> MKV_INLINE void make_wide_keys(const Block* keys, WideKey* wide) noexcept {
+template <PlaneOps Ops> MKV_INLINE void make_wide_keys(const Block* keys, WideKey* wide) noexcept {
     constexpr Block zero{};
     MKV_UNROLL
     for (unsigned r = 0; r < round_keys; ++r)
@@ -68,8 +88,10 @@ template <class Ops> MKV_INLINE void make_wide_keys(const Block* keys, WideKey* 
                         wide + 16 * r);
 }
 
-// Whether Ops has xor3 and xtime_xor. A plain form for the others: wrapping
-// the plain XORs in helpers changed GCC's x86 code and cost 2% there.
+// Whether Ops has xor3 (a three-way XOR in one instruction) and xtime_xor
+// (s ^ xtime(f)). With them, MixWords also adds the next round key, so that
+// every output is one xor3 of three inputs. The others use plain XORs:
+// wrapping those in helpers changed GCC's x86 code and cost 2% there.
 template <class Ops>
 concept HasXor3 = requires(const Ops& ops, typename Ops::Vector v) {
     Ops::xor3(v, v, v);
@@ -130,16 +152,18 @@ MKV_INLINE void round_pair(const Ops& ops, typename Ops::Vector* state, const Wi
 }
 
 // Words per round_pair call: Ops::group if given, else all four.
-template <class Ops> constexpr unsigned words_per_group = 4;
-template <class Ops>
-    requires requires { Ops::group; }
-constexpr unsigned words_per_group<Ops> = Ops::group;
+template <class Ops> consteval unsigned words_per_group() {
+    if constexpr (requires { Ops::group; })
+        return Ops::group;
+    else
+        return 4;
+}
 
 // A full round pair in groups of words_per_group words.
 template <class Ops, bool Keyed = false, unsigned First = 0>
 MKV_INLINE void round_pairs(const Ops& ops, typename Ops::Vector* state, const WideKey* keys) {
     if constexpr (First < 4) {
-        constexpr unsigned last = First + words_per_group<Ops>;
+        constexpr unsigned last = First + words_per_group<Ops>();
         round_pair<Ops, First, last, Keyed>(ops, state, keys);
         round_pairs<Ops, Keyed, last>(ops, state, keys);
     }
@@ -265,7 +289,7 @@ MKV_INLINE void prefix_rounds(const Ops& ops, const WideKey* keys,
 }
 
 // Ops::width counter blocks of one nonce from its cached prefix.
-template <class Ops>
+template <PlaneOps Ops>
 MKV_INLINE void prefix_ctr(const Ops& ops, const WideKey* keys, const Block& prefix,
                            std::uint32_t counter, Byte* out, const Byte* in) {
     typename Ops::Vector state[16];
@@ -289,7 +313,7 @@ MKV_INLINE void prefix_ctr(const Ops& ops, const WideKey* keys, const Block& pre
 // packets: block i is the counter block with counters[i] of the nonce whose
 // cached prefix is prefixes[i]. The transpose that turns planes into rows is
 // its own inverse, so it also turns the prefixes into planes.
-template <class Ops>
+template <PlaneOps Ops>
 MKV_INLINE void lanes_ctr(const Ops& ops, const WideKey* keys, const Block* prefixes,
                           const std::uint32_t* counters, Byte* out) {
     typename Ops::Vector planes[16], scratch[16], state[16];
@@ -317,7 +341,7 @@ MKV_INLINE void lanes_ctr(const Ops& ops, const WideKey* keys, const Block* pref
 
 // The engine entry points: from expanded round keys (replicated per call
 // and wiped afterwards), or from wide keys prepared once per packet.
-template <class Ops>
+template <PlaneOps Ops>
 MKV_INLINE void prefix_ctr_from_keys(const Block* keys, const Block& prefix, std::uint32_t counter,
                                      Byte* out, const Byte* in) {
     alignas(64) WideKey wide[wide_key_words];

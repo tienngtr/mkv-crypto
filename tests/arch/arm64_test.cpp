@@ -33,7 +33,7 @@ TEST(Arm64, NeonKeyScheduleMatchesTcvnA13) {
         detail::Schedule keys;
         detail::expand(hex_array<32>(tcvn::a13_key), keys, set.twice);
         for (unsigned i = 0; i < detail::round_keys; ++i)
-            EXPECT_TRUE(same_bytes(keys[i], hex_array<16>(tcvn::a13_round_keys[i])))
+            EXPECT_TRUE(std::ranges::equal(keys[i], hex_array<16>(tcvn::a13_round_keys[i])))
                 << "round key " << i;
     });
 }
@@ -44,7 +44,7 @@ TEST(Arm64, NeonBlockWithFoldedKeysMatchesTcvnA13) {
         detail::expand(hex_array<32>(tcvn::a13_key), keys, set.twice);
         detail::fold_box_constant(keys);
         const auto ciphertext = set.block(keys.data(), hex_array<16>(tcvn::a13_plaintext));
-        EXPECT_TRUE(same_bytes(ciphertext, hex_array<16>(tcvn::a13_ciphertext)));
+        EXPECT_TRUE(std::ranges::equal(ciphertext, hex_array<16>(tcvn::a13_ciphertext)));
     });
 }
 
@@ -64,7 +64,8 @@ TEST(Arm64, NeonPrefixesMatchPreparePrefix) {
             std::array<Block, 9> prefixes{};
             set.prepare_prefixes(keys.data(), nonces.data(), prefixes.data(), count);
             for (unsigned k = 0; k < count; ++k)
-                EXPECT_TRUE(same_bytes(prefixes[k], set.prepare_prefix(keys.data(), nonces[k])))
+                EXPECT_TRUE(
+                    std::ranges::equal(prefixes[k], set.prepare_prefix(keys.data(), nonces[k])))
                     << count << " nonces, nonce " << k;
         }
     });
@@ -110,7 +111,7 @@ TEST(Arm64, NeonSmallCtrMatchesPortableBlocks) {
                                                            detail::counter_block(nonce, first + i));
                     for (unsigned j = 0; j < 16; ++j)
                         expected[j] ^= input[16 * i + j];
-                    EXPECT_TRUE(same_bytes(expected, std::span(output).subspan(16 * i, 16)))
+                    EXPECT_TRUE(std::ranges::equal(expected, std::span(output).subspan(16 * i, 16)))
                         << kernel.width << " blocks, counter " << first << ", lane " << i;
                 }
             }
@@ -142,7 +143,7 @@ TEST(Arm64, NeonCtrLanesMatchPortableBlocks) {
                 for (unsigned i = 0; i < 16; ++i) {
                     const auto expected = detail::portable_block(
                         canonical.data(), detail::counter_block(nonce, first + i));
-                    EXPECT_TRUE(same_bytes(expected, std::span(output).subspan(16 * i, 16)))
+                    EXPECT_TRUE(std::ranges::equal(expected, std::span(output).subspan(16 * i, 16)))
                         << (from_wide ? "wide keys" : "round keys") << ", counter " << first
                         << ", lane " << i;
                 }

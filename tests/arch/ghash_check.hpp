@@ -31,7 +31,7 @@ void expect_ghash_matches_portable(const char* label, Powers powers_function, Ha
         const unsigned first = blocks / 3;
         hash(got, powers.data(), data.data(), first);
         hash(got, powers.data(), data.data() + 16 * first, blocks - first);
-        EXPECT_TRUE(same_bytes(got, expected)) << label << ", " << blocks << " blocks";
+        EXPECT_TRUE(std::ranges::equal(got, expected)) << label << ", " << blocks << " blocks";
     }
 }
 

@@ -18,7 +18,7 @@ TEST(X86, Ssse3KeyScheduleMatchesTcvnA13) {
     detail::Schedule keys;
     detail::expand(hex_array<32>(tcvn::a13_key), keys, detail::ssse3_twice);
     for (unsigned i = 0; i < detail::round_keys; ++i)
-        EXPECT_TRUE(same_bytes(keys[i], hex_array<16>(tcvn::a13_round_keys[i])))
+        EXPECT_TRUE(std::ranges::equal(keys[i], hex_array<16>(tcvn::a13_round_keys[i])))
             << "round key " << i;
 }
 
@@ -28,7 +28,7 @@ TEST(X86, Avx2KeyScheduleMatchesTcvnA13) {
     detail::Schedule keys;
     detail::expand(hex_array<32>(tcvn::a13_key), keys, detail::avx2_twice);
     for (unsigned i = 0; i < detail::round_keys; ++i)
-        EXPECT_TRUE(same_bytes(keys[i], hex_array<16>(tcvn::a13_round_keys[i])))
+        EXPECT_TRUE(std::ranges::equal(keys[i], hex_array<16>(tcvn::a13_round_keys[i])))
             << "round key " << i;
 }
 
@@ -39,7 +39,7 @@ TEST(X86, Ssse3BlockWithFoldedKeysMatchesTcvnA13) {
     detail::expand(hex_array<32>(tcvn::a13_key), keys, detail::ssse3_twice);
     detail::fold_box_constant(keys);
     const auto ciphertext = detail::ssse3_block(keys.data(), hex_array<16>(tcvn::a13_plaintext));
-    EXPECT_TRUE(same_bytes(ciphertext, hex_array<16>(tcvn::a13_ciphertext)));
+    EXPECT_TRUE(std::ranges::equal(ciphertext, hex_array<16>(tcvn::a13_ciphertext)));
 }
 
 TEST(X86, ClmulGhashMatchesPortable) {
@@ -66,7 +66,8 @@ TEST(X86, Avx2PrefixesMatchPreparePrefix) {
         std::array<Block, 9> prefixes{};
         detail::avx2_prepare_prefixes(keys.data(), nonces.data(), prefixes.data(), count);
         for (unsigned k = 0; k < count; ++k)
-            EXPECT_TRUE(same_bytes(prefixes[k], detail::prepare_prefix(keys.data(), nonces[k])))
+            EXPECT_TRUE(
+                std::ranges::equal(prefixes[k], detail::prepare_prefix(keys.data(), nonces[k])))
                 << count << " nonces, nonce " << k;
     }
 }
@@ -119,7 +120,7 @@ TEST(X86, CtrLanesMatchPortableBlocks) {
             for (unsigned i = 0; i < kernel.width; ++i) {
                 const auto expected = detail::portable_block(
                     canonical.data(), detail::counter_block(nonce, first + i));
-                EXPECT_TRUE(same_bytes(expected, std::span(output).subspan(16 * i, 16)))
+                EXPECT_TRUE(std::ranges::equal(expected, std::span(output).subspan(16 * i, 16)))
                     << backend::name(kernel.cipher) << " counter " << first << " lane " << i;
             }
         }

@@ -28,8 +28,8 @@ MKV_INLINE OpenResult fast_open(const State& state, const Iv96& nonce, std::span
                                 std::span<const Byte> ciphertext, std::span<Byte> plaintext,
                                 const Gcm::Tag& tag) noexcept {
     const auto& engine = state.cipher.engine;
-    const auto* path = engine.fast_open;
-    if (!path || ciphertext.size() < 16 * std::size_t(path->width / 2))
+    const auto* path = engine.wide;
+    if (!engine.fast_open || ciphertext.size() < 16 * std::size_t(path->width / 2))
         return OpenResult::not_applicable;
     const auto* keys = state.cipher.keys.data();
     const auto hash = authenticate(state, aad, ciphertext);
@@ -61,7 +61,8 @@ MKV_INLINE OpenResult fast_open(const State& state, const Iv96& nonce, std::span
     if (good) {
         // The payload keystream left in the first batch.
         const auto chunk = std::min(ciphertext.size(), first);
-        xor_bytes(plaintext.first(chunk), ciphertext.data(), stream.data() + 16);
+        if (chunk)
+            xor_bytes(plaintext.data(), ciphertext.data(), stream.data() + 16, chunk);
         ciphertext = ciphertext.subspan(chunk);
         plaintext = plaintext.subspan(chunk);
         for (; ciphertext.size() >= batch_bytes; counter += path->width) {
@@ -71,12 +72,12 @@ MKV_INLINE OpenResult fast_open(const State& state, const Iv96& nonce, std::span
         }
         if (ciphertext.size() > 16 * std::size_t(path->batch_tail_blocks)) {
             run(counter, stream.data(), nullptr);
-            xor_bytes(plaintext, ciphertext.data(), stream.data());
+            xor_bytes(plaintext.data(), ciphertext.data(), stream.data(), ciphertext.size());
         } else {
             for (; !ciphertext.empty(); counter++) {
                 const auto block = engine.block(keys, counter_block(nonce, counter));
                 const auto size = std::min(ciphertext.size(), block.size());
-                xor_bytes(plaintext.first(size), ciphertext.data(), block.data());
+                xor_bytes(plaintext.data(), ciphertext.data(), block.data(), size);
                 ciphertext = ciphertext.subspan(size);
                 plaintext = plaintext.subspan(size);
             }
@@ -107,7 +108,7 @@ MKV_INLINE OpenResult short_open(const State& state, const Iv96& nonce, std::spa
     ctr(state.cipher, nonce, std::span(stream).first(size), zero.data(), &mask);
     const bool good = tags_equal(xor_block(authenticate(state, aad, ciphertext), mask), tag);
     if (good)
-        xor_bytes(plaintext, ciphertext.data(), stream.data());
+        xor_bytes(plaintext.data(), ciphertext.data(), stream.data(), size);
     secure_zero(stream.data(), size);
     secure_zero(mask.data(), mask.size());
     return good ? OpenResult::authentic : OpenResult::forged;

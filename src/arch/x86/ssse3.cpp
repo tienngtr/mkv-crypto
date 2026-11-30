@@ -14,12 +14,6 @@ namespace {
 struct Sse {
     using Vector = __m128i;
 
-    static Vector xor_(Vector a, Vector b) { return _mm_xor_si128(a, b); }
-
-    static Vector and_(Vector a, Vector b) { return _mm_and_si128(a, b); }
-
-    static Vector or_(Vector a, Vector b) { return _mm_or_si128(a, b); }
-
     static Vector equal(Vector a, Vector b) { return _mm_cmpeq_epi8(a, b); }
 
     static Vector add(Vector a, Vector b) { return _mm_add_epi8(a, b); }
@@ -96,7 +90,7 @@ __m128i load(const Block& block) {
 }
 
 template <bool Canonical = false> __m128i local(__m128i x, __m128i first, __m128i second) {
-    x = detail::substitute<Sse, Canonical>(Sse::xor_(x, first));
+    x = detail::substitute<Sse, Canonical>(x ^ first);
     x = _mm_shuffle_epi8(x, _mm_setr_epi8(0, 1, 2, 3, 5, 6, 7, 4, 10, 11, 8, 9, 15, 12, 13, 14));
     const auto a_index = _mm_setr_epi8(0, 0, 0, 0, 4, 4, 4, 4, 8, 8, 8, 8, 12, 12, 12, 12);
     auto a = Sse::shuffle(x, a_index);
@@ -104,8 +98,8 @@ template <bool Canonical = false> __m128i local(__m128i x, __m128i first, __m128
     auto c = Sse::shuffle(x, Sse::add(a_index, Sse::byte(2)));
     auto d = Sse::shuffle(x, Sse::add(a_index, Sse::byte(3)));
     for (unsigned step = 0; step < 4; ++step) {
-        auto feedback = Sse::xor_(b, d);
-        auto reduction = Sse::and_(Sse::byte(0x2b), _mm_cmpgt_epi8(Sse::byte(0), feedback));
+        auto feedback = b ^ d;
+        auto reduction = Sse::byte(0x2b) & _mm_cmpgt_epi8(Sse::byte(0), feedback);
         auto next = a ^ c ^ d ^ (Sse::add(feedback, feedback) ^ reduction);
         a = b;
         b = c;
@@ -163,6 +157,20 @@ Block ssse3_block(const Block* schedule, Block state) noexcept {
 void ssse3_prefix_ctr16(const Block* keys, const Iv96&, const Block& prefix, std::uint32_t counter,
                         Byte* out, const Byte* in) noexcept {
     prefix_ctr_from_keys<Sse>(keys, prefix, counter, out, in);
+}
+
+void ssse3_wide_keys(const Block* keys, std::uint32_t* wide) noexcept {
+    make_wide_keys<Sse>(keys, wide);
+}
+
+void ssse3_wide_ctr16(const std::uint32_t* wide, const Block& prefix, std::uint32_t counter,
+                      Byte* out, const Byte* in) noexcept {
+    prefix_ctr(Sse(), wide, prefix, counter, out, in);
+}
+
+void ssse3_lanes_ctr16(const std::uint32_t* wide, const Block* prefixes,
+                       const std::uint32_t* counters, Byte* out) noexcept {
+    lanes_ctr(Sse(), wide, prefixes, counters, out);
 }
 
 } // namespace mkv::detail

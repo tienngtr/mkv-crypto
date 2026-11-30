@@ -21,6 +21,11 @@ Block prepare_prefix(const Block*, const Iv96&) noexcept;
 void avx2_prepare_prefixes(const Block*, const Iv96*, Block*, std::size_t) noexcept;
 void ssse3_prefix_ctr16(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*,
                         const Byte*) noexcept;
+// The same with wide keys (see avx2_wide_keys), and with a nonce per lane.
+void ssse3_wide_keys(const Block*, std::uint32_t*) noexcept;
+void ssse3_wide_ctr16(const std::uint32_t*, const Block&, std::uint32_t, Byte*,
+                      const Byte*) noexcept;
+void ssse3_lanes_ctr16(const std::uint32_t*, const Block*, const std::uint32_t*, Byte*) noexcept;
 // 2, 4, 6 or 8 blocks in the single-block layout, for short runs; they
 // ignore the prefix.
 void avx2_ctr2(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*, const Byte*) noexcept;

@@ -114,13 +114,12 @@ struct WideContext {
     Block prefix;
 };
 
-// Batches with wide keys, which the modes use for every batch of this width
-// once per packet. Opening uses them to verify the tag with E(J0) from the
-// same batch as the first width - 1 payload keystream blocks.
-struct FastOpen {
+// Batches with wide keys, prepared once per packet. CTR uses them for every
+// batch of their width.
+struct WideBatch {
     unsigned width;
-    // Final runs longer than this many blocks use one more batch; shorter
-    // ones use the block function.
+    // In fast open, final runs longer than this many blocks use one more
+    // batch; shorter ones use the block function.
     unsigned batch_tail_blocks;
     WideKeysFunction wide_keys;
     WideCtrFunction run;
@@ -140,10 +139,15 @@ struct CipherEngine {
     // the CTR code uses single blocks only.
     CtrBatches batches{};
     const CtrPlan* plan = nullptr;
-    PrefixFunction prefix = nullptr;     // may be null; needed by fast_open and lanes
+    PrefixFunction prefix = nullptr;     // may be null; needed by wide and lanes
     PrefixesFunction prefixes = nullptr; // may be null
-    const FastOpen* fast_open = nullptr; // may be null
+    const WideBatch* wide = nullptr;     // may be null
     const LaneBatch* lanes = nullptr;    // may be null
+    // Whether opening, in the default build, verifies the tag with E(J0)
+    // from the same wide batch as the first width - 1 payload keystream
+    // blocks. That speeds up valid packets and adds a batch to rejecting
+    // forgeries. Needs wide.
+    bool fast_open = false;
 };
 
 // A key schedule in the engine's layout and the engine that uses it.

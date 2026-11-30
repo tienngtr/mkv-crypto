@@ -97,7 +97,7 @@ constexpr auto sha3_plan = make_ctr_plan(sha3_batches, 765);
 // sha3::Kernels). Final fast open runs of up to three blocks use single
 // blocks.
 template <class K>
-constexpr FastOpen neon_open{
+constexpr WideBatch neon_wide{
     .width = 16, .batch_tail_blocks = 3, .wide_keys = K::wide_keys, .run = K::wide_ctr16};
 template <class K>
 constexpr LaneBatch neon_lanes{.width = 16, .wide_keys = K::wide_keys, .run = K::lanes_ctr16};
@@ -109,8 +109,9 @@ constexpr CipherEngine neon_engine(const CtrBatches& batches, const CtrPlan& pla
             .plan = &plan,
             .prefix = K::prepare_prefix,
             .prefixes = K::prepare_prefixes,
-            .fast_open = &neon_open<K>,
-            .lanes = &neon_lanes<K>};
+            .wide = &neon_wide<K>,
+            .lanes = &neon_lanes<K>,
+            .fast_open = true};
 }
 
 constexpr auto armv8_engine = neon_engine<armv8::Kernels>(armv8_batches, armv8_plan);

@@ -46,9 +46,9 @@ TEST(Gcm, SealMatchesReferenceFixtures) {
             const auto data = fixture_plaintext(sample, buffer);
             const auto tag = gcm.seal_in_place(in.nonce, data, in.aad_for(sample));
             ASSERT_TRUE(tag.has_value()) << label.c_str() << " size " << sample.size;
-            EXPECT_TRUE(same_bytes(data, hex(sample.ciphertext, expected)))
+            EXPECT_TRUE(std::ranges::equal(data, hex(sample.ciphertext, expected)))
                 << label.c_str() << " size " << sample.size;
-            EXPECT_TRUE(same_bytes(*tag, hex_array<16>(sample.tag)))
+            EXPECT_TRUE(std::ranges::equal(*tag, hex_array<16>(sample.tag)))
                 << label.c_str() << " size " << sample.size;
         }
     });
@@ -65,7 +65,7 @@ TEST(Gcm, OpenRecoversFixturePlaintextInPlace) {
             EXPECT_TRUE(
                 gcm.open_in_place(in.nonce, data, hex_array<16>(sample.tag), in.aad_for(sample)))
                 << label.c_str() << " size " << sample.size;
-            EXPECT_TRUE(same_bytes(data, fixture_plaintext(sample, plaintext)))
+            EXPECT_TRUE(std::ranges::equal(data, fixture_plaintext(sample, plaintext)))
                 << label.c_str() << " size " << sample.size;
         }
     });
@@ -177,7 +177,8 @@ TEST(Gcm, PacketsMatchPortableImplementation) {
             const auto tag = gcm.seal(nonce, message, sealed, associated);
             ASSERT_TRUE(tag.has_value()) << label << " size " << size;
             EXPECT_EQ(*tag, *expected_tag) << label << " size " << size;
-            EXPECT_TRUE(same_bytes(sealed, expected_ciphertext)) << label << " size " << size;
+            EXPECT_TRUE(std::ranges::equal(sealed, expected_ciphertext))
+                << label << " size " << size;
             EXPECT_TRUE(ciphertext[0] == 0xb3 && ciphertext[size + 1] == 0xb3)
                 << label << " seal wrote outside, size " << size;
             for (unsigned i = 0; i < tag->size(); ++i) {
@@ -191,12 +192,12 @@ TEST(Gcm, PacketsMatchPortableImplementation) {
                 << label << " forgery wrote output, size " << size;
             EXPECT_TRUE(gcm.open(nonce, sealed, opened, *tag, associated))
                 << label << " size " << size;
-            EXPECT_TRUE(same_bytes(opened, message)) << label << " size " << size;
+            EXPECT_TRUE(std::ranges::equal(opened, message)) << label << " size " << size;
             EXPECT_TRUE(plaintext[0] == 0xc7 && plaintext[size + 1] == 0xc7)
                 << label << " open wrote outside, size " << size;
             EXPECT_TRUE(gcm.open_in_place(nonce, sealed, *tag, associated))
                 << label << " in place, size " << size;
-            EXPECT_TRUE(same_bytes(sealed, message)) << label << " in place, size " << size;
+            EXPECT_TRUE(std::ranges::equal(sealed, message)) << label << " in place, size " << size;
         };
         check("automatic", Gcm(key));
         for_each_backend(key, [&](Cipher cipher, Ghash ghash, const Gcm& gcm) {
@@ -243,8 +244,8 @@ TEST(Gcm, ManyMatchesSingleCalls) {
         EXPECT_FALSE(seals.back().tag.has_value()) << label << " mismatched sizes";
         for (unsigned j = 0; j + 1 < count; ++j) {
             EXPECT_EQ(seals[j].tag, tags[j]) << label << " size " << sizes[j];
-            EXPECT_TRUE(same_bytes(std::span(output[j]).first(sizes[j]),
-                                   std::span(expected[j]).first(sizes[j])))
+            EXPECT_TRUE(std::ranges::equal(std::span(output[j]).first(sizes[j]),
+                                           std::span(expected[j]).first(sizes[j])))
                 << label << " size " << sizes[j];
         }
 
@@ -273,14 +274,14 @@ TEST(Gcm, ManyMatchesSingleCalls) {
             EXPECT_EQ(opens[j].authentic, !forged) << label << " size " << sizes[j];
             const auto opened = std::span(output[j]).first(sizes[j]);
             if (!forged)
-                EXPECT_TRUE(same_bytes(opened, std::span(input[j]).first(sizes[j])))
+                EXPECT_TRUE(std::ranges::equal(opened, std::span(input[j]).first(sizes[j])))
                     << label << " size " << sizes[j];
             else if (j % 4 != 3)
                 EXPECT_TRUE(
                     std::all_of(opened.begin(), opened.end(), [](Byte x) { return x == 0xc7; }))
                     << label << " forgery wrote output, size " << sizes[j];
             else
-                EXPECT_TRUE(same_bytes(opened, std::span(expected[j]).first(sizes[j])))
+                EXPECT_TRUE(std::ranges::equal(opened, std::span(expected[j]).first(sizes[j])))
                     << label << " forgery changed data in place, size " << sizes[j];
         }
     };

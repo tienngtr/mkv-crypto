@@ -9,12 +9,6 @@ namespace mkv::detail {
 struct Avx2 {
     using Vector = __m256i;
 
-    static Vector xor_(Vector a, Vector b) { return _mm256_xor_si256(a, b); }
-
-    static Vector and_(Vector a, Vector b) { return _mm256_and_si256(a, b); }
-
-    static Vector or_(Vector a, Vector b) { return _mm256_or_si256(a, b); }
-
     static Vector equal(Vector a, Vector b) { return _mm256_cmpeq_epi8(a, b); }
 
     static Vector add(Vector a, Vector b) { return _mm256_add_epi8(a, b); }

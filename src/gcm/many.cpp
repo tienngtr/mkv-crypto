@@ -99,7 +99,7 @@ std::size_t seal_many(const State& state, std::span<Gcm::SealRequest> requests) 
             return;
         }
         const auto in = block_of(r.plaintext, counter);
-        xor_bytes(block_of(r.ciphertext, counter), in.data(), stream);
+        xor_bytes(block_of(r.ciphertext, counter).data(), in.data(), stream, in.size());
     };
     std::optional<LanePacker<Gcm::SealRequest, decltype(handler)>> packer;
     in_chunks(state, requests,
@@ -131,7 +131,7 @@ std::size_t open_many(const State& state, std::span<Gcm::OpenRequest> requests) 
     };
     auto decrypt = [](Gcm::OpenRequest& r, std::uint32_t counter, const Byte* stream) {
         const auto in = block_of(r.ciphertext, counter);
-        xor_bytes(block_of(r.plaintext, counter), in.data(), stream);
+        xor_bytes(block_of(r.plaintext, counter).data(), in.data(), stream, in.size());
     };
     std::optional<LanePacker<Gcm::OpenRequest, decltype(verify)>> masks;
     std::optional<LanePacker<Gcm::OpenRequest, decltype(decrypt)>> payload;

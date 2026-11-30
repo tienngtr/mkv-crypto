@@ -29,7 +29,6 @@ message(STATUS "MKV Crypto: using ${mkv_arch} implementations")
 
 add_library(mkv_crypto STATIC
   src/backend.cpp
-  src/engine/ctr.cpp
   src/gcm/gcm.cpp
   src/gcm/ghash_portable.cpp
   src/gcm/many.cpp
