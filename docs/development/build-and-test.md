@@ -22,12 +22,13 @@ integration. It also runs the tests on these targets:
 - the unit tests under AddressSanitizer and UndefinedBehaviorSanitizer, with
   GCC and Clang, for the x86 and portable-only builds
 - a five-minute run of the GCM fuzzer on x86-64 and on AArch64
-- Windows with MSVC, and macOS with Apple Clang on arm64 with the AArch64
-  implementations
+- Windows x64 with MSVC and with clang-cl, with the x86 implementations, and
+  macOS with Apple Clang on arm64 with the AArch64 implementations
 
-The configure step reports which implementations it selected. x86-64 and
-64-bit little-endian Arm targets with a GNU-style compiler driver use the x86
-and AArch64 implementations. Other targets use the portable ones.
+The configure step reports which implementations it selected. x86-64
+targets with GCC, Clang, MSVC or clang-cl use the x86 implementations, and
+64-bit little-endian Arm targets with a GNU-style compiler driver the AArch64
+ones. Other targets use the portable ones.
 
 When using `add_subdirectory` from another project, set `MKV_BUILD_TESTS=ON`
 in the parent project to enable the tests.

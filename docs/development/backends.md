@@ -63,8 +63,19 @@ block layout needs its own kernel entry points in each architecture.
 | `Ghash::x86_pclmul` | SSSE3, PCLMULQDQ | Byte-reflected values with H * x^-1 stored, Karatsuba products and one two-multiply reduction per group of up to eight blocks, with H^1..H^8 in the key |
 | `Ghash::x86_vpclmul` | AVX2, VPCLMULQDQ, PCLMULQDQ, SSSE3, OS support for YMM state | The same with two blocks per 256-bit multiply. Single blocks use the PCLMULQDQ backend |
 
-The x86 implementations need a GNU-style compiler driver (GCC or Clang).
-Other compilers, such as MSVC, build the portable implementations.
+The x86 implementations build with GCC, Clang, MSVC and clang-cl. GCC and
+Clang give each kernel file its instruction set with `-m` options; clang-cl
+takes the same options after `/clang:`. MSVC compiles intrinsics without
+options, so the SSSE3 and PCLMULQDQ files need none, while the AVX2, GFNI
+and VPCLMULQDQ files use `/arch:AVX2` and the VBMI file `/arch:AVX512`, so
+that their 128-bit operations get VEX encodings instead of paying
+SSE-AVX transitions. MSVC has no operators on vector types, which
+`src/arch/x86/vector_operators.hpp` supplies as static functions, so every
+file keeps a copy built with its own options, and no inline assembly, so
+its kernels go without the empty statements that keep the S-box tables in
+registers. Runtime detection uses `__builtin_cpu_supports` with GCC and
+Clang, and `__cpuid` and XGETBV with MSVC and clang-cl, which count AVX
+and AVX-512 only when the operating system saves their registers.
 
 Cipher and GHASH implementations dispatch independently. On x86-64,
 automatic selection prefers `Cipher::x86_avx512_vbmi`, then
