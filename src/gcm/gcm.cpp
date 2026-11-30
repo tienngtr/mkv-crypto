@@ -66,10 +66,27 @@ void ctr(const GcmState& state, const Iv96& nonce, const Byte* in, Byte* out, st
     std::uint32_t counter = 2;
     auto blocks = (size + 15) / 16;
     if (engine.batches[0].run && blocks >= engine.min_batch_blocks) {
-        const auto prefix = engine.prefix ? engine.prefix(keys, nonce) : Block{};
+        // Batches as wide as the fast open path use its per-nonce context,
+        // such as round keys in another layout, prepared once here instead
+        // of in every batch.
+        const auto* path = engine.fast_open;
+        KeystreamContext context;
+        if (path)
+            path->setup(keys, nonce, context);
         unsigned period = 0;
-        for (const auto& batch : engine.batches)
+        bool other_batches = false;
+        for (const auto& batch : engine.batches) {
             period = std::max(period, batch.width);
+            other_batches |= batch.run && (!path || batch.width != path->width);
+        }
+        const auto prefix = engine.prefix && other_batches ? engine.prefix(keys, nonce) : Block{};
+        const auto run = [&](const CtrBatch& batch, std::uint32_t first, Byte* to,
+                             const Byte* from) {
+            if (path && batch.width == path->width)
+                path->run(context, first, to, from);
+            else
+                batch.run(keys, nonce, prefix, first, to, from);
+        };
         // Start at J0 when a spare lane lets sealing use the same number of
         // batches. Opening computes J0 separately to keep rejection fast.
         const auto tail = blocks % period;
@@ -81,9 +98,9 @@ void ctr(const GcmState& state, const Iv96& nonce, const Byte* in, Byte* out, st
             const unsigned skip = include_tag ? 16 : 0;
             const auto chunk = std::min(size, 16 * std::size_t(batch.width) - skip);
             if (chunk == 16 * std::size_t(batch.width)) {
-                batch.run(keys, nonce, prefix, counter, out, in);
+                run(batch, counter, out, in);
             } else {
-                batch.run(keys, nonce, prefix, counter - include_tag, stream.data(), nullptr);
+                run(batch, counter - include_tag, stream.data(), nullptr);
                 if (include_tag) {
                     std::copy_n(stream.data(), 16, tag_mask->data());
                     include_tag = false;
@@ -100,6 +117,9 @@ void ctr(const GcmState& state, const Iv96& nonce, const Byte* in, Byte* out, st
             out += chunk;
             blocks -= chunk / 16;
         }
+        if (path)
+            secure_zero(&context, sizeof(context));
+        secure_zero(stream.data(), 16 * std::size_t(period));
     }
     if (tag_mask)
         *tag_mask = engine.block(keys, counter_block(nonce, 1));
