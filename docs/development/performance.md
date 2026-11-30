@@ -91,11 +91,11 @@ is:
 
 | Level | CPUs that select it | Effort |
 |---|---|---|
-| AVX2 prefix | Intel Haswell (2013) onward, AMD Zen 1 onward. It is the best path on Intel 12th–14th gen Core, Core Ultra and AMD Zen 1–3, which have no AVX-512. | Main tuning target |
+| AVX2 prefix | Intel Haswell (2013) onward, AMD Zen 1 onward; two words per group on Skylake-derived cores. It is the best path on Intel 12th–14th gen Core, Core Ultra and AMD Zen 1–3, which have no AVX-512. | Main tuning target |
 | GFNI | Intel Ice Lake and 12th gen Core onward, AMD Zen 4 onward | Shares the AVX2 kernel; tune only if it beats AVX2 prefix on a 12th–14th gen Core |
 | AVX-512 VBMI | Intel Ice Lake Xeon and Core 10th gen "G" laptops onward (not 12th gen and later consumer chips), AMD Zen 4 onward. Selected automatically except on Ice Lake and Tiger Lake | Validate on Zen 4, then stop |
 | SSSE3 | CPUs before 2013; its single-block path also handles short tails for every backend | Keep correct and constant-time; do not tune the batch |
-| AArch64 NEON | Every 64-bit Arm phone, Apple Silicon, AWS Graviton and other Arm servers | Main Arm tuning target; so far measured only on a Cortex-A76 class core |
+| AArch64 NEON | Every 64-bit Arm phone, Apple Silicon, AWS Graviton and other Arm servers | Main Arm tuning target; measured on Cortex-A76 class big and Cortex-A55 little cores |
 | Portable | Everything else | Correctness and constant-time behavior only |
 
 Make scheduling changes in [`prefix_planes.hpp`](../../src/arch/prefix_planes.hpp),
@@ -173,6 +173,8 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | Small kernels for short runs: 4 and 6 blocks in the single-block layout on AVX2 (two blocks per register), 3 and 4 on NEON (one per register), whose independent chains overlap; per-engine costs and a plan computed at compile time choose the batches; opens up to 512 bytes take E(J0) from the payload batches in the default build; seal prepares wide keys and the prefix only when a batch needs them | Single packets, seal and open: 48 B 2.3–2.5× and 64 B 1.8–2.6× faster on Zen 3+, the i7-8700 and the Pixel 5a; 128 B 1.3–1.5× on x86; 256 B and up unchanged. Default-build rejection of 16–128-byte forgeries costs up to 2.6 times more | Zen 3+ (`perf`), i7-8700, Pixel 5a |
 | One GHASH call per packet up to 160 bytes of AAD and data, copied into a padded buffer, and the last partial data block hashed with the lengths block otherwise; every call ends with a reduction | With 12 bytes of AAD: 16-byte seals 7%, 64-byte 4.5% and 128-byte 2.5% fewer cycles; neutral at 256 bytes, where a 480-byte limit made the copy cost more than it saved | Zen 3+ (`perf`) |
 | `seal_many` and `open_many` in chunks of 64 requests, with the nonce prefixes of a chunk computed together (AVX2: four per call in two registers; NEON: three in three) and kept for both passes of `open_many` | Per 16-byte packet on Zen 3+: `seal_many` 549 to 415 cycles, `open_many` 733 to 422; per 64-byte packet 15% and 30% fewer. Pixel 5a: `open_many` 25% and 15% faster at 16 and 64 bytes | Zen 3+ (`perf`), Pixel 5a |
+| AVX2 prefix kernels with two words per round-pair group on Skylake-derived Intel cores (one shuffle port), selected by CPU model | i7-8700: kernel 4.5% faster, 1,400-byte seal and open 3–4% faster; llvm-mca's Skylake model agrees. Zen 3+ keeps four words (two cost 4.4% there) | i7-8700, Zen 3+ (`perf`) |
+| NEON: Clang builds pin the two exp tables in registers | Cortex-A55 batch kernel 584 to 534 cycles per block (−8.6%); Cortex-A76 +0.8% | Pixel 5a |
 | Seal batches reuse the fast open context, so wide keys are built once per packet instead of in every batch | NEON seal 9.55 to 9.19 µs; GCC x86 saves about 4 cycles per block in seal batches | Pixel 5a, Zen 3+ |
 
 ## Tried and dropped
@@ -192,6 +194,8 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | AVX2 small kernel with four registers (8 blocks) | 1,776 cycles, 222 per block, against 174 per block with three registers | Zen 3+ | Spills; the plans use 4 and 6 blocks |
 | NEON small kernels with 4 or 6 registers under GCC | 3,289 and 5,136 cycles, against 1,467 and 2,359 with Clang 18 | Pixel 5a | GCC spills them; the GCC build's costs keep its plans off the 4-block kernel |
 | Choosing batches at run time by cost with a one-step lookahead | About 1,200 more instructions per 256-byte seal and 2,700 per 1,400-byte seal, 5–12% slower | Zen 3+ (`perf`) | Replaced by the compile-time plan |
+| AVX2 LFSR step with compare and AND instead of the PSHUFB trick, to relieve Skylake's shuffle port | No change on the i7-8700 | i7-8700 | Kept the PSHUFB form |
+| NEON on the Cortex-A55: one or four words per group, the BSL S-box, pinning all tables, or only the zero or log tables | 1–10% slower than the chosen form on the A55 or the A76 | Pixel 5a | GCC needs no pinning: its default runs at 498 cycles per block on the A55, and pinning the exp tables cost it 4–6% |
 | `make_wide_keys` in plain C++ | Clang's per-call key path about 3 cycles per block slower on x86, 10 on NEON | Zen 3+, Pixel 5a | Each Ops now supplies a vector `spread_key` |
 | AES instructions (AESE) for the S-box, with affine maps around them | Not possible | Analysis | The MKV S-box has differential uniformity 6 and nonlinearity 108; any affine equivalent of GF(2^8) inversion has 4 and 112 |
 | NEON S-box with the inverse-based select of the AVX2 S-box (two TBL, SLI, compare, BSL) | 239.8 cycles per block | Pixel 5a | Replaced by the TBX form above |
@@ -202,37 +206,47 @@ Gains are per 1,400-byte packet unless stated otherwise.
 
 In order of expected value:
 
-1. **Per-packet overhead of `seal_many` and `open_many`.** After batching
+1. **The NEON plan on little cores.** The cost plan uses Cortex-A76 costs.
+   On a Cortex-A55 the 3- and 4-block kernels gain nothing per block, so a
+   2-block run costs about 30% more there than two single blocks. Threads
+   move between core types, so a choice per core type would need a
+   compromise measured on both.
+2. **Per-packet overhead of `seal_many` and `open_many`.** After batching
    the prefixes, a 16-byte packet still spends about a quarter of its 415
    cycles on Zen 3+ outside keystream and GHASH, in copying requests into
    lanes and the per-packet GHASH setup.
-2. **Check the automatic VBMI choice on Zen 4.** VBMI is now selected
+3. **AVX-512 VBMI on 256-bit registers** for Ice Lake and Tiger Lake, which
+   now use AVX2 to avoid their 512-bit clock penalty, and probably Zen 4: a
+   32-lane kernel with 256-bit VPERMI2B (4 permutes per S-box instead of
+   AVX2's 19 micro-ops) and VPTERNLOGD for the three-way XORs. Needs that
+   hardware to measure; SDE and llvm-mca can check and estimate it.
+4. **Check the automatic VBMI choice on Zen 4.** VBMI is now selected
    automatically except on the Intel CPUs that Linux excludes for
    downclocking. Zen 4 runs 512-bit instructions as two 256-bit halves, so
    whether it beats AVX2 prefix there is unmeasured. GFNI without AVX-512
    is only 6% faster than AVX2 prefix on Granite Rapids, too small a margin
    to select it without measurements on Intel 12th–14th gen Core.
-3. **Measure GHASH's share** of a VBMI packet on the runner. On Zen 3+,
+5. **Measure GHASH's share** of a VBMI packet on the runner. On Zen 3+,
    `vpclmul` now takes about 400 of the 9,000 cycles of an AVX2 packet, and
    the VBMI cipher is 1.8 times faster than AVX2, so GHASH is likely under
    10% of a VBMI packet. Stitching can at best hide that share.
-4. **A 512-bit VPCLMULQDQ GHASH** with 16 blocks per reduction would need
+6. **A 512-bit VPCLMULQDQ GHASH** with 16 blocks per reduction would need
    16 stored powers (256 more bytes of key context) and AVX-512. A packet
-   has only 88 blocks, so measure step 3 first.
-5. **Stitch GHASH into the VBMI kernel**, only if step 3 shows a large share.
+   has only 88 blocks, so measure step 5 first.
+7. **Stitch GHASH into the VBMI kernel**, only if step 5 shows a large share.
    The Skylake result above came from the AVX2 kernel, where GHASH's share
    is smaller, so measure again rather than rely on it.
-6. **Copy-free VBMI S-box** on real Ice Lake hardware, where the model
+8. **Copy-free VBMI S-box** on real Ice Lake hardware, where the model
    predicts a gain.
-7. **The remaining Clang gap on NEON.** Clang 18 still makes about 40
+9. **The remaining Clang gap on NEON.** Clang 18 still makes about 40
    register copies per round pair, several to move the TBX table pair
    between register pairs, and its kernel takes 5% more cycles than GCC's;
    Clang 23 takes 4.5% more. The pinning and TBX experiments above found no
    source-level fix. Newer NDKs will bring part of Clang 23's gain to
    Android builds; hand-scheduled assembly is the remaining option.
-8. **32-entry exp tables on NEON** (TBL with two registers) would drop the
+10. **32-entry exp tables on NEON** (TBL with two registers) would drop the
    mod-15 reductions, saving at most one instruction slot per S-box for
    three more table registers. Not tried.
-9. **Newer Arm features.** EOR3 (FEAT_SHA3) merges the three-way XORs of
+11. **Newer Arm features.** EOR3 (FEAT_SHA3) merges the three-way XORs of
    the LFSR and MixWords; SVE2 allows wider vectors. Both need a core that
    has them and a separate kernel selected at runtime.
