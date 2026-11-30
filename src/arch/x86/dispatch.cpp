@@ -65,7 +65,9 @@ constexpr auto gfni_plan = make_ctr_plan(gfni_batches, 725);
 constexpr auto vbmi_plan = make_ctr_plan(vbmi_batches, 725);
 
 // Wide-key batches and lane batches for several packets. Final fast open
-// runs of up to batch_tail_blocks blocks use single blocks. SSSE3 keeps a
+// runs of up to batch_tail_blocks blocks use single blocks. GFNI takes four:
+// on a Core i9-14900, four single blocks cost less than a 32-block batch on
+// the P-cores and half as much on the E-cores. SSSE3 keeps a
 // separate E(J0) block for opening: its batch costs five single blocks, so
 // taking E(J0) from it would make rejecting forgeries of over 512 bytes
 // three times slower.
@@ -82,7 +84,7 @@ constexpr WideBatch skylake_wide{
 };
 
 constexpr WideBatch gfni_wide{
-    .width = 32, .batch_tail_blocks = 3, .wide_keys = gfni_wide_keys, .run = gfni_wide_ctr32
+    .width = 32, .batch_tail_blocks = 4, .wide_keys = gfni_wide_keys, .run = gfni_wide_ctr32
 };
 
 constexpr WideBatch vbmi_wide{
