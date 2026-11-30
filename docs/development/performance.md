@@ -6,6 +6,11 @@ that dropped ideas are not tried again without a new reason. Add an entry
 for every experiment, including the ones that failed, with the CPU and how
 it was measured.
 
+Results keep the backend names of their time. The cached AVX2 backend,
+now `x86-avx2`, was called `x86-avx2-prefix` until a separate uncached
+`x86-avx2` backend, kept only for comparison, was removed. "AVX2 prefix"
+below means the cached kernel.
+
 ## Where the time goes
 
 A 1,400-byte packet is 88 payload blocks plus the tag mask. The MKV-128
@@ -202,6 +207,7 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | AVX2 prefix kernels with two words per round-pair group on Skylake-derived Intel cores (one shuffle port), selected by CPU model | i7-8700: kernel 4.5% faster, 1,400-byte seal and open 3–4% faster; llvm-mca's Skylake model agrees. Zen 3+ keeps four words (two cost 4.4% there) | i7-8700, Zen 3+ (`perf`) |
 | NEON: Clang builds pin the two exp tables in registers | Cortex-A55 batch kernel 584 to 534 cycles per block (−8.6%); Cortex-A76 +0.8% | Pixel 5a |
 | Seal batches reuse the fast open context, so wide keys are built once per packet instead of in every batch | NEON seal 9.55 to 9.19 µs; GCC x86 saves about 4 cycles per block in seal batches | Pixel 5a, Zen 3+ |
+| The SSSE3 16-block batch on the shared kernel ([`prefix_planes.hpp`](../../src/arch/prefix_planes.hpp)) instead of its own word-by-word kernel, with Clang's forced unrolling off for that file (`MKV_NO_UNROLL`) | 3,138 to 2,939 cycles per call with GCC 16, 2,976 to 2,767 with Clang 23; with forced unrolling Clang took 3,500 (spills in 16 registers) | Zen 3+ (`perf`) |
 | NEON S-box with exp tables over two periods (two-register TBL, 32 entries) and a separate log 11 table, so h = 13 log a + log b and l = 11 log a + log b need no mod-15 reduction: 12 instructions instead of 15, and a plain ADD instead of the saturating one | `neon-wide` 218 to 191 cycles per block on the A76 (−12.5%), 548 to 500 on the A55; 85 to 77, 203 to 177 and 195 to 167 on the X925, X4 and A720; a single block 17% fewer cycles | Pixel 5a, Find X8 (`simpleperf`) |
 | The zero-case TBX index as h + 0x2b, the LFSR constant, with log 0 markers 0xd5 and 0xe5, instead of h - 0xc0 with a constant of its own | One register fewer; A76 191 to 187 cycles per block, X4 177 to 174; the A55 500 to 512 | Pixel 5a, Find X8 |
 | Single-block MixWords as e ^ swap(x ^ e) for e = x rotated by two words (the XOR of the other three words), one XOR fewer on the latency path | Part of the single-block gain above | Pixel 5a, Find X8 |

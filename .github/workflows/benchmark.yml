@@ -51,7 +51,7 @@ jobs:
           # Interleave every x86 cipher this CPU supports in one packet run.
           ciphers=()
           has ssse3 && ciphers+=(--cipher x86-ssse3)
-          has avx2 && ciphers+=(--cipher x86-avx2 --cipher x86-avx2-prefix)
+          has avx2 && ciphers+=(--cipher x86-avx2)
           has avx2 && has gfni && ciphers+=(--cipher x86-gfni)
           has avx2 && has gfni && has avx512f && has avx512bw && has avx512vbmi &&
             ciphers+=(--cipher x86-avx512-vbmi)

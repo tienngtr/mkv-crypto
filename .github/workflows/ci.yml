@@ -62,7 +62,7 @@ jobs:
           persist-credentials: false
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMKV_GCM_FAST_REJECT=ON
       - run: cmake --build build --parallel
-      - run: build/mkv_tests --require-cipher x86-avx2-prefix
+      - run: build/mkv_tests --require-cipher x86-avx2
 
   portable-only:
     runs-on: ubuntu-24.04
@@ -180,7 +180,7 @@ jobs:
           - abi: armeabi-v7a
             emulator: qemu-arm
           - abi: x86_64
-            require: --require-cipher x86-avx2-prefix --require-ghash x86-pclmul
+            require: --require-cipher x86-avx2 --require-ghash x86-pclmul
     env:
       EMULATOR: ${{ matrix.emulator }}
     steps:

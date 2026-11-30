@@ -1,15 +1,10 @@
 // SPDX-License-Identifier: MIT
 #include "arch/prefix_planes.hpp"
 #include "arch/x86/avx2_ops.hpp"
-#include "arch/x86/byte_planes.hpp"
 #include "common/compiler.hpp"
 
 namespace mkv::detail {
 namespace {
-
-struct Avx : Avx2 {
-    static Vector substitute(Vector x) { return detail::substitute<Avx2>(x); }
-};
 
 // Tables for the AVX2-only S-box below, broadcast to both 128-bit lanes so
 // that each one is a single 32-byte load.
@@ -247,11 +242,6 @@ void avx2_twice(const Block* first, Block* states) noexcept {
     x = layer2<true>(x, zero, zero, t);
     _mm256_storeu2_m128i(reinterpret_cast<__m128i*>(states[1].data()),
                          reinterpret_cast<__m128i*>(states[0].data()), x);
-}
-
-void avx2_ctr32(const Block* keys, const Iv96& nonce, const Block& prefix, std::uint32_t counter,
-                Byte* out, const Byte* in) noexcept {
-    ctr_planes<Avx, false>(keys, nonce, prefix, counter, out, in);
 }
 
 void avx2_wide_keys(const Block* keys, std::uint32_t* wide) noexcept {

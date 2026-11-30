@@ -91,7 +91,7 @@ support for YMM state, and under Intel SDE for the other two.
 cmake -S . -B build-fast -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
   -DMKV_GCM_FAST_REJECT=ON
 cmake --build build-fast --parallel
-build-fast/mkv_tests --require-cipher x86-avx2-prefix
+build-fast/mkv_tests --require-cipher x86-avx2
 ```
 
 ### Testing other targets locally

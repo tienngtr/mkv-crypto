@@ -49,7 +49,7 @@ the CPU. Run timing comparisons natively on a host with the requested features.
 
 ```sh
 taskset -c 3 build/mkv_bench --packet \
-  --cipher x86-avx2-prefix --cipher x86-gfni --cipher x86-avx512-vbmi \
+  --cipher x86-avx2 --cipher x86-gfni --cipher x86-avx512-vbmi \
   --hash x86-pclmul 14263 > packet-ciphers.csv
 ```
 

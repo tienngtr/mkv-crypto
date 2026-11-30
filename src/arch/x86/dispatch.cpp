@@ -16,8 +16,7 @@ namespace {
 using backend::Cipher;
 using backend::Ghash;
 
-constexpr std::array cipher_list{Cipher::portable, Cipher::x86_ssse3,
-                                 Cipher::x86_avx2, Cipher::x86_avx2_prefix,
+constexpr std::array cipher_list{Cipher::portable, Cipher::x86_ssse3, Cipher::x86_avx2,
                                  Cipher::x86_gfni, Cipher::x86_avx512_vbmi};
 constexpr std::array ghash_list{Ghash::portable, Ghash::x86_pclmul, Ghash::x86_vpclmul};
 
@@ -26,8 +25,6 @@ constexpr std::array ghash_list{Ghash::portable, Ghash::x86_pclmul, Ghash::x86_v
 // VBMI. Short runs use the AVX2 kernels in the single-block layout, which
 // ignore the prefix; a single SSSE3 block costs about 578 cycles on Zen 3+.
 constexpr std::array<CtrBatch, 3> ssse3_batches{{{ssse3_prefix_ctr16, 16, 3700}}};
-constexpr std::array<CtrBatch, 3> avx2_batches{
-    {{ssse3_ctr16, 16, 3460, false}, {avx2_ctr32, 32, 2400, false}}};
 constexpr std::array<CtrBatch, 3> avx2_prefix_batches{
     {{avx2_ctr4, 4, 739, false}, {avx2_ctr6, 6, 1042, false}, {avx2_prefix_ctr32, 32, 2146}}};
 constexpr std::array<CtrBatch, 3> gfni_batches{
@@ -35,7 +32,6 @@ constexpr std::array<CtrBatch, 3> gfni_batches{
 constexpr std::array<CtrBatch, 3> vbmi_batches{
     {{avx2_ctr4, 4, 742, false}, {avx2_ctr6, 6, 1008, false}, {vbmi_prefix_ctr64, 64, 1606}}};
 constexpr auto ssse3_plan = make_ctr_plan(ssse3_batches, 578);
-constexpr auto avx2_plan = make_ctr_plan(avx2_batches, 578);
 constexpr auto avx2_prefix_plan = make_ctr_plan(avx2_prefix_batches, 578);
 constexpr std::array<CtrBatch, 3> skylake_batches{
     {{avx2_ctr4, 4, 739, false}, {avx2_ctr6, 6, 1042, false}, {skylake_prefix_ctr32, 32, 2050}}};
@@ -104,7 +100,6 @@ bool supported(Cipher cipher) noexcept {
     case Cipher::x86_ssse3:
         return __builtin_cpu_supports("ssse3");
     case Cipher::x86_avx2:
-    case Cipher::x86_avx2_prefix:
         return __builtin_cpu_supports("avx2") && supported(Cipher::x86_ssse3);
     case Cipher::x86_gfni:
         return supported(Cipher::x86_avx2) && __builtin_cpu_supports("gfni");
@@ -135,9 +130,9 @@ bool supported(Ghash ghash) noexcept {
 Cipher best_cipher() noexcept {
     if (supported(Cipher::x86_avx512_vbmi) && !avoids_512_bit_vectors())
         return Cipher::x86_avx512_vbmi;
-    return supported(Cipher::x86_avx2_prefix) ? Cipher::x86_avx2_prefix
-           : supported(Cipher::x86_ssse3)     ? Cipher::x86_ssse3
-                                              : Cipher::portable;
+    return supported(Cipher::x86_avx2)    ? Cipher::x86_avx2
+           : supported(Cipher::x86_ssse3) ? Cipher::x86_ssse3
+                                          : Cipher::portable;
 }
 
 Ghash best_ghash() noexcept {
@@ -155,12 +150,6 @@ void setup_cipher(GcmState& state, const Key256& key) noexcept {
     engine.prefix = prepare_prefix;
     switch (state.cipher) {
     case Cipher::x86_avx2:
-        // The uncached kernels, for comparison with the prefix variants.
-        engine.prefix = nullptr;
-        engine.batches = avx2_batches;
-        engine.plan = &avx2_plan;
-        break;
-    case Cipher::x86_avx2_prefix:
         engine.prefixes = avx2_prepare_prefixes;
         if (skylake_core()) {
             engine.batches = skylake_batches;

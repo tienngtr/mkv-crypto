@@ -24,8 +24,6 @@ std::string_view name(Cipher cipher) noexcept {
         return "x86-ssse3";
     case Cipher::x86_avx2:
         return "x86-avx2";
-    case Cipher::x86_avx2_prefix:
-        return "x86-avx2-prefix";
     case Cipher::x86_gfni:
         return "x86-gfni";
     case Cipher::x86_avx512_vbmi:

@@ -20,7 +20,6 @@ enum class Cipher : std::uint8_t {
     portable,
     x86_ssse3,
     x86_avx2,
-    x86_avx2_prefix,
     x86_gfni,
     x86_avx512_vbmi,
     arm64_neon,
@@ -40,7 +39,7 @@ enum class Ghash : std::uint8_t {
 [[nodiscard]] bool available(Cipher cipher) noexcept;
 [[nodiscard]] bool available(Ghash ghash) noexcept;
 
-// Stable names such as "portable" or "x86-avx2-prefix".
+// Stable names such as "portable" or "x86-avx2".
 [[nodiscard]] std::string_view name(Cipher cipher) noexcept;
 [[nodiscard]] std::string_view name(Ghash ghash) noexcept;
 

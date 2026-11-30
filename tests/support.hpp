@@ -47,7 +47,7 @@ template <class A, class B> bool same_bytes(const A& a, const B& b) {
     return true;
 }
 
-// A readable label for failure messages, such as "x86-avx2-prefix+x86-pclmul".
+// A readable label for failure messages, such as "x86-avx2+x86-pclmul".
 struct Label {
     std::array<char, 64> text{};
 

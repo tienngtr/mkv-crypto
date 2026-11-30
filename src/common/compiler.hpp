@@ -20,8 +20,9 @@
 
 // Fully unrolls the next loop, so that array indices become constants and
 // SIMD state stays in registers. Clang does not always do so by itself. GCC
-// does, and the pragma made its x86 kernels slower.
-#if defined(__clang__)
+// does, and the pragma made its x86 kernels slower. A source file that
+// defines MKV_NO_UNROLL before its includes leaves unrolling to Clang.
+#if defined(__clang__) && !defined(MKV_NO_UNROLL)
 #define MKV_UNROLL _Pragma("clang loop unroll(full)")
 #else
 #define MKV_UNROLL

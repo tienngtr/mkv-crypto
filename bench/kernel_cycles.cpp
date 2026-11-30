@@ -59,9 +59,7 @@ struct Kernel {
 constexpr auto single_block = ssse3_block;
 constexpr Kernel kernels[] = {
     {"block", 1, nullptr, nullptr},
-    {"ssse3", 16, ssse3_ctr16, nullptr},
     {"ssse3-prefix", 16, ssse3_prefix_ctr16, nullptr},
-    {"avx2", 32, avx2_ctr32, nullptr},
     {"avx2-2", 2, avx2_ctr2, nullptr},
     {"avx2-4", 4, avx2_ctr4, nullptr},
     {"avx2-6", 6, avx2_ctr6, nullptr},

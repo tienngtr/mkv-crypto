@@ -19,12 +19,8 @@ Block ssse3_block(const Block*, Block) noexcept;
 Block prepare_prefix(const Block*, const Iv96&) noexcept;
 // prepare_prefix for count nonces, four at a time with AVX2.
 void avx2_prepare_prefixes(const Block*, const Iv96*, Block*, std::size_t) noexcept;
-void ssse3_ctr16(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*,
-                 const Byte*) noexcept;
 void ssse3_prefix_ctr16(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*,
                         const Byte*) noexcept;
-void avx2_ctr32(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*,
-                const Byte*) noexcept;
 // 2, 4, 6 or 8 blocks in the single-block layout, for short runs; they
 // ignore the prefix.
 void avx2_ctr2(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*, const Byte*) noexcept;

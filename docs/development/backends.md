@@ -52,9 +52,8 @@ block layout needs its own kernel entry points in each architecture.
 | Implementation | Minimum hardware | Details |
 |---|---|---|
 | `Cipher::portable`, `Ghash::portable` | Any target | Masked GF(16) S-box arithmetic and two-limb bit-serial GHASH |
-| `Cipher::x86_ssse3` | SSSE3 | Single-block and 16-block CTR kernels with register shuffles and prefix caching for batches |
-| `Cipher::x86_avx2` | SSSE3, AVX2, OS support for YMM state | 32-block CTR kernel, with SSSE3 for short packets and tails |
-| `Cipher::x86_avx2_prefix` | Same as `Cipher::x86_avx2` | Adds shared word transformations for the fixed 96-bit counter prefix |
+| `Cipher::x86_ssse3` | SSSE3 | Single-block and 16-block cached CTR kernels with register shuffles |
+| `Cipher::x86_avx2` | SSSE3, AVX2, OS support for YMM state | 32-block cached CTR kernel, with 4- and 6-block kernels for short runs and SSSE3 single blocks for tails |
 | `Cipher::x86_gfni` | SSSE3, AVX2, GFNI, OS support for YMM state | 32-block cached CTR using GFNI for the S-box and the LFSR step |
 | `Cipher::x86_avx512_vbmi` | SSSE3, AVX2, GFNI, AVX-512F, AVX-512BW, AVX-512VBMI, OS support for ZMM and opmask state | 64-block cached CTR with the S-box held in four registers and GFNI for the LFSR step |
 | `Ghash::x86_pclmul` | SSSE3, PCLMULQDQ | Byte-reflected values with H * x^-1 stored, Karatsuba products and one two-multiply reduction per group of up to eight blocks, with H^1..H^8 in the key |
@@ -65,7 +64,7 @@ Other compilers, such as MSVC, build the portable implementations.
 
 Cipher and GHASH implementations dispatch independently. On x86-64,
 automatic selection prefers `Cipher::x86_avx512_vbmi`, then
-`Cipher::x86_avx2_prefix`, and `Ghash::x86_vpclmul` when available. Like
+`Cipher::x86_avx2`, and `Ghash::x86_vpclmul` when available. Like
 Linux, it skips the 512-bit VBMI code on Intel CPUs that lower their clock
 for it: Skylake-X (with Cascade Lake and Cooper Lake), Ice Lake and Tiger
 Lake. GFNI can be selected explicitly; see

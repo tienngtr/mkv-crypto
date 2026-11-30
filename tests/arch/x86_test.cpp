@@ -100,13 +100,12 @@ TEST(X86, CtrLanesMatchPortableBlocks) {
 
     const Kernel kernels[] = {
         {Cipher::x86_ssse3, 16, detail::ssse3_prefix_ctr16},
-        {Cipher::x86_avx2, 32, detail::avx2_ctr32},
         {Cipher::x86_avx2, 2, detail::avx2_ctr2},
         {Cipher::x86_avx2, 4, detail::avx2_ctr4},
         {Cipher::x86_avx2, 6, detail::avx2_ctr6},
         {Cipher::x86_avx2, 8, detail::avx2_ctr8},
-        {Cipher::x86_avx2_prefix, 32, detail::avx2_prefix_ctr32},
-        {Cipher::x86_avx2_prefix, 32, detail::skylake_prefix_ctr32},
+        {Cipher::x86_avx2, 32, detail::avx2_prefix_ctr32},
+        {Cipher::x86_avx2, 32, detail::skylake_prefix_ctr32},
         {Cipher::x86_gfni, 32, detail::gfni_prefix_ctr32},
         {Cipher::x86_avx512_vbmi, 64, detail::vbmi_prefix_ctr64},
     };

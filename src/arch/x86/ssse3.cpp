@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: MIT
-#include "arch/x86/byte_planes.hpp"
+// With only 16 registers and two-operand instructions, Clang's forced
+// unrolling of the shared kernel spills: the 16-block batch took 3,500
+// cycles with it and 2,770 without on Zen 3+ (2,990 before the kernel was
+// shared). GCC is unaffected.
+#define MKV_NO_UNROLL
+#include "arch/prefix_planes.hpp"
 #include "arch/x86/shuffle_box.hpp"
+#include "arch/x86/spread_key.hpp"
 
 namespace mkv::detail {
 namespace {
@@ -37,6 +43,18 @@ struct Sse {
     }
 
     static constexpr unsigned width = 16;
+    static constexpr bool xtime_offset = false;
+
+    static Vector key(const std::uint32_t* p) { return _mm_set1_epi32(static_cast<int>(*p)); }
+
+    static void spread_key(const Block& key, const Block& offset, std::uint32_t* out) {
+        spread_key_ssse3(key, offset, out);
+    }
+
+    // high + 1 in lanes where byte0 wrapped around below low, high elsewhere.
+    static Vector carry_plane(Vector byte0, Vector low, unsigned high) {
+        return add(byte(static_cast<int>(high + 1)), equal(_mm_max_epu8(byte0, low), byte0));
+    }
 
     static Vector substitute(Vector x) { return detail::substitute<Sse>(x); }
 
@@ -57,6 +75,10 @@ struct Sse {
 
     static Vector load_lanes(const Byte* data) {
         return _mm_load_si128(reinterpret_cast<const __m128i*>(data));
+    }
+
+    static Vector load_row(const Byte* in) {
+        return _mm_loadu_si128(reinterpret_cast<const __m128i*>(in));
     }
 
     static void store_row(Byte* out, Vector x) {
@@ -138,14 +160,9 @@ Block ssse3_block(const Block* schedule, Block state) noexcept {
     return save(x ^ load(schedule[18]));
 }
 
-void ssse3_ctr16(const Block* keys, const Iv96& nonce, const Block& prefix, std::uint32_t counter,
-                 Byte* out, const Byte* in) noexcept {
-    ctr_planes<Sse, false>(keys, nonce, prefix, counter, out, in);
-}
-
-void ssse3_prefix_ctr16(const Block* keys, const Iv96& nonce, const Block& prefix,
-                        std::uint32_t counter, Byte* out, const Byte* in) noexcept {
-    ctr_planes<Sse, true>(keys, nonce, prefix, counter, out, in);
+void ssse3_prefix_ctr16(const Block* keys, const Iv96&, const Block& prefix, std::uint32_t counter,
+                        Byte* out, const Byte* in) noexcept {
+    prefix_ctr_from_keys<Sse>(keys, prefix, counter, out, in);
 }
 
 } // namespace mkv::detail
