@@ -76,8 +76,14 @@ MKV_INLINE __m256i sbox(__m256i x, __m256i mask, const Box& t) {
 // where the top bit of f is clear, so this takes three micro-ops instead of
 // four. The constant passes through the linear word LFSR to a fixed offset,
 // which make_wide_keys folds into the second key of each round pair.
-struct Avx2Prefix : Avx2 {
+//
+// Group is the number of words that each round pair interleaves: four on
+// most CPUs, two on Skylake-derived Intel cores, where byte shuffles have
+// one port. Two words took 4.5% fewer cycles on an i7-8700 and 4.4% more
+// on Zen 3+.
+template <unsigned Group> struct Avx2Prefix : Avx2 {
     static constexpr bool xtime_offset = true;
+    static constexpr unsigned group = Group;
     Vector mask = _mm256_set1_epi8(15);
     Box box;
     MKV_INLINE Vector substitute(Vector x) const { return sbox(x, mask, box); }
@@ -239,22 +245,37 @@ void avx2_ctr32(const Block* keys, const Iv96& nonce, const Block& prefix, std::
 }
 
 void avx2_wide_keys(const Block* keys, std::uint32_t* wide) noexcept {
-    make_wide_keys<Avx2Prefix>(keys, wide);
+    make_wide_keys<Avx2Prefix<4>>(keys, wide);
 }
 
 void avx2_wide_ctr32(const std::uint32_t* wide, const Block& prefix, std::uint32_t counter,
                      Byte* out, const Byte* in) noexcept {
-    prefix_ctr(Avx2Prefix(), wide, prefix, counter, out, in);
+    prefix_ctr(Avx2Prefix<4>(), wide, prefix, counter, out, in);
 }
 
 void avx2_lanes_ctr32(const std::uint32_t* wide, const Block* prefixes,
                       const std::uint32_t* counters, Byte* out) noexcept {
-    lanes_ctr(Avx2Prefix(), wide, prefixes, counters, out);
+    lanes_ctr(Avx2Prefix<4>(), wide, prefixes, counters, out);
 }
 
 void avx2_prefix_ctr32(const Block* keys, const Iv96&, const Block& prefix, std::uint32_t counter,
                        Byte* out, const Byte* in) noexcept {
-    prefix_ctr_from_keys<Avx2Prefix>(keys, prefix, counter, out, in);
+    prefix_ctr_from_keys<Avx2Prefix<4>>(keys, prefix, counter, out, in);
+}
+
+void skylake_wide_ctr32(const std::uint32_t* wide, const Block& prefix, std::uint32_t counter,
+                        Byte* out, const Byte* in) noexcept {
+    prefix_ctr(Avx2Prefix<2>(), wide, prefix, counter, out, in);
+}
+
+void skylake_lanes_ctr32(const std::uint32_t* wide, const Block* prefixes,
+                         const std::uint32_t* counters, Byte* out) noexcept {
+    lanes_ctr(Avx2Prefix<2>(), wide, prefixes, counters, out);
+}
+
+void skylake_prefix_ctr32(const Block* keys, const Iv96&, const Block& prefix,
+                          std::uint32_t counter, Byte* out, const Byte* in) noexcept {
+    prefix_ctr_from_keys<Avx2Prefix<2>>(keys, prefix, counter, out, in);
 }
 
 // Exhaustive check of the AVX2 S-box against the reference definition.

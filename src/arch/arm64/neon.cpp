@@ -35,8 +35,13 @@ alignas(16) constexpr ZeroTables zero_tables{};
 // them with MOVI, which would take a vector pipe before every use. The
 // tables stay visible: with 16 state planes there are too few registers to
 // hold them all, and reloading a table from read-only memory uses a load
-// pipe instead of spilling it to the stack. Pinning the tables as well took
+// pipe instead of spilling it to the stack. Pinning all tables as well took
 // 1.6% more cycles on a Cortex-A76 with Clang 18 and GCC 16.
+//
+// Clang builds also pin the two exp tables: the batch kernel then took 8.6%
+// fewer cycles on an in-order Cortex-A55 (584 to 534 per block) and 0.8%
+// more on a Cortex-A76. GCC needs no help there (498 per block on the A55)
+// and lost 4-6% on both cores with it.
 struct Box {
     Vector log1, log13, exp1, exp11, mask, marker, reduction;
     uint8x16x2_t zero;
@@ -45,6 +50,9 @@ struct Box {
           exp11(load(box_tables.exp11)), mask(vdupq_n_u8(15)), marker(vdupq_n_u8(0xc0)),
           reduction(vdupq_n_u8(0x2b)), zero(vld1q_u8_x2(zero_tables.zero)) {
         asm("" : "+w"(mask), "+w"(marker), "+w"(reduction));
+#if defined(__clang__)
+        asm("" : "+w"(exp1), "+w"(exp11));
+#endif
     }
 };
 

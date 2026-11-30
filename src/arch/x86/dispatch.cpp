@@ -4,6 +4,7 @@
 #include "arch/wide_open.hpp"
 #include "arch/x86/kernels.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cpuid.h>
 
@@ -33,6 +34,9 @@ constexpr std::array<CtrBatch, 3> vbmi_batches{
 constexpr auto ssse3_plan = make_ctr_plan(ssse3_batches, 578);
 constexpr auto avx2_plan = make_ctr_plan(avx2_batches, 578);
 constexpr auto avx2_prefix_plan = make_ctr_plan(avx2_prefix_batches, 578);
+constexpr std::array<CtrBatch, 3> skylake_batches{
+    {{avx2_ctr4, 4, 739, false}, {avx2_ctr6, 6, 1042, false}, {skylake_prefix_ctr32, 32, 2050}}};
+constexpr auto skylake_plan = make_ctr_plan(skylake_batches, 578);
 constexpr auto gfni_plan = make_ctr_plan(gfni_batches, 725);
 constexpr auto vbmi_plan = make_ctr_plan(vbmi_batches, 725);
 
@@ -42,16 +46,15 @@ constexpr unsigned vbmi_min_blocks = 3;
 
 constexpr const FastOpen* avx2_prefix_open =
     &wide_open<32, avx2_min_blocks - 1, avx2_wide_keys, prepare_prefix, avx2_wide_ctr32>;
+constexpr const FastOpen* skylake_open =
+    &wide_open<32, avx2_min_blocks - 1, avx2_wide_keys, prepare_prefix, skylake_wide_ctr32>;
 constexpr const FastOpen* gfni_open =
     &wide_open<32, avx2_min_blocks - 1, gfni_wide_keys, prepare_prefix, gfni_wide_ctr32>;
 constexpr const FastOpen* vbmi_open =
     &wide_open<64, vbmi_min_blocks - 1, gfni_wide_keys, prepare_prefix, vbmi_wide_ctr64>;
 
-// Intel CPUs that lower their clock when running 512-bit vector code, from
-// the zmm_exclusion_list in Linux's arch/x86/kernel/cpu/intel.c: Skylake-X
-// (with Cascade Lake and Cooper Lake), Ice Lake and Tiger Lake. Linux allows
-// Rocket Lake, Sapphire Rapids and later, and AMD Zen 4 and later.
-bool avoids_512_bit_vectors() noexcept {
+// Whether this is an Intel family 6 CPU with one of the given models.
+bool intel_model(std::span<const unsigned> models) noexcept {
     unsigned eax, ebx, ecx, edx;
     if (!__get_cpuid(0, &eax, &ebx, &ecx, &edx))
         return false;
@@ -61,13 +64,26 @@ bool avoids_512_bit_vectors() noexcept {
     __get_cpuid(1, &eax, &ebx, &ecx, &edx);
     const unsigned family = (eax >> 8) & 15;
     const unsigned model = ((eax >> 4) & 15) | ((eax >> 12) & 0xf0);
-    if (family != 6)
-        return false;
+    return family == 6 && std::ranges::find(models, model) != models.end();
+}
+
+// Intel CPUs that lower their clock when running 512-bit vector code, from
+// the zmm_exclusion_list in Linux's arch/x86/kernel/cpu/intel.c: Skylake-X
+// (with Cascade Lake and Cooper Lake), Ice Lake and Tiger Lake. Linux allows
+// Rocket Lake, Sapphire Rapids and later, and AMD Zen 4 and later.
+bool avoids_512_bit_vectors() noexcept {
     constexpr unsigned models[] = {0x55, 0x6a, 0x6c, 0x7d, 0x7e, 0x9d, 0x8c, 0x8d};
-    for (auto m : models)
-        if (model == m)
-            return true;
-    return false;
+    return intel_model(models);
+}
+
+// Intel cores derived from Skylake, which run byte shuffles on one port:
+// Skylake, Kaby Lake, Coffee Lake, Whiskey Lake, Comet Lake and Skylake-SP
+// with Cascade Lake and Cooper Lake. Their AVX2 prefix kernels interleave
+// two words per round-pair group. Haswell and Broadwell also have one
+// shuffle port but are not measured.
+bool skylake_core() noexcept {
+    constexpr unsigned models[] = {0x4e, 0x5e, 0x55, 0x8e, 0x9e, 0xa5, 0xa6};
+    return intel_model(models);
 }
 } // namespace
 
@@ -136,11 +152,18 @@ void setup_cipher(GcmState& state, const Key256& key) noexcept {
         engine.plan = &avx2_plan;
         break;
     case Cipher::x86_avx2_prefix:
-        engine.batches = avx2_prefix_batches;
-        engine.plan = &avx2_prefix_plan;
-        engine.fast_open = avx2_prefix_open;
         engine.prefixes = avx2_prepare_prefixes;
-        engine.lanes = &wide_lanes<32, avx2_wide_keys, avx2_lanes_ctr32>;
+        if (skylake_core()) {
+            engine.batches = skylake_batches;
+            engine.plan = &skylake_plan;
+            engine.fast_open = skylake_open;
+            engine.lanes = &wide_lanes<32, avx2_wide_keys, skylake_lanes_ctr32>;
+        } else {
+            engine.batches = avx2_prefix_batches;
+            engine.plan = &avx2_prefix_plan;
+            engine.fast_open = avx2_prefix_open;
+            engine.lanes = &wide_lanes<32, avx2_wide_keys, avx2_lanes_ctr32>;
+        }
         break;
     case Cipher::x86_gfni:
         engine.batches = gfni_batches;

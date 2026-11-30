@@ -37,6 +37,13 @@ bool avx2_sbox_selftest() noexcept;
 // Round keys with each byte replicated to 32 bits (19 * 16 words), and the
 // AVX2 cached CTR kernel that takes them.
 void avx2_wide_keys(const Block*, std::uint32_t*) noexcept;
+// The AVX2 prefix kernels with two words per round-pair group, for Intel
+// cores derived from Skylake.
+void skylake_wide_ctr32(const std::uint32_t*, const Block&, std::uint32_t, Byte*,
+                        const Byte*) noexcept;
+void skylake_lanes_ctr32(const std::uint32_t*, const Block*, const std::uint32_t*, Byte*) noexcept;
+void skylake_prefix_ctr32(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*,
+                          const Byte*) noexcept;
 void avx2_wide_ctr32(const std::uint32_t*, const Block&, std::uint32_t, Byte*,
                      const Byte*) noexcept;
 void gfni_prefix_ctr32(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*,
