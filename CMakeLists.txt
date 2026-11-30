@@ -187,6 +187,16 @@ if(MKV_BUILD_BENCHMARK)
   else()
     message(STATUS "MKV Crypto: OpenSSL not found, benchmarking without the AES comparison")
   endif()
+  # Single-operation microbenchmarks with nanobench (MIT), fetched for
+  # benchmark builds only.
+  include(FetchContent)
+  FetchContent_Declare(nanobench
+    URL https://github.com/martinus/nanobench/archive/refs/tags/v4.6.0.tar.gz
+    URL_HASH SHA256=80fe0835e85da6acc57285354d86b17d5d1dc7182432a5eaea3b2098a17d4c26
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+  FetchContent_MakeAvailable(nanobench)
+  add_executable(mkv_microbench bench/microbench.cpp)
+  target_link_libraries(mkv_microbench PRIVATE mkv::crypto nanobench::nanobench)
   if(mkv_arch STREQUAL "x86" OR mkv_arch STREQUAL "arm64")
     # Runs single kernels for bench/kernel_cycles.py and perf stat.
     add_executable(mkv_kernel_cycles bench/kernel_cycles.cpp)

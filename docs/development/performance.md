@@ -132,14 +132,17 @@ next one:
    It predicted no change for the four-word schedule below, which measured
    10% faster on Zen 3+, so do not drop a change on a small predicted
    difference alone.
-2. **`perf stat`** on a host with the instruction set, or `simpleperf stat`
+2. **`mkv_microbench`** ([microbenchmarks](benchmarking.md#microbenchmarks))
+   for whole operations: cycles and instructions per packet, key setup or
+   batch call, compared between builds with `bench/compare_micro.py`.
+3. **`perf stat`** on a host with the instruction set, or `simpleperf stat`
    on an Android phone: measured kernel cycles, without the packet code
    around them. On a Pixel 5a, repeated runs agreed within 0.1 cycles per
    block while packet timings moved by a few percent.
-3. **Packet benchmarks** on the host: whole-packet effect. Laptop timings
+4. **Packet benchmarks** on the host: whole-packet effect. Laptop timings
    swing by up to 10% between runs, so interleave the old and new builds
    and repeat until the order is consistent.
-4. **The [Benchmark workflow](benchmarking.md#hosted-runner-benchmarks)**:
+5. **The [Benchmark workflow](benchmarking.md#hosted-runner-benchmarks)**:
    the only real GFNI and AVX-512 VBMI hardware available so far. Two runs
    on the same CPU model differed by 0.5% for unchanged backends. Check
    the CPU model in the artifact's `cpu.txt` before comparing runs.

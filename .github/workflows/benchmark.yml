@@ -62,6 +62,7 @@ jobs:
               > results/packet-fast-reject.csv
             taskset -c 1 build/mkv_bench --packet --size 64 "${ciphers[@]}" "$SEED" \
               > results/packet-64-default.csv
+            taskset -c 1 build/mkv_microbench --json results/micro.json > results/micro.md
           fi
           if [[ "$WORKLOAD" != packet ]]; then
             taskset -c 1 build/mkv_bench "$SEED" > results/records.csv
@@ -122,6 +123,7 @@ jobs:
               > results/packet-fast-reject.csv
             build-default/mkv_bench --packet --size 64 "${ciphers[@]}" "$SEED" \
               > results/packet-64-default.csv
+            build-default/mkv_microbench --json results/micro.json > results/micro.md
           fi
           if [[ "$WORKLOAD" != packet ]]; then
             build-default/mkv_bench "$SEED" > results/records.csv

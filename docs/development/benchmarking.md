@@ -53,6 +53,31 @@ taskset -c 3 build/mkv_bench --packet \
   --hash x86-pclmul 14263 > packet-ciphers.csv
 ```
 
+## Microbenchmarks
+
+`mkv_microbench` times single operations with
+[nanobench](https://github.com/martinus/nanobench), which CMake fetches for
+benchmark builds: key setup, seal, open and rejection of 16- to 1,400-byte
+packets, and `seal_many` and `open_many` per packet. It uses the
+automatically selected implementations unless `--cipher` and `--hash` name
+others. On Linux, including Android over `adb shell`, it also reports
+cycles and instructions per operation where perf events are allowed
+(`perf_event_paranoid` of 2 or less); elsewhere it reports time only.
+
+```sh
+taskset -c 3 build/mkv_microbench --json before.json
+# rebuild with the change
+taskset -c 3 build/mkv_microbench --json after.json
+bench/compare_micro.py before.json after.json
+```
+
+The comparison lists time, cycles and instructions per operation and marks
+time changes within nanobench's error estimate as noise. Cycle counts are
+the most reliable signal: on the laptop and the Pixel 5a they repeat within
+a fraction of a percent while time varies by several percent. Instruction
+counts also catch changes on machines without cycle counters, but fewer
+instructions do not always mean fewer cycles.
+
 ## Kernel cycle estimates
 
 `bench/kernel_cycles.py` estimates the cycles per block of single x86 CTR
@@ -115,8 +140,9 @@ runs the packet benchmark, the record benchmark or both on GitHub-hosted
 x86-64 Linux and Apple Silicon macOS runners. On x86-64 it interleaves every
 x86 cipher the runner supports; on macOS, NEON and the portable cipher. Both
 jobs cover the default and fast-reject builds. The run summary shows the
-medians, and each job's artifact holds its CSV files and a description of
-the runner's CPU. The macOS job cannot pin the benchmark to a core.
+medians, and each job's artifact holds its CSV files, the microbenchmark
+results (`micro.json` and `micro.md`) and a description of the runner's
+CPU. The macOS job cannot pin the benchmark to a core.
 
 ```sh
 gh workflow run benchmark.yml -f workload=packet -f seed=14263

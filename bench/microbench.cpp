@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: MIT
+// Microbenchmarks of single operations with nanobench: key setup, seal, open
+// and rejection per packet size, and seal_many and open_many per packet. On
+// Linux, nanobench also reports cycles and instructions per operation where
+// perf events are allowed. --json FILE writes the results for
+// bench/compare_micro.py, which compares two builds.
+#include <mkv/backend.hpp>
+#include <mkv/gcm.hpp>
+#include <nanobench.h>
+
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <fstream>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+using namespace mkv;
+using backend::Cipher;
+using backend::Ghash;
+namespace nb = ankerl::nanobench;
+
+constexpr auto usage = "usage: mkv_microbench [--cipher NAME] [--hash NAME] [--json FILE]\n";
+constexpr std::size_t sizes[] = {16, 64, 256, 1400};
+constexpr std::size_t many_sizes[] = {16, 64};
+constexpr unsigned many_packets = 64;
+
+template <class Backend>
+std::optional<Backend> find(std::string_view name, std::span<const Backend> list) {
+    for (auto backend : list)
+        if (backend::name(backend) == name && backend::available(backend))
+            return backend;
+    return std::nullopt;
+}
+
+std::string label(std::string_view operation, std::size_t size) {
+    return std::string(operation) + " " + std::to_string(size) + " B";
+}
+
+void run_single(nb::Bench& bench, const Gcm& gcm, std::size_t size) {
+    std::vector<Byte> input(size, 7), sealed(size), output(size);
+    const std::array<Byte, 12> aad{};
+    Gcm::Nonce nonce{};
+    std::uint32_t count = 0;
+    bench.unit("packet").batch(1);
+    bench.run(label("seal", size), [&] {
+        std::copy_n(reinterpret_cast<const Byte*>(&++count), 4, nonce.data());
+        nb::doNotOptimizeAway(gcm.seal(nonce, input, output, aad));
+    });
+    const auto tag = *gcm.seal(nonce, input, sealed, aad);
+    auto forged = tag;
+    forged[0] ^= 1;
+    bench.run(label("open", size),
+              [&] { nb::doNotOptimizeAway(gcm.open(nonce, sealed, output, tag, aad)); });
+    bench.run(label("reject", size),
+              [&] { nb::doNotOptimizeAway(gcm.open(nonce, sealed, output, forged, aad)); });
+}
+
+// Copies of one packet with distinct nonces and outputs.
+void run_many(nb::Bench& bench, const Gcm& gcm, std::size_t size) {
+    std::vector<Byte> input(size, 7), output(size * many_packets);
+    const std::array<Byte, 12> aad{};
+    std::array<Gcm::SealRequest, many_packets> seals;
+    std::array<Gcm::OpenRequest, many_packets> opens;
+    std::vector<Byte> sealed(size * many_packets);
+    for (unsigned p = 0; p < many_packets; ++p) {
+        Gcm::Nonce nonce{};
+        nonce[0] = static_cast<Byte>(p);
+        const auto sealed_part = std::span(sealed).subspan(p * size, size);
+        const auto tag = *gcm.seal(nonce, input, sealed_part, aad);
+        seals[p] = {nonce, input, std::span(output).subspan(p * size, size), aad};
+        opens[p] = {nonce, sealed_part, std::span(output).subspan(p * size, size), tag, aad};
+    }
+    bench.unit("packet").batch(many_packets);
+    bench.run(label("seal_many", size), [&] { nb::doNotOptimizeAway(gcm.seal_many(seals)); });
+    bench.run(label("open_many", size), [&] { nb::doNotOptimizeAway(gcm.open_many(opens)); });
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    auto cipher = Cipher::automatic;
+    auto ghash = Ghash::automatic;
+    const char* json = nullptr;
+    for (int i = 1; i < argc; i += 2) {
+        const std::string_view option(argv[i]);
+        if (i + 1 >= argc) {
+            std::fputs(usage, stderr);
+            return 2;
+        }
+        const std::string_view value(argv[i + 1]);
+        if (option == "--cipher") {
+            const auto found = find(value, backend::ciphers());
+            if (!found) {
+                std::fprintf(stderr, "cipher unavailable: %s\n", argv[i + 1]);
+                return 2;
+            }
+            cipher = *found;
+        } else if (option == "--hash") {
+            const auto found = find(value, backend::ghashes());
+            if (!found) {
+                std::fprintf(stderr, "GHASH unavailable: %s\n", argv[i + 1]);
+                return 2;
+            }
+            ghash = *found;
+        } else if (option == "--json") {
+            json = argv[i + 1];
+        } else {
+            std::fputs(usage, stderr);
+            return 2;
+        }
+    }
+    Key256 key{};
+    for (unsigned i = 0; i < key.size(); ++i)
+        key[i] = static_cast<Byte>(i);
+    const auto gcm = *Gcm::create(key, cipher, ghash);
+    const std::string title =
+        std::string(backend::name(gcm.cipher())) + "+" + std::string(backend::name(gcm.ghash()));
+
+    nb::Bench bench;
+    bench.title(title).performanceCounters(true);
+    bench.unit("key").batch(1).run(
+        "key setup", [&] { nb::doNotOptimizeAway(Gcm::create(key, gcm.cipher(), gcm.ghash())); });
+    for (auto size : sizes)
+        run_single(bench, gcm, size);
+    for (auto size : many_sizes)
+        run_many(bench, gcm, size);
+    if (json) {
+        std::ofstream out(json);
+        nb::render(nb::templates::json(), bench, out);
+    }
+    return 0;
+}
