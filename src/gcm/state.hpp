@@ -64,8 +64,9 @@ struct CipherEngine {
 struct GcmState {
     // Round keys in the engine's layout.
     alignas(16) Schedule keys;
-    // H, and for carryless-multiply GHASH implementations H^2..H^4.
-    alignas(16) std::array<Block, 4> powers;
+    // H, or the powers of H for carryless-multiply GHASH implementations,
+    // in a layout of their own.
+    alignas(16) std::array<Block, 8> powers;
     CipherEngine engine;
     GhashFunction ghash;
     backend::Cipher cipher;

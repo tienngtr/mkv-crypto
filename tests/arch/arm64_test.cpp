@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Direct checks of the AArch64 kernels against the portable MKV-128 code.
 #include "arch/arm64/kernels.hpp"
+#include "ghash_check.hpp"
 #include "support.hpp"
 #include "tcvn_vectors.hpp"
 
@@ -28,6 +29,12 @@ TEST(Arm64, NeonBlockWithFoldedKeysMatchesTcvnA13) {
 }
 
 TEST(Arm64, NeonSboxMatchesDefinition) { EXPECT_TRUE(detail::neon_sbox_selftest()); }
+
+TEST(Arm64, PmullGhashMatchesPortable) {
+    if (!backend::available(Ghash::arm64_pmull))
+        GTEST_SKIP() << "PMULL unavailable";
+    expect_ghash_matches_portable("arm64-pmull", detail::pmull_powers, detail::pmull_hash);
+}
 
 // Each lane of both CTR entry points must match the portable block on the
 // same counter, including carries across the counter bytes.

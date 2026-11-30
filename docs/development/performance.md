@@ -18,6 +18,8 @@ software and fill the vector ports. GHASH is a small share:
   CPUs, so the share is approximate.
 - AVX-512 VBMI packets are about 1.8 times faster than AVX2 prefix ones, so
   GHASH's share is larger there. It has not been measured on its own.
+- Since the GHASH rework below, `vpclmul` hashes a packet's 88 blocks in
+  about 400 cycles on Zen 3+, about 4% of an AVX2 prefix packet.
 
 Packet medians on the GitHub runner's Xeon 6975P-C (Granite Rapids), from
 benchmark run 46313405233 at `c39be03`, with `x86-pclmul`:
@@ -122,6 +124,9 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | LFSR `xtime` as add plus PSHUFB, with its constant folded into the round keys, and two words per round pair (`fff23da`) | −0.17 µs | i7-8700 |
 | Fast open: E(J0) in lane 0 of the first batch, round keys prepared once per packet, full batches XOR straight into the output (`fff23da`) | −0.16 µs; rejection from 0.46 to 0.93 µs | i7-8700 |
 | PCLMULQDQ GHASH: bit reversal with two PSHUFB, eight-block aggregation (`fff23da`) | 90 blocks from 265 to 188 ns | i7-8700 |
+| GHASH after the Linux kernel's `aes-gcm-avx10-x86_64.S`: byte-reflected values with H * x^-1 stored (no per-block bit reversal), a two-multiply reduction by `0xc2…01`, H^1..H^8 stored in the key (`storage_size` 512 to 576) and one reduction per group of up to eight blocks, including the tail | `vpclmul` 8.4 to 4.6 cycles per block (GCC) and 4.0 (Clang); `pclmul` 9.5 to 7.1. Fastest 1,400-byte packets with `vpclmul` 4–5% faster, and now 3–4% faster than with `pclmul` | Zen 3+ (`perf`) |
+| Karatsuba products with the middle-term correction once per reduction, instead of the kernel's schoolbook products | `pclmul` 8.8 to 7.1 cycles per block, `vpclmul` 4.8 to 4.6; llvm-mca predicts 10–20% fewer cycles on Granite Rapids, Ice Lake and Zen 4 too | Zen 3+, llvm-mca |
+| PMULL GHASH with H^1..H^8 stored, one reduction per group including the tail, and a two-multiply reduction (the top 64 bits fold into bits 64 to 134, then bits 128 to 191 fold into the low half) | 6.4 to 5.9 cycles per block with Clang 18, 7.0 to 6.4 with GCC; under 0.3% of a packet | Pixel 5a |
 | Round-key bytes replicated to 32 bits, so key broadcasts are pure loads (`fff23da`) | −0.04 µs, within noise; kept because it frees the shuffle port | i7-8700 |
 | The inlined kernel, wide keys and fast open ported to GFNI and AVX-512 VBMI through [`prefix_planes.hpp`](../../src/arch/prefix_planes.hpp) (`f5a620a`) | GFNI −20% seal, −27% open; VBMI −25% seal, −33% open | Xeon 6975P-C |
 | Four words per round-pair phase instead of two, so the serial LFSR chains of different words overlap (`f5a620a`) | AVX2 79 to 71 cycles per block; 1–2% per packet on Granite Rapids | Zen 3+ (`perf`), Xeon 6975P-C |
@@ -162,21 +167,21 @@ In order of expected value:
    Rapids or Zen 4, where AVX-512 throughput and downclocking differ.
    GFNI without AVX-512 is only 6% faster than AVX2 prefix on this CPU,
    which is too small a margin to switch.
-2. **Measure GHASH's share** of a VBMI packet on the runner. Stitching can
-   at best hide that share, so it decides whether stitching or a faster
-   GHASH is worth trying.
-3. **Revisit `x86-vpclmul`.** It was about 3% faster on Zen 3+ (old CSV)
-   and about 1% slower on Granite Rapids at packet sizes, yet automatic
-   selection prefers it. The i7-8700 report estimated 100 ns for 90 blocks
-   with YMM and 50 ns with ZMM, against 188 ns for PCLMULQDQ. Whole packets
-   show no such gain, so check how the two-lane version handles 90 blocks.
-4. **Stitch GHASH into the VBMI kernel**, only if step 2 shows a large share.
+2. **Measure GHASH's share** of a VBMI packet on the runner. On Zen 3+,
+   `vpclmul` now takes about 400 of the 9,000 cycles of an AVX2 packet, and
+   the VBMI cipher is 1.8 times faster than AVX2, so GHASH is likely under
+   10% of a VBMI packet. Stitching can at best hide that share.
+3. **Check `vpclmul` against `pclmul` on Granite Rapids.** The old
+   `vpclmul` was about 1% slower there at packet sizes; the new one should
+   win, as it does on Zen 3+ and in llvm-mca's models.
+4. **A 512-bit VPCLMULQDQ GHASH** with 16 blocks per reduction would need
+   16 stored powers (256 more bytes of key context) and AVX-512. A packet
+   has only 88 blocks, so measure step 2 first.
+5. **Stitch GHASH into the VBMI kernel**, only if step 2 shows a large share.
    The Skylake result above came from the AVX2 kernel, where GHASH's share
    is smaller, so measure again rather than rely on it.
-5. **Copy-free VBMI S-box** on real Ice Lake hardware, where the model
+6. **Copy-free VBMI S-box** on real Ice Lake hardware, where the model
    predicts a gain.
-6. **Byte-swapped GHASH representation** on AVX2: estimated at −0.03 µs
-   per packet, but needs a different format for the powers of H. Not tried.
 7. **The remaining Clang gap on NEON.** Clang 18 still makes about 40
    register copies per round pair, several to move the TBX table pair
    between register pairs, and its kernel takes 5% more cycles than GCC's;

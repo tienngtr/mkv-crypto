@@ -57,8 +57,8 @@ block layout needs its own kernel entry points in each architecture.
 | `Cipher::x86_avx2_prefix` | Same as `Cipher::x86_avx2` | Adds shared word transformations for the fixed 96-bit counter prefix |
 | `Cipher::x86_gfni` | SSSE3, AVX2, GFNI, OS support for YMM state | 32-block cached CTR using GFNI for the S-box and the LFSR step |
 | `Cipher::x86_avx512_vbmi` | SSSE3, AVX2, GFNI, AVX-512F, AVX-512BW, AVX-512VBMI, OS support for ZMM and opmask state | 64-block cached CTR with the S-box held in four registers and GFNI for the LFSR step |
-| `Ghash::x86_pclmul` | SSSE3, PCLMULQDQ | Eight-block folding for long updates and four-block folding for shorter ones |
-| `Ghash::x86_vpclmul` | AVX2, VPCLMULQDQ, PCLMULQDQ, SSSE3, OS support for YMM state | Two parallel 128-bit lanes for four-block folding. Short updates use the PCLMULQDQ backend |
+| `Ghash::x86_pclmul` | SSSE3, PCLMULQDQ | Byte-reflected values with H * x^-1 stored, Karatsuba products and one two-multiply reduction per group of up to eight blocks, with H^1..H^8 in the key |
+| `Ghash::x86_vpclmul` | AVX2, VPCLMULQDQ, PCLMULQDQ, SSSE3, OS support for YMM state | The same with two blocks per 256-bit multiply. Single blocks use the PCLMULQDQ backend |
 
 The x86 implementations need a GNU-style compiler driver (GCC or Clang).
 Other compilers, such as MSVC, build the portable implementations.
@@ -74,7 +74,7 @@ measurements so far and the case for selecting them automatically are in
 | Implementation | Minimum hardware | Details |
 |---|---|---|
 | `Cipher::arm64_neon` | Any AArch64 processor (Advanced SIMD is part of the baseline) | Single-block and 16-block cached CTR kernels. The S-box uses TBL and TBX lookups in six table registers |
-| `Ghash::arm64_pmull` | PMULL (FEAT_PMULL), detected at runtime | Eight-block folding for long updates and four-block folding for shorter ones, in the layout of `Ghash::x86_pclmul` |
+| `Ghash::arm64_pmull` | PMULL (FEAT_PMULL), detected at runtime | Bit-reversed values (one RBIT), Karatsuba products and one two-multiply reduction per group of up to eight blocks, with H^1..H^8 in the key |
 
 The AArch64 implementations need a GNU-style compiler driver (GCC or Clang)
 and a little-endian target. They are selected automatically. PMULL detection

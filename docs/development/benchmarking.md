@@ -77,8 +77,10 @@ hardware. For kernels the host supports, count cycles directly:
 perf stat -e cycles:u build/mkv_kernel_cycles avx2-prefix 300000
 ```
 
-Divide by the call count and the block count that the driver prints. On
-AArch64 the driver has the `block`, `neon` and `neon-wide` kernels. In an
+Divide by the call count and the block count that the driver prints. The
+`pclmul`, `vpclmul` and, on AArch64, `pmull` kernels hash the 88 ciphertext
+blocks of a 1,400-byte packet. On AArch64 the driver also has the `block`,
+`neon` and `neon-wide` kernels. In an
 [Android build](build-and-test.md#testing-other-targets-locally) configured
 with `-DMKV_BUILD_BENCHMARK=ON`, Android's `simpleperf` counts their cycles
 on a phone, here pinned to CPU 7:

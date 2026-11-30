@@ -27,24 +27,28 @@ inline void mark(unsigned value) {
 
 alignas(64) Block keys[round_keys];
 alignas(64) std::uint32_t wide[16 * round_keys];
-alignas(64) Byte input[16 * 64], output[16 * 64];
+alignas(64) Byte input[16 * 88], output[16 * 64];
+alignas(64) Block powers[16];
 Iv96 nonce{};
-Block prefix{}, block{};
+Block prefix{}, block{}, hash{};
 
 using Ctr = void (*)(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*,
                      const Byte*) noexcept;
 using WideCtr = void (*)(const std::uint32_t*, const Block&, std::uint32_t, Byte*,
                          const Byte*) noexcept;
+using Ghash = void (*)(Block&, const Block*, const Byte*, std::size_t) noexcept;
 
 struct Kernel {
     const char* name;
     unsigned blocks;
     Ctr ctr;
     WideCtr wide_ctr;
+    Ghash ghash = nullptr;
 };
 
 // The key and data values do not matter: the kernels do the same work for
-// any input. Counter 2 avoids the slow counter-carry path.
+// any input. Counter 2 avoids the slow counter-carry path. The GHASH
+// kernels absorb the 88 ciphertext blocks of a 1,400-byte packet.
 #if defined(__x86_64__)
 constexpr auto single_block = ssse3_block;
 constexpr Kernel kernels[] = {
@@ -58,14 +62,19 @@ constexpr Kernel kernels[] = {
     {"gfni-wide", 32, nullptr, gfni_wide_ctr32},
     {"vbmi", 64, vbmi_prefix_ctr64, nullptr},
     {"vbmi-wide", 64, nullptr, vbmi_wide_ctr64},
+    {"pclmul", 88, nullptr, nullptr, pclmul_hash},
+    {"vpclmul", 88, nullptr, nullptr, vpclmul_hash},
 };
+constexpr auto ghash_powers = pclmul_powers;
 #elif defined(__aarch64__)
 constexpr auto single_block = neon_block;
 constexpr Kernel kernels[] = {
     {"block", 1, nullptr, nullptr},
     {"neon", 16, neon_prefix_ctr16, nullptr},
     {"neon-wide", 16, nullptr, neon_wide_ctr16},
+    {"pmull", 88, nullptr, nullptr, pmull_hash},
 };
+constexpr auto ghash_powers = pmull_powers;
 #endif
 
 void run(const Kernel& kernel) {
@@ -73,6 +82,8 @@ void run(const Kernel& kernel) {
         kernel.ctr(keys, nonce, prefix, 2, output, input);
     else if (kernel.wide_ctr)
         kernel.wide_ctr(wide, prefix, 2, output, input);
+    else if (kernel.ghash)
+        kernel.ghash(hash, powers, input, kernel.blocks);
     else
         block = single_block(keys, block);
     asm volatile("" ::: "memory");
@@ -91,6 +102,8 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "\n");
         return 2;
     }
+    powers[0][0] = 0x42;
+    ghash_powers(powers);
     if (argc > 2) {
         for (long i = std::atol(argv[2]); i > 0; --i)
             run(*kernel);
@@ -106,5 +119,5 @@ int main(int argc, char** argv) {
 #endif
     }
     std::printf("%u\n", kernel->blocks);
-    return output[0] == 1 && block[0] == 1;
+    return output[0] == 1 && block[0] == 1 && hash[0] == 1;
 }

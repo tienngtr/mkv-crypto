@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Direct checks of the x86 kernels against the portable MKV-128 code.
 #include "arch/x86/kernels.hpp"
+#include "ghash_check.hpp"
 #include "support.hpp"
 #include "tcvn_vectors.hpp"
 
@@ -29,6 +30,13 @@ TEST(X86, Ssse3BlockWithFoldedKeysMatchesTcvnA13) {
     detail::fold_box_constant(keys.data());
     const auto ciphertext = detail::ssse3_block(keys.data(), hex_array<16>(tcvn::a13_plaintext));
     EXPECT_TRUE(same_bytes(ciphertext, hex_array<16>(tcvn::a13_ciphertext)));
+}
+
+TEST(X86, ClmulGhashMatchesPortable) {
+    if (backend::available(Ghash::x86_pclmul))
+        expect_ghash_matches_portable("x86-pclmul", detail::pclmul_powers, detail::pclmul_hash);
+    if (backend::available(Ghash::x86_vpclmul))
+        expect_ghash_matches_portable("x86-vpclmul", detail::pclmul_powers, detail::vpclmul_hash);
 }
 
 TEST(X86, Avx2SboxMatchesDefinition) {

@@ -77,7 +77,7 @@ class Gcm {
   private:
     // Opaque key context. Its size is fixed so that adding implementations
     // does not change the layout of this class.
-    static constexpr std::size_t storage_size = 512;
+    static constexpr std::size_t storage_size = 576;
     alignas(64) std::byte storage_[storage_size];
 };
 } // namespace mkv
