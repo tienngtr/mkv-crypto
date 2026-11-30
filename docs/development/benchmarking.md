@@ -25,10 +25,13 @@ build/mkv_bench 14263 > results.csv
 
 ## Packet benchmarks
 
-Use `--packet` to measure 1,400-byte packets with 12 bytes of AAD. The
-default uses the automatically selected cipher with every available
-accelerated GHASH. The CSV reports sealing, valid opens, forged-tag rejection, and
-opens that construct and destroy the key context on every iteration. Use the
+Use `--packet` to measure 1,400-byte packets with 12 bytes of AAD, or
+`--size BYTES` for another packet size. The default uses the automatically
+selected cipher with every available accelerated GHASH. The CSV reports
+sealing, valid opens, forged-tag rejection, opens that construct and destroy
+the key context on every iteration, and `seal_many` and `open_many` calls of
+64 packets, timed per packet. Their 64 output buffers can exceed the L1
+cache for large packets, where the single-packet cases reuse one buffer. Use the
 same seed and CPU for the default and fast-reject builds. The individual
 trials use elapsed time.
 

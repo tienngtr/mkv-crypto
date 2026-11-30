@@ -22,6 +22,16 @@ int main() {
             const auto gcm = mkv::Gcm::create(key, cipher, ghash);
             if (!gcm || !gcm->seal(nonce, in, out, aad))
                 return 1;
+            // Short packets sharing lane batches, with secret plaintext.
+            std::vector<mkv::Gcm::SealRequest> requests;
+            for (std::size_t offset = 0, k = 0; offset + 100 <= in.size(); offset += 100, ++k) {
+                auto packet_nonce = nonce;
+                packet_nonce[11] = static_cast<mkv::Byte>(k);
+                requests.push_back({packet_nonce, std::span(in).subspan(offset, 100 - k),
+                                    std::span(out).subspan(offset, 100 - k), aad});
+            }
+            if (gcm->seal_many(requests) != requests.size())
+                return 1;
             VALGRIND_MAKE_MEM_DEFINED(in.data(), in.size());
             VALGRIND_MAKE_MEM_DEFINED(out.data(), out.size());
             VALGRIND_MAKE_MEM_DEFINED(aad.data(), aad.size());

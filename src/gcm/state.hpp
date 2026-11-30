@@ -96,19 +96,9 @@ void gcm_setup_ghash(GcmState&) noexcept;
 std::optional<Gcm::Tag> gcm_seal(const GcmState&, const Iv96& nonce,
                                  std::span<const Byte> plaintext, std::span<Byte> ciphertext,
                                  std::span<const Byte> aad) noexcept;
-// One packet of gcm_seal_many. The buffers of different jobs must not
-// overlap; tag receives the result of gcm_seal for the job.
-struct SealJob {
-    Iv96 nonce;
-    std::span<const Byte> plaintext;
-    std::span<Byte> ciphertext;
-    std::span<const Byte> aad;
-    std::optional<Gcm::Tag> tag;
-};
-
-// Seals every job like gcm_seal. Short packets share keystream batches when
-// the engine has lane batches.
-void gcm_seal_many(const GcmState&, std::span<SealJob> jobs) noexcept;
+// Gcm::seal_many and Gcm::open_many.
+std::size_t gcm_seal_many(const GcmState&, std::span<Gcm::SealRequest>) noexcept;
+std::size_t gcm_open_many(const GcmState&, std::span<Gcm::OpenRequest>) noexcept;
 
 bool gcm_open(const GcmState&, const Iv96& nonce, std::span<const Byte> ciphertext,
               std::span<Byte> plaintext, const Gcm::Tag& tag, std::span<const Byte> aad) noexcept;

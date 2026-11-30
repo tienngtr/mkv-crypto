@@ -187,8 +187,9 @@ sde64 -icx -- build/mkv_tests --require-cipher x86-gfni \
   --require-cipher x86-avx512-vbmi
 ```
 
-The optional Memcheck probe checks key expansion and sealing for secret-dependent
-branches or addresses in backends supported by Memcheck’s CPU emulation.
+The optional Memcheck probe checks key expansion, sealing and `seal_many`
+for secret-dependent branches or addresses in backends supported by
+Memcheck’s CPU emulation.
 Local SDE trace comparisons checked instruction and memory-address sequences
 across different keys and data on the GFNI, VBMI and VPCLMUL paths.
 

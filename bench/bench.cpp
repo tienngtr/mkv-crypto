@@ -32,11 +32,16 @@ using Clock = std::chrono::steady_clock;
 using Operation = std::function<void(const Nonce&, const Byte*, Byte*, std::size_t, Tag&)>;
 using Aad = std::span<const Byte>;
 
-constexpr auto usage = "usage: mkv_bench [--packet [--cipher NAME]... [--hash NAME]] [seed]";
+constexpr auto usage =
+    "usage: mkv_bench [--packet [--size BYTES] [--cipher NAME]... [--hash NAME]] [seed]";
+
+// Packets per seal_many and open_many call.
+constexpr unsigned many_packets = 64;
 
 struct PacketBackends {
     std::vector<Cipher> ciphers;
     Ghash hash = Ghash::automatic;
+    std::size_t size = 1400;
 };
 
 template <class Backend>
@@ -56,10 +61,17 @@ PacketBackends parse_packet_backends(int& argument, int argc, char** argv) {
     PacketBackends backends;
     while (argument < argc && std::string_view(argv[argument]).starts_with("--")) {
         const std::string_view option(argv[argument++]);
-        if (argument == argc || (option != "--cipher" && option != "--hash"))
+        if (argument == argc || (option != "--cipher" && option != "--hash" && option != "--size"))
             throw std::invalid_argument(usage);
         const std::string_view value(argv[argument++]);
-        if (option == "--cipher") {
+        if (option == "--size") {
+            const std::string text(value);
+            if (text.empty() || text.size() > 5 ||
+                text.find_first_not_of("0123456789") != text.npos || std::stoul(text) == 0 ||
+                std::stoul(text) > 65536)
+                throw std::invalid_argument("--size must be from 1 to 65536 bytes");
+            backends.size = std::stoul(text);
+        } else if (option == "--cipher") {
             const auto cipher = parse_backend(value, backend::ciphers(), "cipher");
             if (std::ranges::find(backends.ciphers, cipher) != backends.ciphers.end())
                 throw std::invalid_argument("duplicate --cipher: " + std::string(value));
@@ -79,7 +91,7 @@ PacketBackends parse_packet_backends(int& argument, int argc, char** argv) {
     return backends;
 }
 
-enum class Work { seal, open, reject, open_with_key_setup };
+enum class Work { seal, open, reject, open_with_key_setup, seal_many, open_many };
 
 const char* label(Work work) {
     switch (work) {
@@ -91,6 +103,10 @@ const char* label(Work work) {
         return "reject";
     case Work::open_with_key_setup:
         return "open_with_key_setup";
+    case Work::seal_many:
+        return "seal_many";
+    case Work::open_many:
+        return "open_many";
     }
     throw std::logic_error("unknown benchmark workload");
 }
@@ -139,6 +155,8 @@ struct Candidate {
     Nonce nonce{};
     Tag tag{};
     std::vector<double> trials;
+    // Packets per call of run; timings are per packet.
+    unsigned packets = 1;
 };
 
 volatile unsigned checksum = 0;
@@ -152,7 +170,7 @@ void increment(Nonce& nonce) {
 double measure(Candidate& candidate, Work work, const std::vector<Byte>& input,
                std::vector<Byte>& output, int milliseconds) {
     const auto deadline_interval = std::chrono::milliseconds(milliseconds);
-    const bool sealing = work == Work::seal;
+    const bool sealing = work == Work::seal || work == Work::seal_many;
     const auto& source = sealing ? input : candidate.sealed;
     auto start = Clock::now();
     auto stop = start;
@@ -170,7 +188,8 @@ double measure(Candidate& candidate, Work work, const std::vector<Byte>& input,
         stop = Clock::now();
     } while (stop - start < deadline_interval);
     checksum ^= output.front();
-    return std::chrono::duration<double, std::nano>(stop - start).count() / double(records);
+    return std::chrono::duration<double, std::nano>(stop - start).count() /
+           double(records * candidate.packets);
 }
 
 Candidate mkv_candidate(const Key& key, Aad aad, Cipher cipher, Ghash hash, Work work) {
@@ -188,6 +207,30 @@ Candidate mkv_candidate(const Key& key, Aad aad, Cipher cipher, Ghash hash, Work
             const auto context = Gcm::create(key, cipher, hash);
             require(context->open(nonce, {in, size}, {out, size}, tag, aad));
         };
+    } else if (work == Work::seal_many) {
+        // Copies of the record with distinct nonces and outputs.
+        const auto out = std::make_shared<std::vector<Byte>>();
+        run = [gcm, aad, out](const Nonce& nonce, const Byte* in, Byte*, std::size_t size, Tag&) {
+            out->resize(size * many_packets);
+            std::array<Gcm::SealRequest, many_packets> requests;
+            for (unsigned p = 0; p < many_packets; ++p) {
+                auto packet_nonce = nonce;
+                packet_nonce[0] ^= static_cast<Byte>(p);
+                requests[p] = {packet_nonce, {in, size}, {out->data() + p * size, size}, aad};
+            }
+            require(gcm->seal_many(requests) == many_packets);
+        };
+    } else if (work == Work::open_many) {
+        // Copies of the sealed record with distinct outputs.
+        const auto out = std::make_shared<std::vector<Byte>>();
+        run = [gcm, aad, out](const Nonce& nonce, const Byte* in, Byte*, std::size_t size,
+                              Tag& tag) {
+            out->resize(size * many_packets);
+            std::array<Gcm::OpenRequest, many_packets> requests;
+            for (unsigned p = 0; p < many_packets; ++p)
+                requests[p] = {nonce, {in, size}, {out->data() + p * size, size}, tag, aad};
+            require(gcm->open_many(requests) == many_packets);
+        };
     } else if (work != Work::seal) {
         const bool expect_valid = work == Work::open;
         run = [gcm, aad, expect_valid](const Nonce& nonce, const Byte* in, Byte* out,
@@ -195,13 +238,16 @@ Candidate mkv_candidate(const Key& key, Aad aad, Cipher cipher, Ghash hash, Work
             require(gcm->open(nonce, {in, size}, {out, size}, tag, aad) == expect_valid);
         };
     }
-    return {std::string(backend::name(cipher)) + "+" + std::string(backend::name(hash)),
-            std::move(seal),
-            std::move(run),
-            {},
-            {},
-            {},
-            {}};
+    Candidate candidate{std::string(backend::name(cipher)) + "+" + std::string(backend::name(hash)),
+                        std::move(seal),
+                        std::move(run),
+                        {},
+                        {},
+                        {},
+                        {}};
+    if (work == Work::seal_many || work == Work::open_many)
+        candidate.packets = many_packets;
+    return candidate;
 }
 
 void run_case(std::size_t size, Work work, Aad aad, const PacketBackends* packet, unsigned rounds,
@@ -314,8 +360,9 @@ int main(int argc, char** argv) try {
     std::mt19937 random(seed);
     std::vector<std::pair<std::size_t, Work>> cases;
     if (packet) {
-        for (auto work : {Work::seal, Work::open, Work::reject, Work::open_with_key_setup})
-            cases.emplace_back(1400, work);
+        for (auto work : {Work::seal, Work::open, Work::reject, Work::open_with_key_setup,
+                          Work::seal_many, Work::open_many})
+            cases.emplace_back(backends.size, work);
     } else {
         for (auto size : {64u, 511u, 512u, 1024u, 1200u, 16384u, 262144u}) {
             cases.emplace_back(size, Work::seal);

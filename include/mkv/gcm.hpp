@@ -62,6 +62,35 @@ class Gcm {
     [[nodiscard]] bool open_in_place(const Nonce& nonce, std::span<Byte> data, const Tag& tag,
                                      std::span<const Byte> aad = {}) const noexcept;
 
+    // One packet for seal_many. tag receives the result of seal.
+    struct SealRequest {
+        Nonce nonce;
+        std::span<const Byte> plaintext;
+        std::span<Byte> ciphertext;
+        std::span<const Byte> aad = {};
+        std::optional<Tag> tag = {};
+    };
+
+    // One packet for open_many. authentic receives the result of open.
+    struct OpenRequest {
+        Nonce nonce;
+        std::span<const Byte> ciphertext;
+        std::span<Byte> plaintext;
+        Tag tag;
+        std::span<const Byte> aad = {};
+        bool authentic = false;
+    };
+
+    // Seal or open every request as seal and open would, and return the
+    // number that succeeded. Short packets share keystream batches, which
+    // is several times faster than separate calls for packets of a few
+    // hundred bytes or less. Each request's input and output must be the
+    // same buffer or disjoint, and no buffer may overlap another request's
+    // output. open_many verifies each tag before writing any of that
+    // packet's plaintext and leaves the output of a forged packet untouched.
+    std::size_t seal_many(std::span<SealRequest> requests) const noexcept;
+    std::size_t open_many(std::span<OpenRequest> requests) const noexcept;
+
     // The implementations in use. See <mkv/backend.hpp>.
     [[nodiscard]] backend::Cipher cipher() const noexcept;
     [[nodiscard]] backend::Ghash ghash() const noexcept;

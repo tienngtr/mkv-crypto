@@ -262,87 +262,183 @@ std::optional<Gcm::Tag> gcm_seal(const GcmState& state, const Iv96& nonce,
     return xor_block(authenticate(state, aad, ciphertext.data(), size), mask);
 }
 
-void gcm_seal_many(const GcmState& state, std::span<SealJob> jobs) noexcept {
-    const auto& engine = state.engine;
-    const auto* lanes = engine.lanes;
-    const auto* keys = state.keys.data();
-    // Packets of up to two batches of blocks, with the tag mask, share
-    // batches. Larger ones lose more to the separate keystream pass than
-    // they gain from a shared last batch: 1,400-byte packets sealed 7%
-    // slower in shared AVX2 batches on Zen 3+, while 512-byte packets sealed
-    // 5% faster and 256-byte packets 15% faster on a Cortex-A76.
-    const auto packed = [lanes](const SealJob& job) {
-        const auto size = job.plaintext.size();
-        return lanes && job.ciphertext.size() == size && gcm_lengths_valid(job.aad.size(), size) &&
-               same_or_disjoint(job.plaintext.data(), job.ciphertext.data(), size) &&
-               (size + 15) / 16 + 1 <= 2 * lanes->width;
-    };
-    bool any = false;
-    for (auto& job : jobs) {
-        if (packed(job))
-            any = true;
-        else
-            job.tag = gcm_seal(state, job.nonce, job.plaintext, job.ciphertext, job.aad);
+namespace {
+// Packets of up to two batches of blocks, with the tag mask, share lane
+// batches. Larger ones lose more to the separate keystream pass than they
+// gain from a shared last batch: 1,400-byte packets sealed 7% slower in
+// shared AVX2 batches on Zen 3+, while 512-byte packets sealed 5% faster
+// and 256-byte packets 15% faster on a Cortex-A76.
+bool fits_lanes(const LaneBatch* lanes, std::size_t size) noexcept {
+    return lanes && (size + 15) / 16 + 1 <= 2 * std::size_t(lanes->width);
+}
+
+// Collects keystream blocks of several nonces into the engine's lane
+// batches. When a batch is computed, handler(request, block, keystream)
+// runs for each of its blocks in the order they were added.
+template <class Request, class Handler> class LanePacker {
+  public:
+    LanePacker(const GcmState& state, Handler& handler) noexcept
+        : lanes_(*state.engine.lanes), handler_(handler) {
+        lanes_.setup(state.keys.data(), context_);
     }
-    if (!any)
-        return;
-    KeystreamContext context;
-    lanes->setup(keys, context);
-    alignas(64) std::array<Block, max_batch_width> prefixes;
-    std::array<std::uint32_t, max_batch_width> counters;
+    LanePacker(const LanePacker&) = delete;
+    LanePacker& operator=(const LanePacker&) = delete;
+    ~LanePacker() {
+        secure_zero(&context_, sizeof(context_));
+        secure_zero(prefixes_.data(), sizeof(prefixes_));
+        secure_zero(stream_.data(), sizeof(stream_));
+    }
+
+    void add(Request& request, const Block& prefix, std::uint32_t block) noexcept {
+        if (used_ == lanes_.width)
+            flush();
+        prefixes_[used_] = prefix;
+        // Block 0 is the tag mask E(J0) at counter 1; payload block b uses
+        // counter 1 + b.
+        counters_[used_] = 1 + block;
+        owners_[used_] = {&request, block};
+        ++used_;
+    }
+
+    void flush() noexcept {
+        if (!used_)
+            return;
+        // Unused lanes repeat lane 0.
+        for (unsigned i = used_; i < lanes_.width; ++i) {
+            prefixes_[i] = prefixes_[0];
+            counters_[i] = counters_[0];
+        }
+        lanes_.run(context_, prefixes_.data(), counters_.data(), stream_.data());
+        for (unsigned i = 0; i < used_; ++i)
+            handler_(*owners_[i].request, owners_[i].block, stream_.data() + 16 * i);
+        used_ = 0;
+    }
+
+  private:
     struct Owner {
-        SealJob* job;
+        Request* request;
         std::uint32_t block;
     };
-    std::array<Owner, max_batch_width> owners;
-    alignas(64) std::array<Byte, 16 * max_batch_width> stream;
-    unsigned used = 0;
-    // Lane 0 of each job holds the tag mask E(J0) and lane b its payload
-    // block b; unused lanes repeat lane 0.
-    const auto flush = [&] {
-        for (unsigned i = used; i < lanes->width; ++i) {
-            prefixes[i] = prefixes[0];
-            counters[i] = counters[0];
-        }
-        lanes->run(context, prefixes.data(), counters.data(), stream.data());
-        for (unsigned i = 0; i < used; ++i) {
-            auto& job = *owners[i].job;
-            const auto* key_stream = stream.data() + 16 * i;
-            if (owners[i].block == 0) {
-                job.tag.emplace();
-                std::copy_n(key_stream, 16, job.tag->data());
-                continue;
-            }
-            const std::size_t offset = 16 * std::size_t(owners[i].block - 1);
-            xor_bytes(job.ciphertext.data() + offset, job.plaintext.data() + offset, key_stream,
-                      std::min<std::size_t>(16, job.plaintext.size() - offset));
-        }
-        used = 0;
+    const LaneBatch& lanes_;
+    Handler& handler_;
+    KeystreamContext context_;
+    alignas(64) std::array<Block, max_batch_width> prefixes_;
+    std::array<std::uint32_t, max_batch_width> counters_;
+    std::array<Owner, max_batch_width> owners_;
+    alignas(64) std::array<Byte, 16 * max_batch_width> stream_;
+    unsigned used_ = 0;
+};
+
+// The payload bytes of block b (from 1) of a packet of size bytes.
+std::size_t block_offset(std::uint32_t block) noexcept { return 16 * std::size_t(block - 1); }
+std::size_t block_size(std::size_t size, std::uint32_t block) noexcept {
+    return std::min<std::size_t>(16, size - block_offset(block));
+}
+} // namespace
+
+std::size_t gcm_seal_many(const GcmState& state, std::span<Gcm::SealRequest> requests) noexcept {
+    const auto* lanes = state.engine.lanes;
+    const auto shared = [lanes](const Gcm::SealRequest& r) {
+        const auto size = r.plaintext.size();
+        return fits_lanes(lanes, size) && r.ciphertext.size() == size &&
+               gcm_lengths_valid(r.aad.size(), size) &&
+               same_or_disjoint(r.plaintext.data(), r.ciphertext.data(), size);
     };
-    for (auto& job : jobs) {
-        if (!packed(job))
-            continue;
-        const auto prefix = engine.prefix(keys, job.nonce);
-        const auto blocks = static_cast<std::uint32_t>((job.plaintext.size() + 15) / 16);
-        for (std::uint32_t block = 0; block <= blocks; ++block) {
-            if (used == lanes->width)
-                flush();
-            prefixes[used] = prefix;
-            counters[used] = 1 + block;
-            owners[used] = {&job, block};
-            ++used;
-        }
+    bool any = false;
+    for (auto& r : requests) {
+        if (shared(r))
+            any = true;
+        else
+            r.tag = gcm_seal(state, r.nonce, r.plaintext, r.ciphertext, r.aad);
     }
-    if (used)
-        flush();
-    for (auto& job : jobs)
-        if (packed(job))
-            job.tag =
-                xor_block(authenticate(state, job.aad, job.ciphertext.data(), job.plaintext.size()),
-                          *job.tag);
-    secure_zero(&context, sizeof(context));
-    secure_zero(prefixes.data(), sizeof(prefixes));
-    secure_zero(stream.data(), sizeof(stream));
+    if (any) {
+        // The tag field holds E(J0) until the ciphertext is complete.
+        auto handler = [](Gcm::SealRequest& r, std::uint32_t block, const Byte* stream) {
+            if (block == 0) {
+                r.tag.emplace();
+                std::copy_n(stream, 16, r.tag->data());
+                return;
+            }
+            const auto offset = block_offset(block);
+            xor_bytes(r.ciphertext.data() + offset, r.plaintext.data() + offset, stream,
+                      block_size(r.plaintext.size(), block));
+        };
+        LanePacker<Gcm::SealRequest, decltype(handler)> packer(state, handler);
+        for (auto& r : requests) {
+            if (!shared(r))
+                continue;
+            const auto prefix = state.engine.prefix(state.keys.data(), r.nonce);
+            const auto blocks = static_cast<std::uint32_t>((r.plaintext.size() + 15) / 16);
+            for (std::uint32_t block = 0; block <= blocks; ++block)
+                packer.add(r, prefix, block);
+        }
+        packer.flush();
+        for (auto& r : requests)
+            if (shared(r))
+                r.tag = xor_block(
+                    authenticate(state, r.aad, r.ciphertext.data(), r.plaintext.size()), *r.tag);
+    }
+    std::size_t sealed = 0;
+    for (const auto& r : requests)
+        sealed += r.tag.has_value();
+    return sealed;
+}
+
+std::size_t gcm_open_many(const GcmState& state, std::span<Gcm::OpenRequest> requests) noexcept {
+    const auto* lanes = state.engine.lanes;
+    const auto shared = [lanes](const Gcm::OpenRequest& r) {
+        const auto size = r.ciphertext.size();
+        return fits_lanes(lanes, size) && r.plaintext.size() == size &&
+               gcm_lengths_valid(r.aad.size(), size) &&
+               same_or_disjoint(r.ciphertext.data(), r.plaintext.data(), size);
+    };
+    bool any = false;
+    for (auto& r : requests) {
+        if (shared(r))
+            any = true;
+        else
+            r.authentic = gcm_open(state, r.nonce, r.ciphertext, r.plaintext, r.tag, r.aad);
+    }
+    if (any) {
+        // First every tag mask, one lane per packet, and the verification;
+        // then payload keystream for the authentic packets only. No
+        // plaintext is written before its packet's tag is verified, and a
+        // forged packet costs one lane.
+        auto verify = [&state](Gcm::OpenRequest& r, std::uint32_t, const Byte* stream) {
+            Block mask;
+            std::copy_n(stream, 16, mask.data());
+            r.authentic = tags_equal(
+                xor_block(authenticate(state, r.aad, r.ciphertext.data(), r.ciphertext.size()),
+                          mask),
+                r.tag);
+        };
+        {
+            LanePacker<Gcm::OpenRequest, decltype(verify)> packer(state, verify);
+            for (auto& r : requests)
+                if (shared(r))
+                    packer.add(r, state.engine.prefix(state.keys.data(), r.nonce), 0);
+            packer.flush();
+        }
+        auto decrypt = [](Gcm::OpenRequest& r, std::uint32_t block, const Byte* stream) {
+            const auto offset = block_offset(block);
+            xor_bytes(r.plaintext.data() + offset, r.ciphertext.data() + offset, stream,
+                      block_size(r.ciphertext.size(), block));
+        };
+        LanePacker<Gcm::OpenRequest, decltype(decrypt)> packer(state, decrypt);
+        for (auto& r : requests) {
+            if (!shared(r) || !r.authentic)
+                continue;
+            const auto prefix = state.engine.prefix(state.keys.data(), r.nonce);
+            const auto blocks = static_cast<std::uint32_t>((r.ciphertext.size() + 15) / 16);
+            for (std::uint32_t block = 1; block <= blocks; ++block)
+                packer.add(r, prefix, block);
+        }
+        packer.flush();
+    }
+    std::size_t authentic = 0;
+    for (const auto& r : requests)
+        authentic += r.authentic;
+    return authentic;
 }
 
 bool gcm_open(const GcmState& state, const Iv96& nonce, std::span<const Byte> ciphertext,
@@ -424,5 +520,13 @@ bool Gcm::open(const Nonce& nonce, std::span<const Byte> ciphertext, std::span<B
 bool Gcm::open_in_place(const Nonce& nonce, std::span<Byte> data, const Tag& tag,
                         std::span<const Byte> aad) const noexcept {
     return open(nonce, data, data, tag, aad);
+}
+
+std::size_t Gcm::seal_many(std::span<SealRequest> requests) const noexcept {
+    return detail::gcm_seal_many(state_of(storage_), requests);
+}
+
+std::size_t Gcm::open_many(std::span<OpenRequest> requests) const noexcept {
+    return detail::gcm_open_many(state_of(storage_), requests);
 }
 } // namespace mkv

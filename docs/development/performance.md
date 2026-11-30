@@ -143,7 +143,7 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | Two words per round-pair phase on NEON (`Ops::group`) | 214.0 cycles per block with Clang, against 217.9 for one word and 217.3 for four; 203.0 with GCC, against 204.5 and 215.4 | Pixel 5a |
 | NEON `Box` pins only its three constants in registers and leaves the six tables visible, so the compiler reloads them from read-only memory (load pipes) instead of spilling them | 214.0 to 210.7 cycles per block with Clang 18, 203.0 to 199.5 with GCC 16, unchanged at 208.6 with Clang 23; Clang's register copies per round pair from 50 to 40 | Pixel 5a |
 | Key schedule computes its two derivation chains together: each step's left and right derivations are independent, so `DoubleRound` takes two blocks. x86 runs them in the two lanes of one AVX2 register when available | x86 key setup (`Gcm::create`) 902 to 531 ns, expansion 3,170 to 1,526 cycles (2,159 with two SSSE3 chains); Pixel 5a key setup about 2.2 to 1.6 µs | Zen 3+, Pixel 5a |
-| Several packets per batch (internal `gcm_seal_many`, after intel-ipsec-mb's multi-buffer approach): each lane gets its own cached prefix and counter, which the kernel turns into planes with its own output transpose. Packets of up to two batches of blocks share batches | 64 packets per call on Zen 3+ with AVX2 prefix: 16 B 2.2×, 64 B 3.2×, 128 B 2.4×, 256 B 1.5×, 512 B 1.05× faster; on a Pixel 5a: 16 B 2.5×, 64 B 2.5×, 128 B 1.6×, 256 B 1.15× | Zen 3+, Pixel 5a |
+| Several packets per batch (`Gcm::seal_many` and `open_many`, after intel-ipsec-mb's multi-buffer approach): each lane gets its own cached prefix and counter, which the kernel turns into planes with its own output transpose. Packets of up to two batches of blocks share batches | 64 packets per call on Zen 3+ with AVX2 prefix: 16 B 2.2×, 64 B 3.2×, 128 B 2.4×, 256 B 1.5×, 512 B 1.05× faster; on a Pixel 5a: 16 B 2.5×, 64 B 2.5×, 128 B 1.6×, 256 B 1.15×. `open_many` of 64-byte packets: 240 against 783 ns per packet on Zen 3+, 760 against 2,063 ns on the Pixel | Zen 3+, Pixel 5a |
 | Seal batches reuse the fast open context, so wide keys are built once per packet instead of in every batch | NEON seal 9.55 to 9.19 µs; GCC x86 saves about 4 cycles per block in seal batches | Pixel 5a, Zen 3+ |
 
 ## Tried and dropped
@@ -170,11 +170,10 @@ Gains are per 1,400-byte packet unless stated otherwise.
 
 In order of expected value:
 
-1. **A public API for several packets per call.** `detail::gcm_seal_many`
-   is tested and measured but internal. It needs a public form, an
-   `open_many` that verifies each tag before releasing its plaintext,
-   fuzzing and benchmark modes. Its per-packet overhead (prefix, three GHASH
-   calls, bookkeeping) is about 100 ns on Zen 3+ for 16-byte packets.
+1. **Per-packet overhead of `seal_many` and `open_many`.** For 16-byte
+   packets about 100 ns per packet on Zen 3+ goes to the prefix, three
+   GHASH calls and bookkeeping rather than keystream. `open_many` computes
+   each prefix twice, once per pass.
 2. **Check the automatic VBMI choice on Zen 4.** VBMI is now selected
    automatically except on the Intel CPUs that Linux excludes for
    downclocking. Zen 4 runs 512-bit instructions as two 256-bit halves, so
