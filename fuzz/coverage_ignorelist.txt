@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: MIT
+# Functions that libFuzzer does not instrument. The portable S-box arithmetic
+# is constant-time, so tracing its loop comparisons gives no feedback, and
+# it took 80% of the fuzzer's time.
+fun:_ZN3mkv6detail6field4*
+fun:_ZN3mkv6detail6power4*
+fun:_ZN3mkv6detail3box*

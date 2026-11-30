@@ -108,11 +108,21 @@ jobs:
       - run: ctest --test-dir build --output-on-failure
 
   # A short differential fuzzing run of every implementation available on
-  # the runner against the portable one.
+  # the runner against the portable one, on x86-64 and on AArch64. The corpus
+  # is kept in the cache between runs and starts from the seed corpus.
   fuzz:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            require: x86-avx2 x86-pclmul
+          - os: ubuntu-24.04-arm
+            require: arm64-neon arm64-neon-sha3 arm64-pmull
+    runs-on: ${{ matrix.os }}
     env:
       CXX: clang++
+      MKV_FUZZ_REQUIRE: ${{ matrix.require }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -121,13 +131,29 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=OFF \
             -DMKV_BUILD_FUZZERS=ON
           cmake --build build --parallel
+      - uses: actions/cache/restore@v6
+        with:
+          path: corpus
+          key: fuzz-gcm-${{ runner.arch }}-${{ github.run_id }}
+          restore-keys: fuzz-gcm-${{ runner.arch }}-
       - run: |
           mkdir -p corpus artifacts
-          build/mkv_fuzz_gcm -max_total_time=300 -artifact_prefix=artifacts/ corpus
+          build/mkv_fuzz_gcm -fork=$(nproc) -max_total_time=300 -artifact_prefix=artifacts/ \
+            corpus fuzz/corpus/gcm
+      # Keep only the inputs that add coverage.
+      - run: |
+          mkdir corpus-merged
+          build/mkv_fuzz_gcm -merge=1 corpus-merged corpus
+          rm -rf corpus
+          mv corpus-merged corpus
+      - uses: actions/cache/save@v6
+        with:
+          path: corpus
+          key: fuzz-gcm-${{ runner.arch }}-${{ github.run_id }}
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: fuzz-artifacts-${{ github.run_id }}
+          name: fuzz-artifacts-${{ runner.arch }}-${{ github.run_id }}
           path: artifacts/
 
   # Linux on other architectures with GCC, run under QEMU user emulation.

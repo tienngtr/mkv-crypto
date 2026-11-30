@@ -9,6 +9,10 @@
 // forged bit, then the AAD followed by message bytes. The message repeats
 // the remaining input to reach its length, so that SIMD batch and tail
 // sizes are reached quickly.
+//
+// MKV_FUZZ_REQUIRE lists backend names, separated by spaces, that must be
+// available, so that a run fails instead of silently skipping one. The
+// seed corpus in fuzz/corpus/gcm is replayed as a test by replay.cpp.
 
 #include <mkv/backend.hpp>
 #include <mkv/gcm.hpp>
@@ -16,9 +20,11 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -134,7 +140,37 @@ void check(const Gcm& gcm, const Input& in, std::span<const Byte> expected,
     }
 }
 
+template <class Backend> bool available(std::span<const Backend> list, std::string_view wanted) {
+    return std::ranges::any_of(list, [&](Backend candidate) {
+        return backend::name(candidate) == wanted && backend::available(candidate);
+    });
+}
+
 } // namespace
+
+extern "C" int LLVMFuzzerInitialize(int*, char***) {
+    const char* names = std::getenv("MKV_FUZZ_REQUIRE");
+    for (std::string_view rest = names ? names : ""; !rest.empty();) {
+        const auto end = std::min(rest.find(' '), rest.size());
+        const auto wanted = rest.substr(0, end);
+        rest.remove_prefix(std::min(end + 1, rest.size()));
+        if (wanted.empty() || available(backend::ciphers(), wanted) ||
+            available(backend::ghashes(), wanted))
+            continue;
+        std::fprintf(stderr, "required backend unavailable: %.*s\n", int(wanted.size()),
+                     wanted.data());
+        std::abort();
+    }
+    for (auto cipher : backend::ciphers())
+        if (backend::available(cipher))
+            std::fprintf(stderr, "cipher %.*s\n", int(backend::name(cipher).size()),
+                         backend::name(cipher).data());
+    for (auto ghash : backend::ghashes())
+        if (backend::available(ghash))
+            std::fprintf(stderr, "ghash %.*s\n", int(backend::name(ghash).size()),
+                         backend::name(ghash).data());
+    return 0;
+}
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
     Input in;
@@ -147,9 +183,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     require(expected_tag.has_value());
 
     check(Gcm(in.key), in, expected, *expected_tag);
+    // Every pair of implementations, except that the portable cipher, which
+    // takes most of the time, is checked with the portable GHASH only.
     for (auto cipher : backend::ciphers())
         for (auto ghash : backend::ghashes())
-            if (backend::available(cipher) && backend::available(ghash))
+            if (backend::available(cipher) && backend::available(ghash) &&
+                (cipher != backend::Cipher::portable || ghash == backend::Ghash::portable))
                 check(*Gcm::create(in.key, cipher, ghash), in, expected, *expected_tag);
     return 0;
 }

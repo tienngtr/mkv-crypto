@@ -140,6 +140,19 @@ if(mkv_build_tests)
   # Discover the test cases when CTest runs, which also works for
   # cross-compiled tests through CMAKE_CROSSCOMPILING_EMULATOR.
   gtest_discover_tests(mkv_tests DISCOVERY_MODE PRE_TEST)
+
+  # Replay the fuzzer's seed corpus without libFuzzer, with every compiler.
+  # A libFuzzer build replays it when fuzzing instead.
+  if(NOT MKV_BUILD_FUZZERS)
+    add_executable(mkv_fuzz_gcm_replay fuzz/gcm_fuzz.cpp fuzz/replay.cpp)
+    target_link_libraries(mkv_fuzz_gcm_replay PRIVATE mkv::crypto)
+    if(EMSCRIPTEN)
+      # Read the corpus from the host file system under Node.js.
+      target_link_options(mkv_fuzz_gcm_replay PRIVATE -sNODERAWFS=1)
+    endif()
+    add_test(NAME fuzz_gcm_corpus
+      COMMAND mkv_fuzz_gcm_replay "${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus/gcm")
+  endif()
 endif()
 
 option(MKV_INSTALL "Install the MKV Crypto library and CMake package" "${mkv_standalone}")
@@ -174,7 +187,8 @@ if(MKV_BUILD_FUZZERS)
   # Instrument the library for coverage and check it with sanitizers too.
   set(mkv_fuzz_sanitizers address,undefined)
   target_compile_options(mkv_crypto PRIVATE
-    -fsanitize=fuzzer-no-link,${mkv_fuzz_sanitizers} -fno-omit-frame-pointer)
+    -fsanitize=fuzzer-no-link,${mkv_fuzz_sanitizers} -fno-omit-frame-pointer
+    "-fsanitize-coverage-ignorelist=${CMAKE_CURRENT_SOURCE_DIR}/fuzz/coverage_ignorelist.txt")
   add_executable(mkv_fuzz_gcm fuzz/gcm_fuzz.cpp)
   target_link_libraries(mkv_fuzz_gcm PRIVATE mkv::crypto)
   target_compile_options(mkv_fuzz_gcm PRIVATE -fsanitize=fuzzer,${mkv_fuzz_sanitizers})

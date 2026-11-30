@@ -21,7 +21,7 @@ integration. It also runs the tests on these targets:
 - Linux on aarch64 with GCC, riscv64 and s390x (big-endian) under QEMU
 - the unit tests under AddressSanitizer and UndefinedBehaviorSanitizer, with
   GCC and Clang, for the x86 and portable-only builds
-- a five-minute run of the GCM fuzzer
+- a five-minute run of the GCM fuzzer on x86-64 and on AArch64
 - Windows with MSVC, and macOS with Apple Clang on arm64 with the AArch64
   implementations
 
@@ -142,23 +142,45 @@ ctest --test-dir build-wasm --output-on-failure
 implementation available on the machine, it checks that sealing matches
 the portable implementation, that opening recovers the message, that a
 single flipped bit in the tag or ciphertext is rejected without writing
-output, and that in-place calls match. The input chooses the key, nonce,
-AAD, message length up to 4,200 bytes and buffer alignment, so SIMD batch
-and tail sizes are reached early. Building it requires Clang, and it also
-instruments the library with AddressSanitizer and
-UndefinedBehaviorSanitizer.
+output, that in-place calls match, and that `seal_many` and `open_many`
+match separate calls. The input chooses the key, nonce, AAD, message
+length up to 4,200 bytes and buffer alignment, so SIMD batch and tail sizes
+are reached early. Building it requires Clang, and it also instruments the
+library with AddressSanitizer and UndefinedBehaviorSanitizer.
 
 ```sh
 CXX=clang++ cmake -S . -B build-fuzz -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DBUILD_TESTING=OFF -DMKV_BUILD_FUZZERS=ON
 cmake --build build-fuzz --parallel
 mkdir -p corpus
-build-fuzz/mkv_fuzz_gcm -max_total_time=600 corpus
+build-fuzz/mkv_fuzz_gcm -fork=$(nproc) -max_total_time=600 corpus fuzz/corpus/gcm
 ```
 
-Run it under Intel SDE to cover GFNI and AVX-512 VBMI on machines without
-them. A failing input is saved as `crash-*` and can be replayed by passing
-the file to the fuzzer.
+New inputs go to the first directory, `corpus`; `fuzz/corpus/gcm` is the
+seed corpus. Set `MKV_FUZZ_REQUIRE` to backend names separated by spaces,
+such as `"arm64-neon-sha3 arm64-pmull"`, to fail when one of them is
+unavailable instead of skipping it. Run it under Intel SDE to cover GFNI
+and AVX-512 VBMI on machines without them. A failing input is saved as
+`crash-*` and can be replayed by passing the file to the fuzzer.
+
+The unit test builds replay the seed corpus without libFuzzer as the
+`fuzz_gcm_corpus` test, so every compiler and emulator in CI runs it. Add
+inputs that found bugs to `fuzz/corpus/gcm`. To refresh the seed corpus,
+merge a longer run into it, which keeps only the inputs that add coverage:
+
+```sh
+build-fuzz/mkv_fuzz_gcm -merge=1 fuzz/corpus/gcm corpus
+```
+
+CI fuzzes on x86-64 and AArch64 runners and keeps each architecture's
+corpus in the Actions cache, so coverage builds up across runs.
+
+The library's comparisons are traced for the fuzzer, except in the
+functions listed in `fuzz/coverage_ignorelist.txt`. The portable S-box
+arithmetic is constant-time, so tracing its loops gave no feedback and took
+80% of the time. The portable cipher is also checked with the portable
+GHASH only, since it dominates the run time. Together these made the
+fuzzer 14 times faster.
 
 ## Backend validation
 
