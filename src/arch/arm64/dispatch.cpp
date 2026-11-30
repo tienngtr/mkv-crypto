@@ -8,6 +8,8 @@
 
 #if defined(__linux__)
 #include <sys/auxv.h>
+#elif defined(__APPLE__)
+#include <sys/sysctl.h>
 #elif defined(_WIN32)
 #include <windows.h>
 #endif
@@ -17,7 +19,7 @@ namespace {
 using backend::Cipher;
 using backend::Ghash;
 
-constexpr std::array cipher_list{Cipher::portable, Cipher::arm64_neon};
+constexpr std::array cipher_list{Cipher::portable, Cipher::arm64_neon, Cipher::arm64_neon_sha3};
 constexpr std::array ghash_list{Ghash::portable, Ghash::arm64_pmull};
 
 bool has_pmull() noexcept {
@@ -36,49 +38,117 @@ bool has_pmull() noexcept {
 #endif
 }
 
-// Costs in cycles per call on a Cortex-A76: a single NEON block costs about
-// 1,000, 3 and 4 blocks in the single-block layout about 1,200 and 1,470,
-// and a 16-block batch about 3,370. GCC spills the 4-block kernel, which
-// then costs more than the batch.
-#if defined(__clang__)
-constexpr unsigned neon_ctr4_cost = 1467;
+bool has_sha3() noexcept {
+    static const bool sha3 = [] {
+#if defined(__linux__)
+        // HWCAP_SHA3 from the Linux AArch64 <asm/hwcap.h>.
+        constexpr unsigned long sha3 = 1ul << 17;
+        return (getauxval(AT_HWCAP) & sha3) != 0;
+#elif defined(__APPLE__)
+        int value = 0;
+        std::size_t size = sizeof(value);
+        return sysctlbyname("hw.optional.armv8_2_sha3", &value, &size, nullptr, 0) == 0 &&
+               value != 0;
+#elif defined(_WIN32) && defined(PF_ARM_SHA3_INSTRUCTIONS_AVAILABLE)
+        return IsProcessorFeaturePresent(PF_ARM_SHA3_INSTRUCTIONS_AVAILABLE) != 0;
 #else
-constexpr unsigned neon_ctr4_cost = 3289;
+        return false;
 #endif
-constexpr std::array<CtrBatch, 3> neon_batches{{{neon_ctr3, 3, 1193, false},
-                                                {neon_ctr4, 4, neon_ctr4_cost, false},
-                                                {neon_prefix_ctr16, 16, 3371}}};
-constexpr auto neon_plan = make_ctr_plan(neon_batches, 1008);
-// Final fast open runs shorter than this use single blocks.
-constexpr unsigned neon_min_blocks = 4;
-constexpr const FastOpen* neon_open =
-    &wide_open<16, neon_min_blocks - 1, neon_wide_keys, neon_prepare_prefix, neon_wide_ctr16>;
+    }();
+    return sha3;
+}
+
+// The kernels of one instruction set.
+template <auto Twice, auto Block1, auto Prefix, auto Prefixes, auto First, unsigned FirstWidth,
+          auto Second, unsigned SecondWidth, auto PrefixCtr16, auto WideKeys, auto WideCtr16,
+          auto LanesCtr16>
+struct NeonKernels {
+    static constexpr auto twice = Twice, block = Block1, prefix = Prefix, prefixes = Prefixes;
+    // The two single-block-layout batches.
+    static constexpr auto first = First, second = Second;
+    static constexpr unsigned first_width = FirstWidth, second_width = SecondWidth;
+    static constexpr auto prefix_ctr16 = PrefixCtr16;
+    static constexpr auto wide_keys = WideKeys, wide_ctr16 = WideCtr16, lanes_ctr16 = LanesCtr16;
+};
+#define MKV_NEON_KERNELS(isa, first, first_width, second, second_width)                            \
+    NeonKernels<isa::neon_twice, isa::neon_block, isa::neon_prepare_prefix,                        \
+                isa::neon_prepare_prefixes, isa::first, first_width, isa::second, second_width,    \
+                isa::neon_prefix_ctr16, isa::neon_wide_keys, isa::neon_wide_ctr16,                 \
+                isa::neon_lanes_ctr16>
+using Armv8 = MKV_NEON_KERNELS(armv8, neon_ctr3, 3, neon_ctr4, 4);
+using Sha3 = MKV_NEON_KERNELS(sha3, neon_ctr3, 3, neon_ctr6, 6);
+#undef MKV_NEON_KERNELS
+
+// Costs in cycles per call of a single block and of the three batches,
+// measured with simpleperf. Without EOR3, the batches are 3, 4 and 16
+// blocks, with costs from a Cortex-A76. GCC 16 spills the 4-block kernel,
+// which then costs almost as much as the 16-block batch.
+struct Costs {
+    unsigned block, first, second, wide;
+};
+#if defined(__clang__)
+constexpr Costs armv8_costs{931, 1191, 1518, 3114};
+#else
+constexpr Costs armv8_costs{872, 1077, 2723, 2976};
+#endif
+// With EOR3, the batches are 3, 6 and 16 blocks, with costs from a
+// Cortex-A720; the Cortex-X4 is within 5% of them. The Cortex-X925 runs the
+// batches far faster relative to a single block (6 blocks for 1.3 and 16
+// for 1.5 single blocks); of the batch choices, 3, 6 and 16 keep the plan
+// within 4% of each core's best plan on runs up to 40 blocks. GCC 16 spills
+// the 6-block kernel, which then costs more than the 16-block batch, so its
+// plan leaves it out.
+#if defined(__clang__)
+constexpr Costs sha3_costs{797, 1037, 2013, 2545};
+#else
+constexpr Costs sha3_costs{765, 1003, 3268, 2706};
+#endif
+
+template <class K, const Costs& C> struct NeonEngine {
+    static constexpr std::array<CtrBatch, 3> batches{{{K::first, K::first_width, C.first, false},
+                                                      {K::second, K::second_width, C.second, false},
+                                                      {K::prefix_ctr16, 16, C.wide}}};
+    static constexpr auto plan = make_ctr_plan(batches, C.block);
+    // Final fast open runs shorter than this use single blocks.
+    static constexpr unsigned min_blocks = 4;
+    static constexpr const FastOpen* open =
+        &wide_open<16, min_blocks - 1, K::wide_keys, K::prefix, K::wide_ctr16>;
+
+    static void setup(GcmState& state, const Key256& key) noexcept {
+        expand(key, state.keys.data(), K::twice);
+        fold_box_constant(state.keys.data());
+        auto& engine = state.engine;
+        engine.block = K::block;
+        engine.prefix = K::prefix;
+        engine.batches = batches;
+        engine.plan = &plan;
+        engine.fast_open = open;
+        engine.prefixes = K::prefixes;
+        engine.lanes = &wide_lanes<16, K::wide_keys, K::lanes_ctr16>;
+    }
+};
 } // namespace
 
 std::span<const Cipher> ciphers() noexcept { return cipher_list; }
 std::span<const Ghash> ghashes() noexcept { return ghash_list; }
 
-bool supported(Cipher cipher) noexcept { return cipher == Cipher::arm64_neon; }
+bool supported(Cipher cipher) noexcept {
+    return cipher == Cipher::arm64_neon || (cipher == Cipher::arm64_neon_sha3 && has_sha3());
+}
 
 bool supported(Ghash ghash) noexcept { return ghash == Ghash::arm64_pmull && has_pmull(); }
 
-Cipher best_cipher() noexcept { return Cipher::arm64_neon; }
+Cipher best_cipher() noexcept { return has_sha3() ? Cipher::arm64_neon_sha3 : Cipher::arm64_neon; }
 
 Ghash best_ghash() noexcept {
     return supported(Ghash::arm64_pmull) ? Ghash::arm64_pmull : Ghash::portable;
 }
 
 void setup_cipher(GcmState& state, const Key256& key) noexcept {
-    expand(key, state.keys.data(), neon_twice);
-    fold_box_constant(state.keys.data());
-    auto& engine = state.engine;
-    engine.block = neon_block;
-    engine.prefix = neon_prepare_prefix;
-    engine.batches = neon_batches;
-    engine.plan = &neon_plan;
-    engine.fast_open = neon_open;
-    engine.prefixes = neon_prepare_prefixes;
-    engine.lanes = &wide_lanes<16, neon_wide_keys, neon_lanes_ctr16>;
+    if (state.cipher == Cipher::arm64_neon_sha3)
+        NeonEngine<Sha3, sha3_costs>::setup(state, key);
+    else
+        NeonEngine<Armv8, armv8_costs>::setup(state, key);
 }
 
 void setup_ghash(GcmState& state) noexcept {

@@ -141,7 +141,8 @@ jobs:
         include:
           - processor: aarch64
             triple: aarch64-linux-gnu
-            require: --require-cipher arm64-neon --require-ghash arm64-pmull
+            require: --require-cipher arm64-neon --require-cipher arm64-neon-sha3
+              --require-ghash arm64-pmull
           - processor: riscv64
             triple: riscv64-linux-gnu
           - processor: s390x
@@ -174,7 +175,8 @@ jobs:
         include:
           - abi: arm64-v8a
             emulator: qemu-aarch64
-            require: --require-cipher arm64-neon --require-ghash arm64-pmull
+            require: --require-cipher arm64-neon --require-cipher arm64-neon-sha3
+              --require-ghash arm64-pmull
           - abi: armeabi-v7a
             emulator: qemu-arm
           - abi: x86_64
@@ -245,4 +247,6 @@ jobs:
       - run: cmake --build build --config Release --parallel
       - run: ctest --test-dir build --build-config Release --output-on-failure
       - if: runner.os == 'macOS'
-        run: build/mkv_tests --require-cipher arm64-neon --require-ghash arm64-pmull
+        run: >-
+          build/mkv_tests --require-cipher arm64-neon --require-cipher arm64-neon-sha3
+          --require-ghash arm64-pmull

@@ -32,6 +32,8 @@ std::string_view name(Cipher cipher) noexcept {
         return "x86-avx512-vbmi";
     case Cipher::arm64_neon:
         return "arm64-neon";
+    case Cipher::arm64_neon_sha3:
+        return "arm64-neon-sha3";
     }
     return "unknown";
 }

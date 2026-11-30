@@ -109,7 +109,9 @@ Divide by the call count and the block count that the driver prints. The
 `pclmul`, `vpclmul` and, on AArch64, `pmull` kernels hash the 88 ciphertext
 blocks of a 1,400-byte packet, and the `expand-*` kernels run the key
 schedule once. On AArch64 the driver also has the `block`,
-`neon` and `neon-wide` kernels. In an
+`neon` and `neon-wide` kernels, the 2- to 6-block `neon-N` kernels, and the
+same kernels with EOR3 as `sha3-block`, `sha3`, `sha3-wide` and `sha3-N`,
+which need FEAT_SHA3. In an
 [Android build](build-and-test.md#testing-other-targets-locally) configured
 with `-DMKV_BUILD_BENCHMARK=ON`, Android's `simpleperf` counts their cycles
 on a phone, here pinned to CPU 7:

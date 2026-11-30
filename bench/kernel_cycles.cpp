@@ -46,6 +46,8 @@ struct Kernel {
     WideCtr wide_ctr;
     Ghash ghash = nullptr;
     DoubleRound expand = nullptr;
+    // For the single-block kernels.
+    Block (*single)(const Block*, Block) noexcept = nullptr;
 };
 
 // The key and data values do not matter: the kernels do the same work for
@@ -87,6 +89,15 @@ constexpr Kernel kernels[] = {
     {"neon-wide", 16, nullptr, neon_wide_ctr16},
     {"pmull", 88, nullptr, nullptr, pmull_hash},
     {"expand-neon", 1, nullptr, nullptr, nullptr, neon_twice},
+    // The EOR3 kernels need FEAT_SHA3.
+    {"sha3-block", 1, nullptr, nullptr, nullptr, nullptr, sha3::neon_block},
+    {"sha3", 16, sha3::neon_prefix_ctr16, nullptr},
+    {"sha3-2", 2, sha3::neon_ctr2, nullptr},
+    {"sha3-3", 3, sha3::neon_ctr3, nullptr},
+    {"sha3-4", 4, sha3::neon_ctr4, nullptr},
+    {"sha3-6", 6, sha3::neon_ctr6, nullptr},
+    {"sha3-wide", 16, nullptr, sha3::neon_wide_ctr16},
+    {"expand-sha3", 1, nullptr, nullptr, nullptr, sha3::neon_twice},
 };
 constexpr auto ghash_powers = pmull_powers;
 #endif
@@ -101,7 +112,7 @@ void run(const Kernel& kernel) {
     else if (kernel.expand)
         expand(key, keys, kernel.expand);
     else
-        block = single_block(keys, block);
+        block = (kernel.single ? kernel.single : single_block)(keys, block);
     asm volatile("" ::: "memory");
 }
 } // namespace

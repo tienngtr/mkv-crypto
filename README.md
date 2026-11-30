@@ -19,8 +19,8 @@ hardware requirements and implementation details.
 ## Use as a library
 
 Use CMake 3.20 or later and a C++20 compiler. x86-64 Linux with GCC or Clang
-is the primary tested platform, and the AArch64 code is also tested on an
-Android phone. The GCM API is in `<mkv/gcm.hpp>`. Both
+is the primary tested platform, and the AArch64 code is also tested on two
+Android phones. The GCM API is in `<mkv/gcm.hpp>`. Both
 integration methods provide the `mkv::crypto` static library target, which
 can also be linked into a shared library.
 

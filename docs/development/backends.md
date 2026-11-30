@@ -11,7 +11,7 @@
 | `src/arch/prefix_planes.hpp`, `src/arch/wide_open.hpp` | The cached-prefix CTR kernel and its fast open path, shared by the SIMD backends of every architecture through an Ops object per backend |
 | `src/arch/portable/` | Dispatch for builds without architecture-specific code |
 | `src/arch/x86/` | x86-64 kernels, runtime detection and their description as cipher engines |
-| `src/arch/arm64/` | AArch64 kernels, runtime detection and their description as a cipher engine |
+| `src/arch/arm64/` | AArch64 kernels (the NEON kernels in `neon_kernels.hpp`, compiled once for baseline Armv8-A and once with SHA3), runtime detection and their description as cipher engines |
 | `src/common/` | Compiler-specific primitives with portable fallbacks |
 
 Code outside `src/arch/` must stay portable C++20. It must not use intrinsics,
@@ -24,7 +24,7 @@ inline assembly or compiler builtins except through `src/common/compiler.hpp`.
 2. Implement `src/arch/dispatch.hpp` in `src/arch/<arch>/dispatch.cpp`.
    A SIMD backend gets the CTR kernel by implementing the Ops interface
    described in `src/arch/prefix_planes.hpp`, mainly its S-box and LFSR
-   step; `src/arch/arm64/neon.cpp` is the smallest example.
+   step; `src/arch/arm64/neon_kernels.hpp` is the smallest example.
    `setup_cipher` fills the key schedule and the `detail::CipherEngine`:
    the block function, CTR batches with their widths, an optional per-nonce
    prefix and an optional fast open path. `setup_ghash` fills `ghash` and
@@ -75,13 +75,17 @@ Lake. GFNI can be selected explicitly; see
 
 | Implementation | Minimum hardware | Details |
 |---|---|---|
-| `Cipher::arm64_neon` | Any AArch64 processor (Advanced SIMD is part of the baseline) | Single-block and 16-block cached CTR kernels. The S-box uses TBL and TBX lookups in six table registers |
+| `Cipher::arm64_neon` | Any AArch64 processor (Advanced SIMD is part of the baseline) | Single-block and 16-block cached CTR kernels. The S-box uses one- and two-register TBL lookups and a TBX for the zero cases, in nine table registers |
+| `Cipher::arm64_neon_sha3` | FEAT_SHA3, detected at runtime (Armv9 cores such as the Cortex-A720, X4 and X925, and Apple M1 and later) | The same kernels built with EOR3: three-way XORs in the LFSR steps, and MixWords merged with the next round key. 6 to 9% fewer cycles than `arm64_neon` on the same core |
 | `Ghash::arm64_pmull` | PMULL (FEAT_PMULL), detected at runtime | Bit-reversed values (one RBIT), Karatsuba products and one two-multiply reduction per group of up to eight blocks, with H^1..H^8 in the key |
 
 The AArch64 implementations need a GNU-style compiler driver (GCC or Clang)
 and a little-endian target. They are selected automatically. PMULL detection
 uses `getauxval` on Linux and Android and `IsProcessorFeaturePresent` on
-Windows. Every Apple AArch64 processor has it. Builds for 32-bit Arm use the
+Windows. Every Apple AArch64 processor has it. SHA3 detection uses
+`getauxval`, `sysctlbyname("hw.optional.armv8_2_sha3")` on macOS, and
+`IsProcessorFeaturePresent` on Windows where the SDK defines the SHA3
+feature. Builds for 32-bit Arm use the
 portable implementations.
 
 ## Shared kernel design

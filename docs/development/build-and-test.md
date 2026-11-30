@@ -120,6 +120,9 @@ adb shell /data/local/tmp/mkv_tests --require-cipher arm64-neon \
   --require-ghash arm64-pmull
 ```
 
+On a phone with SHA3, such as one with Armv9 cores, also pass
+`--require-cipher arm64-neon-sha3`.
+
 A static build from a Linux AArch64 GCC cross compiler, as in the
 `cross` CI job, also runs on Android this way, which measures GCC's code
 on the phone.
@@ -174,7 +177,8 @@ of altered ciphertext and tags. They check that successful in-place opening
 recovers the plaintext and that failed authentication leaves the output
 untouched. Baseline and SSSE3 ran under QEMU. GFNI and VBMI ran under
 [Intel SDE](https://www.intel.com/content/www/us/en/download/684897/intel-software-development-emulator.html).
-The AArch64 code ran on a Cortex-A76 class Android phone and under QEMU.
+The AArch64 code ran on a Pixel 5a (Cortex-A76 and A55), an Oppo Find X8
+(Cortex-X925, X4 and A720, with SHA3) and under QEMU.
 
 The unit tests run every implementation listed by
 `mkv::backend::ciphers()` and `mkv::backend::ghashes()` that the machine
@@ -231,7 +235,8 @@ flags by file to preserve runtime dispatch.
 | `src/arch/x86/vpclmul.cpp` | `-mavx2 -mpclmul -mvpclmulqdq` |
 
 For AArch64, use `-march=armv8-a` for every source file except
-`src/arch/arm64/pmull.cpp`, which needs `-march=armv8-a+aes`.
+`src/arch/arm64/pmull.cpp`, which needs `-march=armv8-a+aes`, and
+`src/arch/arm64/neon_sha3.cpp`, which needs `-march=armv8.2-a+sha3`.
 
 For a fast-reject build, define `MKV_GCM_FAST_REJECT` when compiling
 `src/gcm/gcm.cpp`. Do not enable link-time optimization for the x86 or

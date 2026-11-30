@@ -76,8 +76,11 @@ elseif(mkv_arch STREQUAL "arm64")
   target_sources(mkv_crypto PRIVATE
     src/arch/arm64/dispatch.cpp
     src/arch/arm64/neon.cpp
+    src/arch/arm64/neon_sha3.cpp
     src/arch/arm64/pmull.cpp)
   set_source_files_properties(src/arch/arm64/pmull.cpp PROPERTIES COMPILE_OPTIONS "-march=armv8-a+aes")
+  set_source_files_properties(src/arch/arm64/neon_sha3.cpp PROPERTIES
+    COMPILE_OPTIONS "-march=armv8.2-a+sha3")
 else()
   target_sources(mkv_crypto PRIVATE src/arch/portable/dispatch.cpp)
 endif()

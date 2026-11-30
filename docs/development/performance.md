@@ -37,14 +37,35 @@ for every cipher (379 before). With `x86-vpclmul`, every case is 0.3–0.9%
 faster than with `x86-pclmul`; it was about 1% slower before the rework.
 
 On a Pixel 5a (Snapdragon 765G, big core at 2.4 GHz, Cortex-A76 class,
-pinned to CPU 7), with `arm64-pmull`:
+pinned to CPU 7), with `arm64-pmull`. The first two rows predate the S-box
+with 32-entry exp tables; the third has it (`mkv_microbench` medians):
 
 | Cipher | Seal | Open | Kernel |
 |---|---|---|---|
 | `arm64-neon`, Clang 18 (NDK r27) | 9.07 µs | 9.06 µs | 211 cycles per block (`neon-wide`); a single block costs about 1,000 |
 | `arm64-neon`, GCC 16.2 (static glibc) | 8.66 µs | 8.65 µs | 200 cycles per block; a single block costs about 1,030 |
+| `arm64-neon`, Clang 18, current | 7.73 µs | 7.71 µs | 187 cycles per block; a single block costs 931. Cortex-A55: 512 and 1,239 |
 | `arm64-neon`, Clang 23 (static glibc) | | | 209 cycles per block |
 | `portable` | 1,102 µs | 1,096 µs | |
+
+On an Oppo Find X8 (MediaTek Dimensity 9400: one Cortex-X925 at 3.6 GHz,
+three Cortex-X4 and four Cortex-A720), Clang 18 (NDK r27), with
+`arm64-pmull` and `arm64-neon-sha3`, `mkv_microbench` medians per core.
+The phone's governor sets the clocks, so the X4 cores ran 1,400-byte packets
+slower than the A720 cores despite fewer cycles per block; compare cycles:
+
+| Core | Seal, 1,400 B | Seal, 64 B | `sha3-wide` | `neon-wide` | Single block (`sha3-block`) | PMULL |
+|---|---|---|---|---|---|---|
+| Cortex-X925 (CPU 7) | 3.55 µs | 0.57 µs | 70.0 cycles per block | 74.3 | 810 | 4.7 |
+| Cortex-X4 (CPU 4) | 9.70 µs | 1.35 µs | 157.3 | 173.7 | 822 | 5.9 |
+| Cortex-A720 (CPU 0) | 7.33 µs | 1.01 µs | 151.9 | 166.3 | 796 | 6.2 |
+
+Before the 32-entry exp tables and EOR3, the same cores took 85, 203 and
+195 cycles per block and sealed 1,400-byte packets in 4.29, 12.5 and
+9.36 µs. The X925 runs about 4.5 simple NEON instructions per cycle, the
+X4 and A720 cores 2; all three run one- and two-register TBL and EOR3 at
+the full rate, TBL with three registers at half and four at a third, and
+two-register TBX at half.
 
 On the macOS runner's Apple M1 (virtual, 3 vCPUs, unpinned), benchmark run
 46347872969 at `622b25a`, with `arm64-pmull`. Trials of the same case
@@ -95,7 +116,8 @@ is:
 | GFNI | Intel Ice Lake and 12th gen Core onward, AMD Zen 4 onward | Shares the AVX2 kernel; tune only if it beats AVX2 prefix on a 12th–14th gen Core |
 | AVX-512 VBMI | Intel Ice Lake Xeon and Core 10th gen "G" laptops onward (not 12th gen and later consumer chips), AMD Zen 4 onward. Selected automatically except on Ice Lake and Tiger Lake | Validate on Zen 4, then stop |
 | SSSE3 | CPUs before 2013; its single-block path also handles short tails for every backend | Keep correct and constant-time; do not tune the batch |
-| AArch64 NEON | Every 64-bit Arm phone, Apple Silicon, AWS Graviton and other Arm servers | Main Arm tuning target; measured on Cortex-A76 class big and Cortex-A55 little cores |
+| AArch64 NEON with SHA3 | Armv9 phones whose cores include the cryptographic extension (Cortex-A510, A710, X2 and later), Apple M1 and later, AWS Graviton 3 and later | Main Arm tuning target; measured on Cortex-X925, X4 and A720 cores |
+| AArch64 NEON | Older 64-bit Arm phones (Cortex-A76 and A55 class), Graviton 2, Raspberry Pi 4 and 5 | Measured on Cortex-A76 class big and Cortex-A55 little cores; shares the SHA3 kernels' source |
 | Portable | Everything else | Correctness and constant-time behavior only |
 
 Make scheduling changes in [`prefix_planes.hpp`](../../src/arch/prefix_planes.hpp),
@@ -114,8 +136,9 @@ Real hardware still needed, in order:
    that llvm-mca favors there.
 3. Intel 12th–14th gen Core: should GFNI replace AVX2 prefix when AVX-512
    is missing?
-4. A newer Arm core (Cortex-A7xx or X-series, or Apple M-series) for the
-   NEON grouping and S-box choices, which were tuned on a Cortex-A76.
+4. Apple M-series under load, unvirtualized: the SHA3 plan was tuned on
+   Cortex-X925, X4 and A720 cores, and the M1 runner is too noisy to rank
+   plans.
 
 A cloud VM is enough to rank backends, because the packet benchmark
 interleaves them in one run. Sapphire and Emerald Rapids share the Granite
@@ -179,6 +202,12 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | AVX2 prefix kernels with two words per round-pair group on Skylake-derived Intel cores (one shuffle port), selected by CPU model | i7-8700: kernel 4.5% faster, 1,400-byte seal and open 3–4% faster; llvm-mca's Skylake model agrees. Zen 3+ keeps four words (two cost 4.4% there) | i7-8700, Zen 3+ (`perf`) |
 | NEON: Clang builds pin the two exp tables in registers | Cortex-A55 batch kernel 584 to 534 cycles per block (−8.6%); Cortex-A76 +0.8% | Pixel 5a |
 | Seal batches reuse the fast open context, so wide keys are built once per packet instead of in every batch | NEON seal 9.55 to 9.19 µs; GCC x86 saves about 4 cycles per block in seal batches | Pixel 5a, Zen 3+ |
+| NEON S-box with exp tables over two periods (two-register TBL, 32 entries) and a separate log 11 table, so h = 13 log a + log b and l = 11 log a + log b need no mod-15 reduction: 12 instructions instead of 15, and a plain ADD instead of the saturating one | `neon-wide` 218 to 191 cycles per block on the A76 (−12.5%), 548 to 500 on the A55; 85 to 77, 203 to 177 and 195 to 167 on the X925, X4 and A720; a single block 17% fewer cycles | Pixel 5a, Find X8 (`simpleperf`) |
+| The zero-case TBX index as h + 0x2b, the LFSR constant, with log 0 markers 0xd5 and 0xe5, instead of h - 0xc0 with a constant of its own | One register fewer; A76 191 to 187 cycles per block, X4 177 to 174; the A55 500 to 512 | Pixel 5a, Find X8 |
+| Single-block MixWords as e ^ swap(x ^ e) for e = x rotated by two words (the XOR of the other three words), one XOR fewer on the latency path | Part of the single-block gain above | Pixel 5a, Find X8 |
+| `arm64-neon-sha3`: the NEON kernels compiled again with `-march=armv8.2-a+sha3`. Through an optional `Ops::xor3`, `prefix_planes.hpp` merges MixWords with the next round key (each output is one EOR3 of the XOR of two words, a third word and its key word) and adds the last key there; the LFSR uses EOR3 for its sum and for s ^ xtime(f) | `wide` kernel 6–9% fewer cycles than `arm64-neon` on the same core (X4 173.7 to 157.3, A720 166.3 to 151.9, X925 74.3 to 70.0); single block 4–5% fewer; 1,400-byte packets 17–22% faster than before both NEON changes | Find X8 |
+| One word per round-pair group with EOR3 (two without) | X4 166.5 to 157.3 and A720 157.2 to 151.9 cycles per block (−3.5%); without EOR3 one word ties two on the A76 and costs 3% on the A55, so `arm64-neon` keeps two | Find X8, Pixel 5a |
+| `arm64-neon-sha3` plan with 3-, 6- and 16-block batches at Cortex-A720 costs, chosen from every pair of 2-, 3-, 4- and 6-block kernels and the A720, X4, X925 and a mixed cost table by the worst average loss against each core's best plan over 1–40 blocks | Worst loss 3.7% (X4 3.4%, A720 2.9%, X925 3.7%), against 7.3% on the X925 for the `arm64-neon` choice of 3 and 4 blocks; 64-byte seal on the X925 1.03 to 0.57 µs with the other changes | Find X8 |
 
 ## Tried and dropped
 
@@ -203,17 +232,23 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | AES instructions (AESE) for the S-box, with affine maps around them | Not possible | Analysis | The MKV S-box has differential uniformity 6 and nonlinearity 108; any affine equivalent of GF(2^8) inversion has 4 and 112 |
 | NEON S-box with the inverse-based select of the AVX2 S-box (two TBL, SLI, compare, BSL) | 239.8 cycles per block | Pixel 5a | Replaced by the TBX form above |
 | The zero-case TBX split into two one-register TBX, each with its own marker, so no consecutive register pair is needed | 214 to 229 cycles per block with Clang 18, 203 to 216 with GCC | Pixel 5a | One more SUB and constant per S-box; the two-register TBX is cheap on the A76 |
-| Other `Box` pinning: none at all, only the tables, the constants with the zero table or the log tables, or only the mask and reduction constants | 1–4% slower than pinning the three constants with at least one compiler; mask and reduction only gave GCC 198.1 but Clang 18 213.4 | Pixel 5a | Constants rebuilt with MOVI take a vector pipe; pinned tables spill |
+| Other `Box` pinning: none at all, only the tables, the constants with the zero table or the log tables, or only the mask and reduction constants | 1–4% slower than pinning the three constants with at least one compiler; mask and reduction only gave GCC 198.1 but Clang 18 213.4 | Pixel 5a | Constants rebuilt with MOVI take a vector pipe; pinned tables spill. Measured with the earlier S-box |
+| NEON S-box without TBX: the zero-case outputs stored in the exp tables at indices past 31, with three- or four-register TBL (10 or 11 instructions) | Not built | Analysis, Find X8 instruction probe | TBL with three registers takes two slots and with four three, so both forms use as many slots as the TBX form or more |
+| EOR3 left to the compiler (`-march=armv8.2-a+sha3` on the plain source) | No EOR3 emitted by Clang 18 | Find X8 | The kernels call `veor3q_u8` explicitly |
+| `arm64-neon-sha3` with four words per group, or the h - 0xc0 TBX index | 0.5–2% more cycles than one word with the h + 0x2b index on the X4 and A720 | Find X8 | |
+| A plan per core type for the Find X8's three core types | Not built | Find X8 | Threads move between cores; the shared plan stays within 4% of each core's best |
 
 ## Open directions
 
 In order of expected value:
 
-1. **The NEON plan on little cores.** The cost plan uses Cortex-A76 costs.
-   On a Cortex-A55 the 3- and 4-block kernels gain nothing per block, so a
-   2-block run costs about 30% more there than two single blocks. Threads
-   move between core types, so a choice per core type would need a
-   compromise measured on both.
+1. **The NEON plans across core types.** The `arm64-neon` plan uses
+   Cortex-A76 costs. On a Cortex-A55 the 3- and 4-block kernels gain
+   nothing per block, so a 2-block run costs about 30% more there than two
+   single blocks. The `arm64-neon-sha3` plan is a measured compromise for
+   the X925, X4 and A720 (see above); a wide core such as the X925 would
+   prefer the 16-block batch from 5 blocks on. Threads move between core
+   types, so any choice per core type needs a compromise.
 2. **Per-packet overhead of `seal_many` and `open_many`.** After batching
    the prefixes, a 16-byte packet still spends about a quarter of its 415
    cycles on Zen 3+ outside keystream and GHASH, in copying requests into
@@ -241,15 +276,14 @@ In order of expected value:
    is smaller, so measure again rather than rely on it.
 8. **Copy-free VBMI S-box** on real Ice Lake hardware, where the model
    predicts a gain.
-9. **The remaining Clang gap on NEON.** Clang 18 still makes about 40
-   register copies per round pair, several to move the TBX table pair
-   between register pairs, and its kernel takes 5% more cycles than GCC's;
-   Clang 23 takes 4.5% more. The pinning and TBX experiments above found no
-   source-level fix. Newer NDKs will bring part of Clang 23's gain to
-   Android builds; hand-scheduled assembly is the remaining option.
-10. **32-entry exp tables on NEON** (TBL with two registers) would drop the
-   mod-15 reductions, saving at most one instruction slot per S-box for
-   three more table registers. Not tried.
-11. **Newer Arm features.** EOR3 (FEAT_SHA3) merges the three-way XORs of
-   the LFSR and MixWords; SVE2 allows wider vectors. Both need a core that
-   has them and a separate kernel selected at runtime.
+9. **Register copies and spills on NEON.** With the current S-box, Clang
+   18's `sha3-wide` round loop still has about 47 register copies and 50
+   stack loads and stores per round pair of 705 instructions. With EOR3,
+   Clang's kernel takes 7–9% fewer cycles than GCC 16's on the X4 and A720;
+   without it, GCC is 2% faster on the A76. Hand-scheduled assembly is the
+   remaining option.
+10. **SVE2.** The Find X8 has SVE2, but its vector length is probably 128
+   bits (not readable from the shell), the same as NEON. SVE2's TBL with
+   two registers and BCAX add nothing over the NEON forms used here, so
+   SVE2 only helps on cores with longer vectors, such as Neoverse V1 (256
+   bits), which needs that hardware.

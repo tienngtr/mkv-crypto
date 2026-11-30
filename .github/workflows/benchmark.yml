@@ -111,12 +111,13 @@ jobs:
         run: |
           mkdir results
           { sysctl -n machdep.cpu.brand_string; sysctl hw.ncpu hw.perflevel0.physicalcpu \
-              hw.perflevel1.physicalcpu hw.optional.arm.FEAT_PMULL 2>/dev/null; } > results/cpu.txt
+              hw.perflevel1.physicalcpu hw.optional.arm.FEAT_PMULL \
+              hw.optional.armv8_2_sha3 2>/dev/null; } > results/cpu.txt
           cat results/cpu.txt
       - name: Run benchmarks
         run: |
           [[ "$SEED" =~ ^[0-9]+$ ]] || { echo "seed must be decimal" >&2; exit 1; }
-          ciphers=(--cipher arm64-neon --cipher portable)
+          ciphers=(--cipher arm64-neon-sha3 --cipher arm64-neon --cipher portable)
           if [[ "$WORKLOAD" != records ]]; then
             build-default/mkv_bench --packet "${ciphers[@]}" "$SEED" > results/packet-default.csv
             build-fast-reject/mkv_bench --packet "${ciphers[@]}" "$SEED" \
