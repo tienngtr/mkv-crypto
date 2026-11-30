@@ -64,9 +64,11 @@ The x86 implementations need a GNU-style compiler driver (GCC or Clang).
 Other compilers, such as MSVC, build the portable implementations.
 
 Cipher and GHASH implementations dispatch independently. On x86-64,
-automatic selection prefers `Cipher::x86_avx2_prefix` and `Ghash::x86_vpclmul`
-when available. GFNI and AVX-512 VBMI can be selected explicitly. The
-measurements so far and the case for selecting them automatically are in
+automatic selection prefers `Cipher::x86_avx512_vbmi`, then
+`Cipher::x86_avx2_prefix`, and `Ghash::x86_vpclmul` when available. Like
+Linux, it skips the 512-bit VBMI code on Intel CPUs that lower their clock
+for it: Skylake-X (with Cascade Lake and Cooper Lake), Ice Lake and Tiger
+Lake. GFNI can be selected explicitly; see
 [performance work](performance.md#open-directions).
 
 ## AArch64 implementations

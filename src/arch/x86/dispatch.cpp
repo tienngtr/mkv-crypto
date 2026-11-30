@@ -5,6 +5,7 @@
 #include "arch/x86/kernels.hpp"
 
 #include <array>
+#include <cpuid.h>
 
 namespace mkv::detail::arch {
 namespace {
@@ -33,6 +34,29 @@ constexpr const FastOpen* vbmi_open =
 // Runs shorter than this stay on the SSSE3 single-block path when the SSSE3
 // batch is the only one.
 constexpr unsigned ssse3_min_blocks = 6;
+
+// Intel CPUs that lower their clock when running 512-bit vector code, from
+// the zmm_exclusion_list in Linux's arch/x86/kernel/cpu/intel.c: Skylake-X
+// (with Cascade Lake and Cooper Lake), Ice Lake and Tiger Lake. Linux allows
+// Rocket Lake, Sapphire Rapids and later, and AMD Zen 4 and later.
+bool avoids_512_bit_vectors() noexcept {
+    unsigned eax, ebx, ecx, edx;
+    if (!__get_cpuid(0, &eax, &ebx, &ecx, &edx))
+        return false;
+    // "GenuineIntel"
+    if (ebx != 0x756e6547 || edx != 0x49656e69 || ecx != 0x6c65746e)
+        return false;
+    __get_cpuid(1, &eax, &ebx, &ecx, &edx);
+    const unsigned family = (eax >> 8) & 15;
+    const unsigned model = ((eax >> 4) & 15) | ((eax >> 12) & 0xf0);
+    if (family != 6)
+        return false;
+    constexpr unsigned models[] = {0x55, 0x6a, 0x6c, 0x7d, 0x7e, 0x9d, 0x8c, 0x8d};
+    for (auto m : models)
+        if (model == m)
+            return true;
+    return false;
+}
 } // namespace
 
 std::span<const Cipher> ciphers() noexcept { return cipher_list; }
@@ -67,9 +91,13 @@ bool supported(Ghash ghash) noexcept {
     }
 }
 
-// GFNI and AVX-512 VBMI still need real-hardware measurements before they
-// are selected automatically.
+// AVX-512 VBMI is 1.8 times faster than the AVX2 prefix cipher on Granite
+// Rapids. Like Linux, skip 512-bit code on CPUs where it lowers the clock.
+// GFNI without AVX-512 was only 6% faster than AVX2 prefix there, too little
+// to select it without measurements on the CPUs that have it.
 Cipher best_cipher() noexcept {
+    if (supported(Cipher::x86_avx512_vbmi) && !avoids_512_bit_vectors())
+        return Cipher::x86_avx512_vbmi;
     return supported(Cipher::x86_avx2_prefix) ? Cipher::x86_avx2_prefix
            : supported(Cipher::x86_ssse3)     ? Cipher::x86_ssse3
                                               : Cipher::portable;

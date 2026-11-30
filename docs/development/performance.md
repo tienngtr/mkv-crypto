@@ -67,7 +67,7 @@ is:
 |---|---|---|
 | AVX2 prefix | Intel Haswell (2013) onward, AMD Zen 1 onward. It is the best path on Intel 12th–14th gen Core, Core Ultra and AMD Zen 1–3, which have no AVX-512. | Main tuning target |
 | GFNI | Intel Ice Lake and 12th gen Core onward, AMD Zen 4 onward | Shares the AVX2 kernel; tune only if it beats AVX2 prefix on a 12th–14th gen Core |
-| AVX-512 VBMI | Intel Ice Lake Xeon and Core 10th gen "G" laptops onward (not 12th gen and later consumer chips), AMD Zen 4 onward | Validate on Zen 4 and Ice Lake, select automatically, then stop |
+| AVX-512 VBMI | Intel Ice Lake Xeon and Core 10th gen "G" laptops onward (not 12th gen and later consumer chips), AMD Zen 4 onward. Selected automatically except on Ice Lake and Tiger Lake | Validate on Zen 4, then stop |
 | SSSE3 | CPUs before 2013; its single-block path also handles short tails for every backend | Keep correct and constant-time; do not tune the batch |
 | AArch64 NEON | Every 64-bit Arm phone, Apple Silicon, AWS Graviton and other Arm servers | Main Arm tuning target; so far measured only on a Cortex-A76 class core |
 | Portable | Everything else | Correctness and constant-time behavior only |
@@ -82,8 +82,10 @@ Real hardware still needed, in order:
 
 1. AMD Zen 4 (Ryzen 7000 or 8000, EPYC 9004, AWS `m7a`): does VBMI still win
    when 512-bit instructions run as two 256-bit halves?
-2. Intel Ice Lake (Xeon Scalable 3rd gen, AWS `m6i`): the oldest VBMI CPU,
-   and the copy-free S-box that llvm-mca favors there.
+2. Intel Ice Lake (Xeon Scalable 3rd gen, AWS `m6i`): the oldest VBMI CPU.
+   Automatic selection keeps AVX2 prefix there, following Linux; measure
+   whether VBMI still wins despite the lower clock, and the copy-free S-box
+   that llvm-mca favors there.
 3. Intel 12th–14th gen Core: should GFNI replace AVX2 prefix when AVX-512
    is missing?
 4. A newer Arm core (Cortex-A7xx or X-series, or Apple M-series) for the
@@ -165,11 +167,12 @@ Gains are per 1,400-byte packet unless stated otherwise.
 
 In order of expected value:
 
-1. **Select AVX-512 VBMI automatically.** It is 1.8 times faster than AVX2
-   prefix on Granite Rapids. It has not been measured on Ice Lake, Sapphire
-   Rapids or Zen 4, where AVX-512 throughput and downclocking differ.
-   GFNI without AVX-512 is only 6% faster than AVX2 prefix on this CPU,
-   which is too small a margin to switch.
+1. **Check the automatic VBMI choice on Zen 4.** VBMI is now selected
+   automatically except on the Intel CPUs that Linux excludes for
+   downclocking. Zen 4 runs 512-bit instructions as two 256-bit halves, so
+   whether it beats AVX2 prefix there is unmeasured. GFNI without AVX-512
+   is only 6% faster than AVX2 prefix on Granite Rapids, too small a margin
+   to select it without measurements on Intel 12th–14th gen Core.
 2. **Measure GHASH's share** of a VBMI packet on the runner. On Zen 3+,
    `vpclmul` now takes about 400 of the 9,000 cycles of an AVX2 packet, and
    the VBMI cipher is 1.8 times faster than AVX2, so GHASH is likely under
