@@ -161,8 +161,11 @@ the file to the fuzzer.
 The block cipher and the mode are tested separately. The MKV-128 key
 schedule and block function are checked against TCVN 14263:2024, including
 every round key. The GCM code is checked against 168 NIST CAVP AES-GCM
-vectors by running it with AES engines that also exercise its CTR batching
-and fast open paths, so mode bugs show up independently of MKV-128.
+vectors and the 197 Project Wycheproof AES-GCM tests with 96-bit IVs and
+128-bit tags, by running it with AES engines that also exercise its CTR
+batching and fast open paths, so mode bugs show up independently of
+MKV-128. The Wycheproof vectors in `tests/wycheproof_aes_gcm.hpp` are under
+the Apache License 2.0, like their source.
 MKV-128-GCM itself is checked with synthetic fixtures generated
 independently of this code. The tests cover the AEAD fixtures, counter
 carries, unaligned buffers, batch boundaries, invalid lengths and rejection

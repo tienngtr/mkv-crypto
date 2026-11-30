@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
-// Tests of the GCM code with AES in place of MKV-128, against NIST CAVP
-// AES-GCM vectors. Test engines built from the portable AES declare small
-// CTR batch widths and a fast open path, so the batching, tail, spare-lane
-// E(J0) and fast open logic all run on these short vectors.
+// Tests of the GCM code with AES in place of MKV-128, against NIST CAVP and
+// Project Wycheproof AES-GCM vectors. Test engines built from the portable
+// AES declare small CTR batch widths and a fast open path, so the batching,
+// tail, spare-lane E(J0) and fast open logic all run on these vectors.
 #include "aes.hpp"
 #include "aes_gcm_vectors.hpp"
 #include "gcm/state.hpp"
 #include "support.hpp"
+#include "wycheproof_aes_gcm.hpp"
 
 #include <gtest/gtest.h>
 
@@ -153,11 +154,14 @@ TEST(GcmAes, TestAesMatchesFips197) {
     }
 }
 
-TEST(GcmAes, MatchesNistVectors) {
-    for (const auto& vector : aes_gcm_vectors) {
+// Seals and opens every vector in every configuration, or checks that
+// opening rejects it without writing output.
+void expect_vectors(std::span<const AesGcmVector> vectors) {
+    constexpr std::size_t max_size = wycheproof_max_message;
+    static_assert(max_size >= wycheproof_max_aad);
+    for (const auto& vector : vectors) {
         std::array<Byte, 32> key_bytes;
-        std::array<Byte, 64> plaintext, ciphertext;
-        std::array<Byte, 128> aad;
+        static std::array<Byte, max_size> plaintext, ciphertext, aad;
         const auto key = hex(vector.key, key_bytes);
         const auto nonce = hex_array<12>(vector.iv);
         const auto pt = hex(vector.plaintext, plaintext);
@@ -167,7 +171,7 @@ TEST(GcmAes, MatchesNistVectors) {
         for_each_configuration([&](Layout layout, Ghash ghash, const char* label) {
             const auto state = aes_state(key, layout, ghash);
             ASSERT_TRUE(state.has_value()) << vector.name;
-            std::array<Byte, 64> out;
+            static std::array<Byte, max_size> out;
             out.fill(0xa5);
             const auto output = std::span<Byte>(out).first(ct.size());
             if (vector.valid) {
@@ -188,6 +192,10 @@ TEST(GcmAes, MatchesNistVectors) {
         });
     }
 }
+
+TEST(GcmAes, MatchesNistVectors) { expect_vectors(aes_gcm_vectors); }
+
+TEST(GcmAes, MatchesWycheproofVectors) { expect_vectors(wycheproof_aes_gcm_vectors); }
 
 // Longer records cross many batches of each width. Every layout must agree
 // with the block-only engine, which the vectors above check directly.
