@@ -68,6 +68,12 @@ Block portable_block(const Block* schedule, Block) noexcept;
 // Encrypts in[0] and in[1] together, which costs less than two blocks on
 // 64-bit targets.
 void portable_pair(const Block* schedule, const Block* in, Block* out) noexcept;
+// Four blocks in byte planes for every round, with the round keys spread
+// over the four blocks once per packet: portable_quad_keys fills
+// portable_quad_key_words words from a portable_prepare schedule.
+inline constexpr unsigned portable_quad_key_words = 16 * round_keys;
+void portable_quad_keys(const Block* schedule, std::uint32_t* wide) noexcept;
+void portable_quad(const std::uint32_t* wide, const Block* in, Block* out) noexcept;
 
 inline Block xor_block(Block left, const Block& right) noexcept {
     for (std::size_t i = 0; i < left.size(); ++i)

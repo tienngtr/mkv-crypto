@@ -291,6 +291,144 @@ Words<std::uint64_t> both(const Block& key) noexcept {
     return combine(words, words);
 }
 
+// Four blocks in byte planes for portable_quad: bit k of every byte in
+// bit[k]. Lane 16 j + 4 w + b holds byte j of word w of block b, so that
+// the bytes j of all words form 16-lane segments, the LFSR registers.
+struct Bytes8 {
+    std::uint64_t bit[8];
+};
+
+Bytes8 xor_bytes8(const Bytes8& a, const Bytes8& b) noexcept {
+    Bytes8 result;
+    for (unsigned k = 0; k < 8; ++k)
+        result.bit[k] = a.bit[k] ^ b.bit[k];
+    return result;
+}
+
+// box on all 64 bytes: the low nibbles are planes 0 to 3, the high ones 4
+// to 7, so no halves need swapping.
+Bytes8 box(const Bytes8& x) noexcept {
+    const Planes<std::uint64_t> low{x.bit[0], x.bit[1], x.bit[2], x.bit[3]};
+    const Planes<std::uint64_t> high{x.bit[4], x.bit[5], x.bit[6], x.bit[7]};
+    const auto low14 = inverse(low), high14 = inverse(high);
+    const auto low_product = multiply(square(square(high14)), low);
+    const auto high_product = multiply(square(square(square(high))), square(square(low14)));
+    const std::uint64_t low_zero = ~(low.bit[0] | low.bit[1] | low.bit[2] | low.bit[3]);
+    const std::uint64_t high_zero = ~(high.bit[0] | high.bit[1] | high.bit[2] | high.bit[3]);
+    Bytes8 result;
+    for (unsigned b = 0; b < 4; ++b) {
+        result.bit[b] = low_product.bit[b] ^ (high14.bit[b] & low_zero);
+        result.bit[4 + b] = high_product.bit[b] ^ (low14.bit[b] & high_zero);
+    }
+    result.bit[0] = ~result.bit[0];
+    return result;
+}
+
+// Byte (w + i) mod 4 of word w moves to segment i: the four lanes of word w
+// rotate down by w segments.
+std::uint64_t gather_words(std::uint64_t x) noexcept {
+    constexpr std::uint64_t word0 = 0x000f'000f'000f'000fu;
+    return (x & word0) | std::rotr(x & (word0 << 4), 16) | std::rotr(x & (word0 << 8), 32) |
+           std::rotr(x & (word0 << 12), 48);
+}
+
+// One LFSR step on all words: segments s0 to s3 become s1, s2, s3 and
+// s0 ^ s2 ^ s3 ^ 2 (s1 ^ s3). Doubling modulo x^8 + x^5 + x^3 + x + 1 moves
+// plane k to k + 1 and adds plane 7 to planes 0, 1, 3 and 5.
+void lfsr_step(Bytes8& x) noexcept {
+    std::uint64_t f[8];
+    for (unsigned k = 0; k < 8; ++k)
+        f[k] = x.bit[k] ^ (x.bit[k] >> 32);
+    const std::uint64_t twice[8] = {f[7], f[0] ^ f[7], f[1], f[2] ^ f[7],
+                                    f[3], f[4] ^ f[7], f[5], f[6]};
+    for (unsigned k = 0; k < 8; ++k) {
+        const std::uint64_t next = f[k] ^ (x.bit[k] >> 48) ^ (twice[k] >> 16);
+        x.bit[k] = (x.bit[k] >> 16) | (next << 48);
+    }
+}
+
+// MixWords: within each segment, byte j of each word gets the XOR of byte
+// j of all four words.
+std::uint64_t mix_words(std::uint64_t x) noexcept {
+    std::uint64_t sum = x ^ (x >> 8);
+    sum = (sum ^ (sum >> 4)) & 0x000f'000f'000f'000fu;
+    sum ^= sum << 4;
+    return x ^ sum ^ (sum << 8);
+}
+
+Bytes8 quad_round(Bytes8 x, const Bytes8& first, const Bytes8& second) noexcept {
+    x = box(xor_bytes8(x, first));
+    for (auto& plane : x.bit)
+        plane = gather_words(plane);
+    for (unsigned step = 0; step < 4; ++step)
+        lfsr_step(x);
+    x = box(xor_bytes8(x, second));
+    for (auto& plane : x.bit)
+        plane = mix_words(plane);
+    return x;
+}
+
+// Swaps the block and byte indices of the lanes: lane 16 b + 4 w + j and
+// lane 16 j + 4 w + b trade places. It is its own inverse.
+std::uint64_t swap_block_and_byte(std::uint64_t x) noexcept {
+    std::uint64_t t = ((x >> 15) ^ x) & 0x0000'aaaa'0000'aaaau;
+    x ^= t ^ (t << 15);
+    t = ((x >> 30) ^ x) & 0x0000'0000'cccc'ccccu;
+    return x ^ t ^ (t << 30);
+}
+
+// Plane k of a block from its nibble planes, lane n for byte n.
+std::uint16_t byte_plane(const Planes<std::uint32_t>& planes, unsigned k) noexcept {
+    return static_cast<std::uint16_t>(planes.bit[k & 3] >> (k & 4 ? 16 : 0));
+}
+
+Bytes8 to_bytes8(const Block* blocks) noexcept {
+    Bytes8 result{};
+    for (unsigned b = 0; b < 4; ++b) {
+        const auto planes = to_planes(load(blocks[b]));
+        for (unsigned k = 0; k < 8; ++k)
+            result.bit[k] |= std::uint64_t(byte_plane(planes, k)) << (16 * b);
+    }
+    for (auto& plane : result.bit)
+        plane = swap_block_and_byte(plane);
+    return result;
+}
+
+void from_bytes8(Bytes8 x, Block* blocks) noexcept {
+    for (auto& plane : x.bit)
+        plane = swap_block_and_byte(plane);
+    for (unsigned b = 0; b < 4; ++b) {
+        Planes<std::uint32_t> planes;
+        for (unsigned k = 0; k < 4; ++k)
+            planes.bit[k] = std::uint32_t((x.bit[k] >> (16 * b)) & 0xffffu) |
+                            (std::uint32_t((x.bit[k + 4] >> (16 * b)) & 0xffffu) << 16);
+        blocks[b] = store(from_planes(planes));
+    }
+}
+
+// A round key for all four blocks: lane n = 4 w + j of a 16-bit plane goes
+// to lanes 16 j + 4 w + b for every b.
+std::uint64_t spread_key_plane(std::uint32_t plane) noexcept {
+    // Transpose the 4x4 bit matrix (w, j) to (j, w).
+    std::uint32_t t = ((plane >> 3) ^ plane) & 0x0a0au;
+    plane ^= t ^ (t << 3);
+    t = ((plane >> 6) ^ plane) & 0x00ccu;
+    plane ^= t ^ (t << 6);
+    // Bit c to bits 4 c to 4 c + 3.
+    std::uint64_t x = plane & 0xffffu;
+    x = (x | (x << 24)) & 0x0000'00ff'0000'00ffu;
+    x = (x | (x << 12)) & 0x000f'000f'000f'000fu;
+    x = (x | (x << 6)) & 0x0303'0303'0303'0303u;
+    x = (x | (x << 3)) & 0x1111'1111'1111'1111u;
+    return (x << 4) - x;
+}
+
+Bytes8 quad_key(const std::uint32_t* wide, unsigned round) noexcept {
+    Bytes8 key;
+    std::memcpy(key.bit, wide + 16 * round, sizeof(key.bit));
+    return key;
+}
+
 } // namespace
 
 void portable_twice(const Block* first, Block* states) noexcept {
@@ -325,6 +463,28 @@ void portable_pair(const Block* schedule, const Block* in, Block* out) noexcept 
     const auto words = from_planes(state);
     out[0] = xor_block(store(half(words, 0)), schedule[18]);
     out[1] = xor_block(store(half(words, 1)), schedule[18]);
+}
+
+void portable_quad_keys(const Block* schedule, std::uint32_t* wide) noexcept {
+    for (unsigned round = 0; round < round_keys; ++round) {
+        // Keys 0, 2, ..., 16 are stored in planes already.
+        Planes<std::uint32_t> planes;
+        if (round % 2 == 0 && round < 18)
+            std::memcpy(planes.bit, schedule[round].data(), 16);
+        else
+            planes = to_planes(load(schedule[round]));
+        std::uint64_t key[8];
+        for (unsigned k = 0; k < 8; ++k)
+            key[k] = spread_key_plane(byte_plane(planes, k));
+        std::memcpy(wide + 16 * round, key, sizeof(key));
+    }
+}
+
+void portable_quad(const std::uint32_t* wide, const Block* in, Block* out) noexcept {
+    auto x = to_bytes8(in);
+    for (unsigned i = 0; i < 18; i += 2)
+        x = quad_round(x, quad_key(wide, i), quad_key(wide, i + 1));
+    from_bytes8(xor_bytes8(x, quad_key(wide, 18)), out);
 }
 
 } // namespace mkv::detail
