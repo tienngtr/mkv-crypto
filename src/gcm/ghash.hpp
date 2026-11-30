@@ -19,8 +19,10 @@ using GhashFunction = void (*)(Block& state, const Block* powers, const Byte* da
 
 // Portable GHASH in NIST bit order.
 void portable_ghash(Block&, const Block*, const Byte*, std::size_t) noexcept;
-// The same with integer multiplications (backend::Ghash::portable_mul).
+// The same with integer multiplications (backend::Ghash::portable_mul), and
+// the powers of H it takes in place of H.
 void portable_mul_ghash(Block&, const Block*, const Byte*, std::size_t) noexcept;
+void portable_mul_powers(Block* powers) noexcept;
 
 } // namespace mkv::detail
 

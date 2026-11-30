@@ -2,6 +2,9 @@
 #include "common/compiler.hpp"
 #include "gcm/ghash.hpp"
 
+#include <cstdint>
+#include <cstring>
+
 namespace mkv::detail {
 
 // NIST bit ordering, with the polynomial and accumulator in two 64-bit limbs.
@@ -41,7 +44,7 @@ namespace {
 // bit, so that no column of an integer product sums more than 15 ones and
 // never carries into the next bit of the same set. After BearSSL's
 // ghash_ctmul64.
-std::uint64_t multiply_low(std::uint64_t x, std::uint64_t y) noexcept {
+MKV_INLINE std::uint64_t multiply_low(std::uint64_t x, std::uint64_t y) noexcept {
     constexpr std::uint64_t m0 = 0x1111'1111'1111'1111u, m1 = m0 << 1, m2 = m0 << 2, m3 = m0 << 3;
     const std::uint64_t x0 = x & m0, x1 = x & m1, x2 = x & m2, x3 = x & m3;
     const std::uint64_t y0 = y & m0, y1 = y & m1, y2 = y & m2, y3 = y & m3;
@@ -52,7 +55,7 @@ std::uint64_t multiply_low(std::uint64_t x, std::uint64_t y) noexcept {
     return (z0 & m0) | (z1 & m1) | (z2 & m2) | (z3 & m3);
 }
 
-std::uint64_t reverse_bits(std::uint64_t x) noexcept {
+MKV_INLINE std::uint64_t reverse_bits(std::uint64_t x) noexcept {
     x = ((x & 0x5555'5555'5555'5555u) << 1) | ((x >> 1) & 0x5555'5555'5555'5555u);
     x = ((x & 0x3333'3333'3333'3333u) << 2) | ((x >> 2) & 0x3333'3333'3333'3333u);
     x = ((x & 0x0f0f'0f0f'0f0f'0f0fu) << 4) | ((x >> 4) & 0x0f0f'0f0f'0f0f'0f0fu);
@@ -61,40 +64,118 @@ std::uint64_t reverse_bits(std::uint64_t x) noexcept {
     return (x << 32) | (x >> 32);
 }
 
-} // namespace
+// H^1 to H^4 as portable_mul_powers stores them: powers[k] holds the two
+// halves of H^(k + 1) as native words, and powers[4 + k] the same halves
+// with their bits reversed.
+constexpr unsigned stored_powers = 4;
+
+// Blocks per reduction. On RISC-V, GCC 13 spills the products of a group of
+// four to the stack, which made it 18% slower than one block at a time on a
+// SiFive U74; GCC 14 and Clang 18 run groups of four 15% and 23% faster.
+// On x86-64, GCC 13 runs groups of four 7% faster.
+#if defined(__riscv) && defined(__GNUC__) && !defined(__clang__) && __GNUC__ < 14
+constexpr unsigned group_blocks = 1;
+#else
+constexpr unsigned group_blocks = stored_powers;
+#endif
+
+struct Power {
+    std::uint64_t h1, h0, h1r, h0r;
+};
+
+Power load_power(const Block* powers, unsigned k) noexcept {
+    Power power;
+    std::memcpy(&power.h1, powers[k].data(), 16);
+    std::memcpy(&power.h1r, powers[stored_powers + k].data(), 16);
+    return power;
+}
+
+// These helpers are forced inline: GCC 13 kept multiply_low and add_product
+// out of line.
+
+// The Karatsuba products of a block and a power of H, before the reversal of
+// the high halves and the reduction. Both are linear, so the products of
+// several blocks add up before one reversal and reduction.
+struct Products {
+    std::uint64_t z0 = 0, z1 = 0, z2 = 0, z0h = 0, z1h = 0, z2h = 0;
+};
+
+MKV_INLINE void add_product(Products& sum, std::uint64_t y1, std::uint64_t y0,
+                            const Power& h) noexcept {
+    const auto y0r = reverse_bits(y0), y1r = reverse_bits(y1);
+    sum.z0 ^= multiply_low(y0, h.h0);
+    sum.z1 ^= multiply_low(y1, h.h1);
+    sum.z2 ^= multiply_low(y0 ^ y1, h.h0 ^ h.h1);
+    sum.z0h ^= multiply_low(y0r, h.h0r);
+    sum.z1h ^= multiply_low(y1r, h.h1r);
+    sum.z2h ^= multiply_low(y0r ^ y1r, h.h0r ^ h.h1r);
+}
 
 // The bit-reflected values multiply as integers: the 255-bit carryless
-// product of the two halves' Karatsuba products, with the high halves from
-// the bit-reversed operands, is the reflected product shifted right by one.
-// It is shifted back and reduced modulo x^128 + x^7 + x^2 + x + 1.
-void portable_mul_ghash(Block& value, const Block* h, const Byte* data,
+// product, with the high halves from the bit-reversed operands, is the
+// reflected product shifted right by one. It is shifted back and reduced
+// modulo x^128 + x^7 + x^2 + x + 1 into y1 and y0.
+MKV_INLINE void reduce(const Products& sum, std::uint64_t& y1, std::uint64_t& y0) noexcept {
+    const auto z2 = sum.z2 ^ sum.z0 ^ sum.z1, z2h = sum.z2h ^ sum.z0h ^ sum.z1h;
+    std::uint64_t v0 = sum.z0, v1 = (reverse_bits(sum.z0h) >> 1) ^ z2;
+    std::uint64_t v2 = sum.z1 ^ (reverse_bits(z2h) >> 1), v3 = reverse_bits(sum.z1h) >> 1;
+    v3 = (v3 << 1) | (v2 >> 63);
+    v2 = (v2 << 1) | (v1 >> 63);
+    v1 = (v1 << 1) | (v0 >> 63);
+    v0 <<= 1;
+    v2 ^= v0 ^ (v0 >> 1) ^ (v0 >> 2) ^ (v0 >> 7);
+    v1 ^= (v0 << 63) ^ (v0 << 62) ^ (v0 << 57);
+    v3 ^= v1 ^ (v1 >> 1) ^ (v1 >> 2) ^ (v1 >> 7);
+    v2 ^= (v1 << 63) ^ (v1 << 62) ^ (v1 << 57);
+    y1 = v3;
+    y0 = v2;
+}
+
+void store_power(Block* powers, unsigned k, std::uint64_t h1, std::uint64_t h0) noexcept {
+    const std::uint64_t halves[2] = {h1, h0}, reversed[2] = {reverse_bits(h1), reverse_bits(h0)};
+    std::memcpy(powers[k].data(), halves, 16);
+    std::memcpy(powers[stored_powers + k].data(), reversed, 16);
+}
+
+} // namespace
+
+void portable_mul_powers(Block* powers) noexcept {
+    std::uint64_t h1 = load_be64(powers[0].data()), h0 = load_be64(powers[0].data() + 8);
+    store_power(powers, 0, h1, h0);
+    const auto h = load_power(powers, 0);
+    for (unsigned k = 1; k < stored_powers; ++k) {
+        Products product;
+        add_product(product, h1, h0, h);
+        reduce(product, h1, h0);
+        store_power(powers, k, h1, h0);
+    }
+}
+
+// Groups of group_blocks blocks, then the remaining ones: block j of a group
+// of n is multiplied by H^(n - j), with the running value added to the
+// first, and the group is reduced once.
+void portable_mul_ghash(Block& value, const Block* powers, const Byte* data,
                         std::size_t blocks) noexcept {
     auto y1 = load_be64(value.data());
     auto y0 = load_be64(value.data() + 8);
-    const auto h1 = load_be64(h[0].data()), h0 = load_be64(h[0].data() + 8);
-    const auto h0r = reverse_bits(h0), h1r = reverse_bits(h1);
-    const auto h2 = h0 ^ h1, h2r = h0r ^ h1r;
-    for (; blocks; --blocks, data += 16) {
-        y1 ^= load_be64(data);
-        y0 ^= load_be64(data + 8);
-        const auto y0r = reverse_bits(y0), y1r = reverse_bits(y1);
-        const auto y2 = y0 ^ y1, y2r = y0r ^ y1r;
-        const auto z0 = multiply_low(y0, h0), z1 = multiply_low(y1, h1);
-        const auto z2 = multiply_low(y2, h2) ^ z0 ^ z1;
-        const auto z0h = multiply_low(y0r, h0r), z1h = multiply_low(y1r, h1r);
-        const auto z2h = multiply_low(y2r, h2r) ^ z0h ^ z1h;
-        std::uint64_t v0 = z0, v1 = (reverse_bits(z0h) >> 1) ^ z2;
-        std::uint64_t v2 = z1 ^ (reverse_bits(z2h) >> 1), v3 = reverse_bits(z1h) >> 1;
-        v3 = (v3 << 1) | (v2 >> 63);
-        v2 = (v2 << 1) | (v1 >> 63);
-        v1 = (v1 << 1) | (v0 >> 63);
-        v0 <<= 1;
-        v2 ^= v0 ^ (v0 >> 1) ^ (v0 >> 2) ^ (v0 >> 7);
-        v1 ^= (v0 << 63) ^ (v0 << 62) ^ (v0 << 57);
-        v3 ^= v1 ^ (v1 >> 1) ^ (v1 >> 2) ^ (v1 >> 7);
-        v2 ^= (v1 << 63) ^ (v1 << 62) ^ (v1 << 57);
-        y0 = v2;
-        y1 = v3;
+    Power h[stored_powers];
+    for (unsigned k = 0; k < stored_powers; ++k)
+        h[k] = load_power(powers, k);
+    for (; blocks >= group_blocks; blocks -= group_blocks, data += 16 * group_blocks) {
+        Products sum;
+        add_product(sum, load_be64(data) ^ y1, load_be64(data + 8) ^ y0, h[group_blocks - 1]);
+        for (unsigned j = 1; j < group_blocks; ++j)
+            add_product(sum, load_be64(data + 16 * j), load_be64(data + 16 * j + 8),
+                        h[group_blocks - 1 - j]);
+        reduce(sum, y1, y0);
+    }
+    if (blocks) {
+        Products sum;
+        add_product(sum, load_be64(data) ^ y1, load_be64(data + 8) ^ y0, h[blocks - 1]);
+        for (std::size_t j = 1; j < blocks; ++j)
+            add_product(sum, load_be64(data + 16 * j), load_be64(data + 16 * j + 8),
+                        h[blocks - 1 - j]);
+        reduce(sum, y1, y0);
     }
     store_be64(value.data(), y1);
     store_be64(value.data() + 8, y0);

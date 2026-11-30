@@ -191,6 +191,7 @@ void setup_ghash(State& state) noexcept {
         state.ghash = portable_ghash;
         break;
     case backend::Ghash::portable_mul:
+        portable_mul_powers(state.powers.data());
         state.ghash = portable_mul_ghash;
         break;
     default:

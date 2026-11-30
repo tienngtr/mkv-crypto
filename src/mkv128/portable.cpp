@@ -58,6 +58,21 @@ constexpr Planes<Lane> multiply(const Planes<Lane>& a, const Planes<Lane>& b) {
     };
 }
 
+// x^14, the inverse (0 for 0), from the algebraic normal form of each bit:
+// 10 ANDs and 20 XORs instead of the two multiplications of x^4 x^3.
+template <LaneWord Lane> constexpr Planes<Lane> inverse(const Planes<Lane>& a) {
+    const auto [a0, a1, a2, a3] = a.bit;
+    const Lane p01 = a0 & a1, p02 = a0 & a2, p12 = a1 & a2, p03 = a0 & a3, p13 = a1 & a3;
+    const Lane p23 = a2 & a3, p012 = p01 & a2, p123 = p12 & a3, p013 = p01 & a3, p023 = p02 & a3;
+    const Lane a23 = a2 ^ a3, q = p02 ^ p12;
+    return {
+        a0 ^ a1 ^ a23 ^ q ^ p012 ^ p123,
+        a3 ^ q ^ p01 ^ p13 ^ p013,
+        a23 ^ p01 ^ p02 ^ p03 ^ p023,
+        a1 ^ a23 ^ p03 ^ p13 ^ p23 ^ p123,
+    };
+}
+
 // Squaring is linear in GF(16).
 template <LaneWord Lane> constexpr Planes<Lane> square(const Planes<Lane>& a) {
     return {a.bit[0] ^ a.bit[2], a.bit[2], a.bit[1] ^ a.bit[3], a.bit[3]};
@@ -184,9 +199,9 @@ Words<std::uint64_t> from_planes(const Planes<std::uint64_t>& planes) noexcept {
 // and low nibbles, the low nibble becomes h^11 l, or h^14 if l is 0, and
 // the high nibble h^8 l^11, or l^14 if h is 0, plus 1.
 template <LaneWord Lane> Planes<Lane> box(const Planes<Lane>& x) noexcept {
-    const auto p2 = square(x), p4 = square(p2), p8 = square(p4);
-    // x^14 = (x^4 x^3)^2 is the inverse, and x^11 = (x^14)^4.
-    const auto p14 = square(multiply(p4, multiply(p2, x)));
+    const auto p8 = square(square(square(x)));
+    // x^11 = (x^14)^4.
+    const auto p14 = inverse(x);
     const auto p11 = square(square(p14));
     const auto p11_swapped = swap_halves(p11);
     const auto product = multiply(blend(p11_swapped, p8), blend(x, p11_swapped));
