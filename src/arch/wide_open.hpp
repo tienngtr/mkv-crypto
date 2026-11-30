@@ -33,6 +33,22 @@ void wide_run(const KeystreamContext& context, std::uint32_t counter, Byte* out,
     Run(wide.wide, wide.prefix, counter, out, in);
 }
 
+using LanesFunction = void (*)(const WideKey*, const Block*, const std::uint32_t*, Byte*) noexcept;
+
+template <WideKeysFunction Keys>
+void lanes_setup(const Block* keys, KeystreamContext& context) noexcept {
+    Keys(keys, reinterpret_cast<WideContext*>(context.bytes.data())->wide);
+}
+
+template <LanesFunction Run>
+void lanes_run(const KeystreamContext& context, const Block* prefixes,
+               const std::uint32_t* counters, Byte* out) noexcept {
+    Run(reinterpret_cast<const WideContext*>(context.bytes.data())->wide, prefixes, counters, out);
+}
+
+template <unsigned Width, WideKeysFunction Keys, LanesFunction Run>
+inline constexpr LaneBatch wide_lanes{Width, lanes_setup<Keys>, lanes_run<Run>};
+
 // Final runs longer than tail blocks use one more batch rather than single
 // blocks; see FastOpen.
 template <unsigned Width, unsigned Tail, WideKeysFunction Keys, PrefixFunction Prefix,

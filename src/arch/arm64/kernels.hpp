@@ -22,6 +22,9 @@ void neon_prefix_ctr16(const Block*, const Iv96&, const Block&, std::uint32_t, B
 void neon_wide_keys(const Block*, std::uint32_t*) noexcept;
 void neon_wide_ctr16(const std::uint32_t*, const Block&, std::uint32_t, Byte*,
                      const Byte*) noexcept;
+// Keystream blocks with a nonce per lane: block i uses the cached prefix
+// prefixes[i] and the counter counters[i].
+void neon_lanes_ctr16(const std::uint32_t*, const Block*, const std::uint32_t*, Byte*) noexcept;
 bool neon_sbox_selftest() noexcept;
 
 void pmull_hash(Block&, const Block*, const Byte*, std::size_t) noexcept;

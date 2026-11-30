@@ -99,6 +99,11 @@ void gfni_wide_keys(const Block* keys, std::uint32_t* wide) noexcept {
     make_wide_keys<Gfni>(keys, wide);
 }
 
+void gfni_lanes_ctr32(const std::uint32_t* wide, const Block* prefixes,
+                      const std::uint32_t* counters, Byte* out) noexcept {
+    lanes_ctr(Gfni(), wide, prefixes, counters, out);
+}
+
 void gfni_wide_ctr32(const std::uint32_t* wide, const Block& prefix, std::uint32_t counter,
                      Byte* out, const Byte* in) noexcept {
     prefix_ctr(Gfni(), wide, prefix, counter, out, in);

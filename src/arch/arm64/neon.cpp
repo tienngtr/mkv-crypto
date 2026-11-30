@@ -119,6 +119,7 @@ struct Neon {
             return vreinterpretq_u8_u64(High ? vzip2q_u64(x, y) : vzip1q_u64(x, y));
         }
     }
+    static Vector load_row(const Byte* in) { return vld1q_u8(in); }
     static void store_row(Byte* out, Vector x) { vst1q_u8(out, x); }
     static void xor_row(Byte* out, const Byte* in, Vector x) { vst1q_u8(out, vld1q_u8(in) ^ x); }
     MKV_INLINE Vector substitute(Vector x) const { return sbox(x, box); }
@@ -213,6 +214,11 @@ void neon_prefix_ctr16(const Block* keys, const Iv96&, const Block& prefix, std:
 
 void neon_wide_keys(const Block* keys, std::uint32_t* wide) noexcept {
     make_wide_keys<Neon>(keys, wide);
+}
+
+void neon_lanes_ctr16(const std::uint32_t* wide, const Block* prefixes,
+                      const std::uint32_t* counters, Byte* out) noexcept {
+    lanes_ctr(Neon(), wide, prefixes, counters, out);
 }
 
 void neon_wide_ctr16(const std::uint32_t* wide, const Block& prefix, std::uint32_t counter,

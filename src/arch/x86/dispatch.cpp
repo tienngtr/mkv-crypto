@@ -128,16 +128,19 @@ void setup_cipher(GcmState& state, const Key256& key) noexcept {
         engine.batches[0] = {avx2_prefix_ctr32, 32};
         engine.min_batch_blocks = avx2_min_blocks;
         engine.fast_open = avx2_prefix_open;
+        engine.lanes = &wide_lanes<32, avx2_wide_keys, avx2_lanes_ctr32>;
         break;
     case Cipher::x86_gfni:
         engine.batches[0] = {gfni_prefix_ctr32, 32};
         engine.min_batch_blocks = avx2_min_blocks;
         engine.fast_open = gfni_open;
+        engine.lanes = &wide_lanes<32, gfni_wide_keys, gfni_lanes_ctr32>;
         break;
     case Cipher::x86_avx512_vbmi:
         engine.batches[0] = {vbmi_prefix_ctr64, 64};
         engine.min_batch_blocks = vbmi_min_blocks;
         engine.fast_open = vbmi_open;
+        engine.lanes = &wide_lanes<64, gfni_wide_keys, vbmi_lanes_ctr64>;
         break;
     default:
         engine.batches[0] = {ssse3_prefix_ctr16, 16};

@@ -65,6 +65,7 @@ void setup_cipher(GcmState& state, const Key256& key) noexcept {
     engine.batches[0] = {neon_prefix_ctr16, 16};
     engine.min_batch_blocks = neon_min_blocks;
     engine.fast_open = neon_open;
+    engine.lanes = &wide_lanes<16, neon_wide_keys, neon_lanes_ctr16>;
 }
 
 void setup_ghash(GcmState& state) noexcept {

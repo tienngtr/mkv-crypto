@@ -148,6 +148,11 @@ void avx2_wide_ctr32(const std::uint32_t* wide, const Block& prefix, std::uint32
     prefix_ctr(Avx2Prefix(), wide, prefix, counter, out, in);
 }
 
+void avx2_lanes_ctr32(const std::uint32_t* wide, const Block* prefixes,
+                      const std::uint32_t* counters, Byte* out) noexcept {
+    lanes_ctr(Avx2Prefix(), wide, prefixes, counters, out);
+}
+
 void avx2_prefix_ctr32(const Block* keys, const Iv96&, const Block& prefix, std::uint32_t counter,
                        Byte* out, const Byte* in) noexcept {
     prefix_ctr_from_keys<Avx2Prefix>(keys, prefix, counter, out, in);

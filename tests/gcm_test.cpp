@@ -202,5 +202,55 @@ TEST(Gcm, PacketsMatchPortableImplementation) {
         });
     }
 }
+
+// Packets sealed together, with sizes that share a batch, cross batch
+// boundaries or fall back to single-packet sealing, must match gcm_seal.
+TEST(Gcm, SealManyMatchesSeal) {
+    constexpr unsigned sizes[] = {0,   1,   15,  16,  17,  31,  48,  64,   100,  255,  256,
+                                  257, 300, 496, 511, 512, 513, 700, 1007, 1008, 1024, 3};
+    constexpr unsigned count = sizeof(sizes) / sizeof(sizes[0]);
+    static std::array<std::array<Byte, 1024>, count> input, many, single;
+    std::array<Byte, 40> aad{};
+    for (unsigned i = 0; i < aad.size(); ++i)
+        aad[i] = static_cast<Byte>(3 * i + 1);
+    Key256 key{};
+    for (unsigned i = 0; i < key.size(); ++i)
+        key[i] = static_cast<Byte>(11 * i + 5);
+    for (auto cipher : backend::ciphers())
+        for (auto ghash : backend::ghashes()) {
+            if (!backend::available(cipher) || !backend::available(ghash))
+                continue;
+            const Label label(cipher, ghash);
+            detail::GcmState state;
+            detail::gcm_initialize(state, key, cipher, ghash);
+            std::array<detail::SealJob, count> jobs;
+            for (unsigned j = 0; j < count; ++j) {
+                for (unsigned i = 0; i < sizes[j]; ++i)
+                    input[j][i] = static_cast<Byte>(i * 7 + j);
+                detail::Iv96 nonce{};
+                nonce[0] = static_cast<Byte>(j);
+                nonce[11] = static_cast<Byte>(0x40 + j);
+                // Every fourth job seals in place.
+                const auto* source = j % 4 == 3 ? many[j].data() : input[j].data();
+                std::copy_n(input[j].data(), sizes[j], many[j].data());
+                jobs[j] = {nonce,
+                           {source, sizes[j]},
+                           {many[j].data(), sizes[j]},
+                           std::span<const Byte>(aad).first(j % aad.size()),
+                           {}};
+            }
+            detail::gcm_seal_many(state, jobs);
+            for (unsigned j = 0; j < count; ++j) {
+                const auto expected =
+                    detail::gcm_seal(state, jobs[j].nonce, std::span(input[j]).first(sizes[j]),
+                                     std::span(single[j]).first(sizes[j]), jobs[j].aad);
+                ASSERT_TRUE(jobs[j].tag.has_value()) << label.c_str() << " size " << sizes[j];
+                EXPECT_EQ(jobs[j].tag, expected) << label.c_str() << " size " << sizes[j];
+                EXPECT_TRUE(same_bytes(std::span(many[j]).first(sizes[j]),
+                                       std::span(single[j]).first(sizes[j])))
+                    << label.c_str() << " size " << sizes[j];
+            }
+        }
+}
 } // namespace
 } // namespace mkv::test

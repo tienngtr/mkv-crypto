@@ -41,6 +41,11 @@ void gfni_wide_ctr32(const std::uint32_t*, const Block&, std::uint32_t, Byte*,
                      const Byte*) noexcept;
 void vbmi_wide_ctr64(const std::uint32_t*, const Block&, std::uint32_t, Byte*,
                      const Byte*) noexcept;
+// Keystream blocks with a nonce per lane: block i uses the cached prefix
+// prefixes[i] and the counter counters[i].
+void avx2_lanes_ctr32(const std::uint32_t*, const Block*, const std::uint32_t*, Byte*) noexcept;
+void gfni_lanes_ctr32(const std::uint32_t*, const Block*, const std::uint32_t*, Byte*) noexcept;
+void vbmi_lanes_ctr64(const std::uint32_t*, const Block*, const std::uint32_t*, Byte*) noexcept;
 void pclmul_hash(Block&, const Block*, const Byte*, std::size_t) noexcept;
 void vpclmul_hash(Block&, const Block*, const Byte*, std::size_t) noexcept;
 void pclmul_powers(Block*) noexcept;

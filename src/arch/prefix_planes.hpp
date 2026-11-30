@@ -12,7 +12,8 @@
 // - static byte, key (broadcast of one wide key word), spread_key (the 16
 //   words of key ^ offset with each byte replicated), add (bytewise),
 //   load_lanes, carry_plane, unpack (the low or high halves of two vectors
-//   interleaved in units of 1, 2, 4 or 8 bytes), store_row and xor_row;
+//   interleaved in units of 1, 2, 4 or 8 bytes), store_row, xor_row and
+//   load_row (the inverse of store_row);
 // - operator ^ on Vector;
 // - member substitute (the S-box without its 0x01 output offset) and xtime;
 // - optionally group, the number of words that round_pair interleaves
@@ -181,23 +182,20 @@ MKV_INLINE void counter_planes(typename Ops::Vector* planes, std::uint32_t count
     }
 }
 
-// Ops::width counter blocks from the cached prefix. The first round pair
-// only needs word 3, which depends on the counter, and the second recomputes
-// words 0..2 after MixWords; see prepare_prefix.
-template <class Ops>
-MKV_INLINE void prefix_ctr(const Ops& ops, const WideKey* keys, const Block& prefix,
-                           std::uint32_t counter, Byte* out, const Byte* in) {
-    typename Ops::Vector state[16];
-    MKV_UNROLL
-    for (unsigned i = 0; i < 12; ++i)
-        state[i] = Ops::byte(prefix[i]);
-    counter_planes<Ops>(state + 12, counter);
+// The rounds of a cached-prefix batch. state holds the prefix planes of
+// words 0..2 and the counter planes. The first round pair only needs word 3,
+// which depends on the counter, and the second recomputes words 0..2 after
+// MixWords, restoring word 3 from prefix(12..15); see prepare_prefix. On
+// return, state holds the keystream rows.
+template <class Ops, class Prefix>
+MKV_INLINE void prefix_rounds(const Ops& ops, const WideKey* keys,
+                              typename Ops::Vector (&state)[16], Prefix prefix) {
     round_pair<Ops, 3, 4>(ops, state, keys);
     mix_words<Ops>(state);
     round_pair<Ops, 0, 3>(ops, state, keys + 32);
     MKV_UNROLL
     for (unsigned i = 12; i < 16; ++i)
-        state[i] = Ops::byte(prefix[i]);
+        state[i] = prefix(i);
     mix_words<Ops>(state);
 #pragma GCC unroll 1
     for (unsigned round = 4; round < 18; round += 2) {
@@ -212,6 +210,18 @@ MKV_INLINE void prefix_ctr(const Ops& ops, const WideKey* keys, const Block& pre
     transpose_step<Ops, 2>(state, scratch);
     transpose_step<Ops, 4>(scratch, state);
     transpose_step<Ops, 8>(state, scratch);
+}
+
+// Ops::width counter blocks of one nonce from its cached prefix.
+template <class Ops>
+MKV_INLINE void prefix_ctr(const Ops& ops, const WideKey* keys, const Block& prefix,
+                           std::uint32_t counter, Byte* out, const Byte* in) {
+    typename Ops::Vector state[16];
+    MKV_UNROLL
+    for (unsigned i = 0; i < 12; ++i)
+        state[i] = Ops::byte(prefix[i]);
+    counter_planes<Ops>(state + 12, counter);
+    prefix_rounds(ops, keys, state, [&](unsigned i) { return Ops::byte(prefix[i]); });
     if (in) {
         MKV_UNROLL
         for (unsigned i = 0; i < 16; ++i)
@@ -221,6 +231,36 @@ MKV_INLINE void prefix_ctr(const Ops& ops, const WideKey* keys, const Block& pre
         for (unsigned i = 0; i < 16; ++i)
             Ops::store_row(out + 16 * i, state[i]);
     }
+}
+
+// Ops::width keystream blocks with a nonce per lane, for batches of short
+// packets: block i is the counter block with counters[i] of the nonce whose
+// cached prefix is prefixes[i]. The transpose that turns planes into rows is
+// its own inverse, so it also turns the prefixes into planes.
+template <class Ops>
+MKV_INLINE void lanes_ctr(const Ops& ops, const WideKey* keys, const Block* prefixes,
+                          const std::uint32_t* counters, Byte* out) {
+    typename Ops::Vector planes[16], scratch[16], state[16];
+    MKV_UNROLL
+    for (unsigned i = 0; i < 16; ++i)
+        planes[i] = Ops::load_row(prefixes[i].data());
+    transpose_step<Ops, 1>(scratch, planes);
+    transpose_step<Ops, 2>(planes, scratch);
+    transpose_step<Ops, 4>(scratch, planes);
+    transpose_step<Ops, 8>(planes, scratch);
+    MKV_UNROLL
+    for (unsigned i = 0; i < 12; ++i)
+        state[i] = planes[i];
+    for (unsigned i = 0; i < 4; ++i) {
+        alignas(64) Byte lanes[Ops::width];
+        for (unsigned j = 0; j < Ops::width; ++j)
+            lanes[j] = static_cast<Byte>(counters[j] >> (24 - 8 * i));
+        state[12 + i] = Ops::load_lanes(lanes);
+    }
+    prefix_rounds(ops, keys, state, [&](unsigned i) { return planes[i]; });
+    MKV_UNROLL
+    for (unsigned i = 0; i < 16; ++i)
+        Ops::store_row(out + 16 * i, state[i]);
 }
 
 // The engine entry points: from expanded round keys (replicated per call

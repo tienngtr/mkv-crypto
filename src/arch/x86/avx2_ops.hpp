@@ -48,6 +48,10 @@ struct Avx2 {
     static Vector load_lanes(const Byte* data) {
         return _mm256_load_si256(reinterpret_cast<const __m256i*>(data));
     }
+    static Vector load_row(const Byte* in) {
+        return _mm256_loadu2_m128i(reinterpret_cast<const __m128i*>(in + 256),
+                                   reinterpret_cast<const __m128i*>(in));
+    }
     static void store_row(Byte* out, Vector x) {
         _mm_storeu_si128(reinterpret_cast<__m128i*>(out), _mm256_castsi256_si128(x));
         _mm_storeu_si128(reinterpret_cast<__m128i*>(out + 256), _mm256_extracti128_si256(x, 1));

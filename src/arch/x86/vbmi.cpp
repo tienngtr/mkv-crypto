@@ -65,6 +65,14 @@ struct Vbmi {
         else
             return High ? _mm512_unpackhi_epi64(a, b) : _mm512_unpacklo_epi64(a, b);
     }
+    static Vector load_row(const Byte* in) {
+        const auto block = [in](unsigned i) {
+            return _mm_loadu_si128(reinterpret_cast<const __m128i*>(in + 256 * i));
+        };
+        const auto low = _mm256_inserti128_si256(_mm256_castsi128_si256(block(0)), block(1), 1);
+        const auto high = _mm256_inserti128_si256(_mm256_castsi128_si256(block(2)), block(3), 1);
+        return _mm512_inserti64x4(_mm512_castsi256_si512(low), high, 1);
+    }
     static void store_row(Byte* out, Vector x) {
         _mm_storeu_si128(reinterpret_cast<__m128i*>(out), _mm512_castsi512_si128(x));
         _mm_storeu_si128(reinterpret_cast<__m128i*>(out + 256), _mm512_extracti32x4_epi32(x, 1));
@@ -87,6 +95,11 @@ struct Vbmi {
 void vbmi_prefix_ctr64(const Block* keys, const Iv96&, const Block& prefix, std::uint32_t counter,
                        Byte* out, const Byte* in) noexcept {
     prefix_ctr_from_keys<Vbmi>(keys, prefix, counter, out, in);
+}
+
+void vbmi_lanes_ctr64(const std::uint32_t* wide, const Block* prefixes,
+                      const std::uint32_t* counters, Byte* out) noexcept {
+    lanes_ctr(Vbmi(), wide, prefixes, counters, out);
 }
 
 void vbmi_wide_ctr64(const std::uint32_t* wide, const Block& prefix, std::uint32_t counter,
