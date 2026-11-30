@@ -21,17 +21,20 @@ software and fill the vector ports. GHASH is a small share:
 - Since the GHASH rework below, `vpclmul` hashes a packet's 88 blocks in
   about 400 cycles on Zen 3+, about 4% of an AVX2 prefix packet.
 
-Packet medians on the GitHub runner's Xeon 6975P-C (Granite Rapids), from
-benchmark run 46313405233 at `c39be03`, with `x86-pclmul`:
+Packet medians on the GitHub runner's Xeon 6975P-C (Granite Rapids), with
+`x86-pclmul`, from benchmark run 46354219424 at `8ead6ad` and, in
+parentheses, run 46313405233 at `c39be03`:
 
 | Cipher | Seal | Open | Reject | Open, fast-reject build |
 |---|---|---|---|---|
-| `x86-avx512-vbmi` | 1,254 ns | 1,228 ns | 744 ns | 1,368 ns |
-| `x86-gfni` | 2,152 ns | 2,082 ns | 873 ns | 2,234 ns |
-| `x86-avx2-prefix` | 2,274 ns | 2,212 ns | 913 ns | 2,369 ns |
+| `x86-avx512-vbmi` | 1,171 ns (1,254) | 1,172 ns (1,228) | 679 ns (744) | 1,311 ns (1,368) |
+| `x86-gfni` | 2,020 ns (2,152) | 2,019 ns (2,082) | 804 ns (873) | 2,171 ns (2,234) |
+| `x86-avx2-prefix` | 2,135 ns (2,274) | 2,133 ns (2,212) | 844 ns (913) | 2,283 ns (2,369) |
 
-The fast-reject build rejects forged packets in about 379 ns for every
-cipher.
+The gains between the runs come from the seal context reuse and the GHASH
+rework. The fast-reject build now rejects forged packets in about 311 ns
+for every cipher (379 before). With `x86-vpclmul`, every case is 0.3–0.9%
+faster than with `x86-pclmul`; it was about 1% slower before the rework.
 
 On a Pixel 5a (Snapdragon 765G, big core at 2.4 GHz, Cortex-A76 class,
 pinned to CPU 7), with `arm64-pmull`:
@@ -171,26 +174,23 @@ In order of expected value:
    `vpclmul` now takes about 400 of the 9,000 cycles of an AVX2 packet, and
    the VBMI cipher is 1.8 times faster than AVX2, so GHASH is likely under
    10% of a VBMI packet. Stitching can at best hide that share.
-3. **Check `vpclmul` against `pclmul` on Granite Rapids.** The old
-   `vpclmul` was about 1% slower there at packet sizes; the new one should
-   win, as it does on Zen 3+ and in llvm-mca's models.
-4. **A 512-bit VPCLMULQDQ GHASH** with 16 blocks per reduction would need
+3. **A 512-bit VPCLMULQDQ GHASH** with 16 blocks per reduction would need
    16 stored powers (256 more bytes of key context) and AVX-512. A packet
    has only 88 blocks, so measure step 2 first.
-5. **Stitch GHASH into the VBMI kernel**, only if step 2 shows a large share.
+4. **Stitch GHASH into the VBMI kernel**, only if step 2 shows a large share.
    The Skylake result above came from the AVX2 kernel, where GHASH's share
    is smaller, so measure again rather than rely on it.
-6. **Copy-free VBMI S-box** on real Ice Lake hardware, where the model
+5. **Copy-free VBMI S-box** on real Ice Lake hardware, where the model
    predicts a gain.
-7. **The remaining Clang gap on NEON.** Clang 18 still makes about 40
+6. **The remaining Clang gap on NEON.** Clang 18 still makes about 40
    register copies per round pair, several to move the TBX table pair
    between register pairs, and its kernel takes 5% more cycles than GCC's;
    Clang 23 takes 4.5% more. The pinning and TBX experiments above found no
    source-level fix. Newer NDKs will bring part of Clang 23's gain to
    Android builds; hand-scheduled assembly is the remaining option.
-8. **32-entry exp tables on NEON** (TBL with two registers) would drop the
+7. **32-entry exp tables on NEON** (TBL with two registers) would drop the
    mod-15 reductions, saving at most one instruction slot per S-box for
    three more table registers. Not tried.
-9. **Newer Arm features.** EOR3 (FEAT_SHA3) merges the three-way XORs of
+8. **Newer Arm features.** EOR3 (FEAT_SHA3) merges the three-way XORs of
    the LFSR and MixWords; SVE2 allows wider vectors. Both need a core that
    has them and a separate kernel selected at runtime.
