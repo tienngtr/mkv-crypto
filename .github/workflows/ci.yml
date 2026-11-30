@@ -123,6 +123,7 @@ jobs:
     env:
       CXX: clang++
       MKV_FUZZ_REQUIRE: ${{ matrix.require }}
+      LSAN_OPTIONS: suppressions=${{ github.workspace }}/fuzz/lsan_suppressions.txt
     steps:
       - uses: actions/checkout@v6
         with:

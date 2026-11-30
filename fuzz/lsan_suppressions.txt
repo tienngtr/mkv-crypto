@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: MIT
+# LeakSanitizer reports 32 bytes that libFuzzer's fork mode leaks itself
+# when it exits (Clang 18 on AArch64). Run with
+# LSAN_OPTIONS=suppressions=fuzz/lsan_suppressions.txt.
+leak:fuzzer::FuzzWithFork

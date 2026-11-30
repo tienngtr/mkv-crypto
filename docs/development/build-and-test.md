@@ -157,7 +157,9 @@ build-fuzz/mkv_fuzz_gcm -fork=$(nproc) -max_total_time=600 corpus fuzz/corpus/gc
 ```
 
 New inputs go to the first directory, `corpus`; `fuzz/corpus/gcm` is the
-seed corpus. Set `MKV_FUZZ_REQUIRE` to backend names separated by spaces,
+seed corpus. With `-fork`, set
+`LSAN_OPTIONS=suppressions=fuzz/lsan_suppressions.txt` to ignore a leak in
+libFuzzer's fork mode itself. Set `MKV_FUZZ_REQUIRE` to backend names separated by spaces,
 such as `"arm64-neon-sha3 arm64-pmull"`, to fail when one of them is
 unavailable instead of skipping it. Run it under Intel SDE to cover GFNI
 and AVX-512 VBMI on machines without them. A failing input is saved as
