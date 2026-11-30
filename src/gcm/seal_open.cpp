@@ -29,7 +29,10 @@ MKV_INLINE OpenResult fast_open(const State& state, const Iv96& nonce, std::span
                                 const Gcm::Tag& tag) noexcept {
     const auto& engine = state.cipher.engine;
     const auto* path = engine.wide;
-    if (!engine.fast_open || ciphertext.size() < 16 * std::size_t(path->width / 2))
+    const auto size = ciphertext.size();
+    if (!engine.fast_open || size < 16 * std::size_t(path->width / 2) ||
+        size < engine.fast_open_min_bytes ||
+        (engine.fast_open_max_bytes && size > engine.fast_open_max_bytes))
         return OpenResult::not_applicable;
     const auto* keys = state.cipher.keys.data();
     const auto hash = authenticate(state, aad, ciphertext);

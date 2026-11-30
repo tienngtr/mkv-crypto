@@ -72,7 +72,7 @@ constexpr auto portable_plan = make_ctr_plan(portable_batches, 100);
 
 constexpr WideBatch portable_wide{
     .width = 4,
-    .batch_tail_blocks = 3,
+    .batch_tail_blocks = 1,
     .wide_keys = portable_quad_keys,
     .run = portable_wide_ctr4,
 };
@@ -88,6 +88,16 @@ void setup_portable(const Key256& key, CipherState& state) noexcept {
         .plan = &portable_plan,
         .prefix = portable_prefix,
         .wide = &portable_wide,
+        // From 48 to 512 bytes, fast open makes valid packets up to 3%
+        // faster and rejecting forgeries 20-58% faster than computing the
+        // whole keystream first. Two blocks would need the batch of four
+        // and its key spreading, where a pair and a block cost less, and
+        // above 512 bytes valid packets gained under 0.3% while rejection
+        // cost 6-7 us more on a SiFive U74, the batch with its keys against
+        // a single E(J0) block.
+        .fast_open = true,
+        .fast_open_min_bytes = 48,
+        .fast_open_max_bytes = 512,
     };
 }
 

@@ -148,6 +148,12 @@ struct CipherEngine {
     // blocks. That speeds up valid packets and adds a batch to rejecting
     // forgeries. Needs wide.
     bool fast_open = false;
+    // The ciphertext sizes in bytes that fast open handles: from half a
+    // wide batch, or fast_open_min_bytes if more, up to fast_open_max_bytes
+    // unless it is 0. 16 bits each keep them in the padding after fast_open,
+    // within the fixed size of a Gcm.
+    std::uint16_t fast_open_min_bytes = 0;
+    std::uint16_t fast_open_max_bytes = 0;
 };
 
 // A key schedule in the engine's layout and the engine that uses it.
