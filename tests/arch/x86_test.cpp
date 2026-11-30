@@ -97,6 +97,7 @@ TEST(X86, CtrLanesMatchPortableBlocks) {
         void (*run)(const Block*, const detail::Iv96&, const Block&, std::uint32_t, Byte*,
                     const Byte*) noexcept;
     };
+
     const Kernel kernels[] = {
         {Cipher::x86_ssse3, 16, detail::ssse3_prefix_ctr16},
         {Cipher::x86_avx2, 32, detail::avx2_ctr32},
@@ -125,5 +126,6 @@ TEST(X86, CtrLanesMatchPortableBlocks) {
         }
     }
 }
+
 } // namespace
 } // namespace mkv::test

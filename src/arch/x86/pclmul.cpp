@@ -2,8 +2,11 @@
 #include "arch/x86/pclmul_common.hpp"
 
 namespace mkv::detail {
+
 using namespace clmul;
+
 namespace {
+
 // Absorbs count blocks, from 1 to stored_powers, with one reduction: block i
 // is multiplied by H^(count - i).
 V absorb(V value, const Block* powers, const Byte* data, unsigned count) noexcept {
@@ -13,6 +16,7 @@ V absorb(V value, const Block* powers, const Byte* data, unsigned count) noexcep
         sum.add(multiply(load_reflected(data + 16 * i), load(h[i].data())));
     return reduce(sum);
 }
+
 } // namespace
 
 void pclmul_powers(Block* powers) noexcept {
@@ -33,4 +37,5 @@ void pclmul_hash(Block& state, const Block* powers, const Byte* data, std::size_
         value = absorb(value, powers, data, static_cast<unsigned>(count));
     store_reflected(state.data(), value);
 }
+
 } // namespace mkv::detail

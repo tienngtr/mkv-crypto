@@ -3,6 +3,7 @@
 #include "gcm/ghash.hpp"
 
 namespace mkv::detail {
+
 // NIST bit ordering, with the polynomial and accumulator in two 64-bit limbs.
 void portable_ghash(Block& value, const Block* h, const Byte* data, std::size_t blocks) noexcept {
     auto hi = load_be64(value.data());
@@ -32,4 +33,5 @@ void portable_ghash(Block& value, const Block* h, const Byte* data, std::size_t 
     store_be64(value.data(), hi);
     store_be64(value.data() + 8, lo);
 }
+
 } // namespace mkv::detail

@@ -67,6 +67,7 @@ inline void store_be64(std::uint8_t* bytes, std::uint64_t value) noexcept {
     for (unsigned i = 0; i < 8; ++i)
         bytes[i] = static_cast<std::uint8_t>(value >> (56 - 8 * i));
 }
+
 } // namespace mkv::detail
 
 #endif // INCLUDED_COMMON_COMPILER_HPP_YkZosb

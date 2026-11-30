@@ -6,6 +6,7 @@
 // bench/compare_micro.py, which compares two builds.
 #include <mkv/backend.hpp>
 #include <mkv/gcm.hpp>
+
 #include <nanobench.h>
 
 #include <algorithm>
@@ -18,6 +19,7 @@
 #include <vector>
 
 namespace {
+
 using namespace mkv;
 using backend::Cipher;
 using backend::Ghash;
@@ -78,6 +80,7 @@ void run_many(nb::Bench& bench, const Gcm& gcm, std::size_t size) {
     bench.run(label("seal_many", size), [&] { nb::doNotOptimizeAway(gcm.seal_many(seals)); });
     bench.run(label("open_many", size), [&] { nb::doNotOptimizeAway(gcm.open_many(opens)); });
 }
+
 } // namespace
 
 int main(int argc, char** argv) {

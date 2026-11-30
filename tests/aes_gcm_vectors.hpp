@@ -817,6 +817,7 @@ inline constexpr AesGcmVector aes_gcm_vectors[] = {
      "", "dbb8226a624520863db6897017b2a4f8", "e93165935ac18e3a2845d15fe31a9286",
      "f5fc50d18766bc3d9e16dd136d45816b", false, "decrypt FAIL 256, PT 128, AAD 128"},
 };
+
 } // namespace mkv::test
 
 #endif // INCLUDED_AES_GCM_VECTORS_HPP_bT4mQ8

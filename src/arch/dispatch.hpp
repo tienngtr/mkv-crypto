@@ -10,7 +10,9 @@
 #include <span>
 
 namespace mkv::detail {
+
 struct GcmState;
+
 }
 
 namespace mkv::detail::arch {
@@ -33,6 +35,7 @@ backend::Ghash best_ghash() noexcept;
 // GHASH setup runs after state.powers[0] holds H.
 void setup_cipher(GcmState& state, const Key256& key) noexcept;
 void setup_ghash(GcmState& state) noexcept;
+
 } // namespace mkv::detail::arch
 
 #endif // INCLUDED_ARCH_DISPATCH_HPP_sXggDU

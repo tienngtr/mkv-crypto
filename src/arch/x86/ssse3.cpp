@@ -4,28 +4,46 @@
 
 namespace mkv::detail {
 namespace {
+
 struct Sse {
     using Vector = __m128i;
+
     static Vector xor_(Vector a, Vector b) { return _mm_xor_si128(a, b); }
+
     static Vector and_(Vector a, Vector b) { return _mm_and_si128(a, b); }
+
     static Vector or_(Vector a, Vector b) { return _mm_or_si128(a, b); }
+
     static Vector equal(Vector a, Vector b) { return _mm_cmpeq_epi8(a, b); }
+
     static Vector add(Vector a, Vector b) { return _mm_add_epi8(a, b); }
+
     static Vector adds(Vector a, Vector b) { return _mm_adds_epu8(a, b); }
+
     static Vector sub(Vector a, Vector b) { return _mm_sub_epi8(a, b); }
+
     static Vector min(Vector a, Vector b) { return _mm_min_epu8(a, b); }
+
     static Vector shuffle(Vector a, Vector b) { return _mm_shuffle_epi8(a, b); }
+
     static Vector byte(int b) { return _mm_set1_epi8(static_cast<char>(b)); }
+
     static Vector shr4(Vector x) { return _mm_srli_epi16(x, 4); }
+
     static Vector shl4(Vector x) { return _mm_slli_epi16(x, 4); }
+
     static Vector table(const Block& t) {
         return _mm_load_si128(reinterpret_cast<const __m128i*>(t.data()));
     }
+
     static constexpr unsigned width = 16;
+
     static Vector substitute(Vector x) { return detail::substitute<Sse>(x); }
+
     static Vector xtime(Vector x) {
         return add(x, x) ^ (_mm_cmpgt_epi8(_mm_setzero_si128(), x) & byte(0x2b));
     }
+
     template <unsigned Group, bool High> static Vector unpack(Vector a, Vector b) {
         if constexpr (Group == 1)
             return High ? _mm_unpackhi_epi8(a, b) : _mm_unpacklo_epi8(a, b);
@@ -36,12 +54,15 @@ struct Sse {
         else
             return High ? _mm_unpackhi_epi64(a, b) : _mm_unpacklo_epi64(a, b);
     }
+
     static Vector load_lanes(const Byte* data) {
         return _mm_load_si128(reinterpret_cast<const __m128i*>(data));
     }
+
     static void store_row(Byte* out, Vector x) {
         _mm_storeu_si128(reinterpret_cast<__m128i*>(out), x);
     }
+
     static void xor_row(Byte* out, const Byte* in, Vector x) {
         const auto source = _mm_loadu_si128(reinterpret_cast<const __m128i*>(in));
         store_row(out, source ^ x);
@@ -87,6 +108,7 @@ Block save(__m128i x) {
     _mm_storeu_si128(reinterpret_cast<__m128i*>(result.data()), x);
     return result;
 }
+
 } // namespace
 
 Block prepare_prefix(const Block* keys, const Iv96& nonce) noexcept {
@@ -115,6 +137,7 @@ Block ssse3_block(const Block* schedule, Block state) noexcept {
         x = layer(x, load(schedule[round]), load(schedule[round + 1]));
     return save(x ^ load(schedule[18]));
 }
+
 void ssse3_ctr16(const Block* keys, const Iv96& nonce, const Block& prefix, std::uint32_t counter,
                  Byte* out, const Byte* in) noexcept {
     ctr_planes<Sse, false>(keys, nonce, prefix, counter, out, in);
@@ -124,4 +147,5 @@ void ssse3_prefix_ctr16(const Block* keys, const Iv96& nonce, const Block& prefi
                         std::uint32_t counter, Byte* out, const Byte* in) noexcept {
     ctr_planes<Sse, true>(keys, nonce, prefix, counter, out, in);
 }
+
 } // namespace mkv::detail

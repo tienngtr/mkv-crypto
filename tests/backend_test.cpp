@@ -63,5 +63,6 @@ TEST(Backend, CreatedObjectReportsRequestedImplementations) {
         EXPECT_EQ(gcm.ghash(), ghash) << Label(cipher, ghash).c_str();
     });
 }
+
 } // namespace
 } // namespace mkv::test

@@ -24,6 +24,7 @@ inline constexpr const char* a13_round_keys[] = {
     "69a6fa5a1a013f02d9b65c1342adad75", "5e6ccf40c7eb8fc13d321ba1251297ed",
     "f1c80eaef2dd216fd182f2002c83a271",
 };
+
 } // namespace mkv::test::tcvn
 
 #endif // INCLUDED_TCVN_VECTORS_HPP_Wq7cN2

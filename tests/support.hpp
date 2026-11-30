@@ -50,6 +50,7 @@ template <class A, class B> bool same_bytes(const A& a, const B& b) {
 // A readable label for failure messages, such as "x86-avx2-prefix+x86-pclmul".
 struct Label {
     std::array<char, 64> text{};
+
     Label(Cipher cipher, Ghash ghash) {
         std::size_t n = 0;
         for (auto part : {backend::name(cipher), std::string_view("+"), backend::name(ghash)})
@@ -57,6 +58,7 @@ struct Label {
                 if (n + 1 < text.size())
                     text[n++] = c;
     }
+
     const char* c_str() const { return text.data(); }
 };
 
@@ -75,6 +77,7 @@ template <class F> unsigned for_each_backend(const Key256& key, F f) {
         }
     return count;
 }
+
 } // namespace mkv::test
 
 #endif // INCLUDED_SUPPORT_HPP_r4Kd9w

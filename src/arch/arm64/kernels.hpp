@@ -10,17 +10,23 @@
 
 namespace mkv::detail {
 
-// The NEON kernels for baseline Armv8-A, and the same kernels in sha3,
+// The NEON kernels for baseline Armv8-A in armv8, and the same kernels in sha3,
 // built with EOR3 for processors with FEAT_SHA3.
-inline namespace armv8 {
+namespace armv8 {
+
 #include "arch/arm64/neon_declarations.inc"
+
 }
+
 namespace sha3 {
+
 #include "arch/arm64/neon_declarations.inc"
+
 }
 
 void pmull_hash(Block&, const Block*, const Byte*, std::size_t) noexcept;
 void pmull_powers(Block*) noexcept;
+
 } // namespace mkv::detail
 
 #endif // INCLUDED_ARCH_ARM64_KERNELS_HPP_Wm4dQe

@@ -22,5 +22,6 @@ TEST(Mkv128, PortableBlockMatchesTcvnA13) {
     const auto ciphertext = detail::portable_block(keys.data(), hex_array<16>(tcvn::a13_plaintext));
     EXPECT_TRUE(same_bytes(ciphertext, hex_array<16>(tcvn::a13_ciphertext)));
 }
+
 } // namespace
 } // namespace mkv::test

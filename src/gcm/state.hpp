@@ -164,6 +164,7 @@ bool gcm_open(const GcmState&, const Iv96& nonce, std::span<const Byte> cipherte
               std::span<Byte> plaintext, const Gcm::Tag& tag, std::span<const Byte> aad) noexcept;
 
 bool gcm_lengths_valid(std::uint64_t aad_size, std::uint64_t size) noexcept;
+
 } // namespace mkv::detail
 
 #endif // INCLUDED_GCM_STATE_HPP_sXpgFV

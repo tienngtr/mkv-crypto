@@ -10,6 +10,7 @@
 #include <string_view>
 
 namespace {
+
 using namespace mkv::test;
 
 template <class Backend> bool require(std::span<const Backend> list, std::string_view wanted) {
@@ -24,6 +25,7 @@ template <class Backend> bool require(std::span<const Backend> list, std::string
     std::fprintf(stderr, "backend not in this build: %.*s\n", int(wanted.size()), wanted.data());
     return false;
 }
+
 } // namespace
 
 int main(int argc, char** argv) {

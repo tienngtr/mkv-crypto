@@ -27,6 +27,7 @@ constexpr std::array<Byte, 256> make_sbox() {
 }
 
 constexpr auto sbox = make_sbox();
+
 } // namespace
 
 bool expand(std::span<const Byte> key, Schedule& schedule) {
@@ -85,4 +86,5 @@ Block encrypt(const Schedule& schedule, Block state) {
     }
     return state;
 }
+
 } // namespace mkv::test::aes

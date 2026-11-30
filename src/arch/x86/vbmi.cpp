@@ -2,10 +2,12 @@
 #include "arch/prefix_planes.hpp"
 #include "arch/x86/gfni_matrix.hpp"
 #include "arch/x86/spread_key.hpp"
+
 #include <immintrin.h>
 
 namespace mkv::detail {
 namespace {
+
 constexpr std::array<Byte, 256> make_boxes() {
     std::array<Byte, 256> result{};
     for (unsigned i = 0; i < result.size(); ++i)
@@ -21,12 +23,17 @@ struct Vbmi {
     static constexpr bool xtime_offset = false;
 
     static Vector byte(int b) { return _mm512_set1_epi8(static_cast<char>(b)); }
+
     static Vector key(const std::uint32_t* p) { return _mm512_set1_epi32(static_cast<int>(*p)); }
+
     static void spread_key(const Block& key, const Block& offset, std::uint32_t* out) {
         spread_key_ssse3(key, offset, out);
     }
+
     static Vector add(Vector a, Vector b) { return _mm512_add_epi8(a, b); }
+
     static Vector load_lanes(const Byte* data) { return _mm512_load_si512(data); }
+
     // high + 1 in lanes where byte0 wrapped around below low, high elsewhere.
     static Vector carry_plane(Vector byte0, Vector low, unsigned high) {
         const auto base = byte(static_cast<int>(high));
@@ -36,15 +43,18 @@ struct Vbmi {
     // The S-box table in four registers, and the xtime matrix, for the whole
     // batch. The empty asm keeps the compiler from re-loading them.
     Vector box0, box1, box2, box3, xtime_matrix_;
+
     MKV_INLINE Vbmi()
         : box0(load_lanes(boxes.data())), box1(load_lanes(boxes.data() + 64)),
           box2(load_lanes(boxes.data() + 128)), box3(load_lanes(boxes.data() + 192)),
           xtime_matrix_(_mm512_set1_epi64(static_cast<long long>(xtime_matrix))) {
         asm("" : "+v"(box0), "+v"(box1), "+v"(box2), "+v"(box3), "+v"(xtime_matrix_));
     }
+
     MKV_INLINE Vector xtime(Vector x) const {
         return _mm512_gf2p8affine_epi64_epi8(x, xtime_matrix_, 0);
     }
+
     MKV_INLINE Vector substitute(Vector x) const {
         // Each permute uses the low seven bits within one pair of registers.
         // The top bit chooses the half using a mask register. Two masked
@@ -55,6 +65,7 @@ struct Vbmi {
         const auto high = _mm512_permutex2var_epi8(box2, x, box3);
         return _mm512_mask_blend_epi8(_mm512_movepi8_mask(x), low, high);
     }
+
     template <unsigned Group, bool High> static Vector unpack(Vector a, Vector b) {
         if constexpr (Group == 1)
             return High ? _mm512_unpackhi_epi8(a, b) : _mm512_unpacklo_epi8(a, b);
@@ -65,6 +76,7 @@ struct Vbmi {
         else
             return High ? _mm512_unpackhi_epi64(a, b) : _mm512_unpacklo_epi64(a, b);
     }
+
     static Vector load_row(const Byte* in) {
         const auto block = [in](unsigned i) {
             return _mm_loadu_si128(reinterpret_cast<const __m128i*>(in + 256 * i));
@@ -73,12 +85,14 @@ struct Vbmi {
         const auto high = _mm256_inserti128_si256(_mm256_castsi128_si256(block(2)), block(3), 1);
         return _mm512_inserti64x4(_mm512_castsi256_si512(low), high, 1);
     }
+
     static void store_row(Byte* out, Vector x) {
         _mm_storeu_si128(reinterpret_cast<__m128i*>(out), _mm512_castsi512_si128(x));
         _mm_storeu_si128(reinterpret_cast<__m128i*>(out + 256), _mm512_extracti32x4_epi32(x, 1));
         _mm_storeu_si128(reinterpret_cast<__m128i*>(out + 512), _mm512_extracti32x4_epi32(x, 2));
         _mm_storeu_si128(reinterpret_cast<__m128i*>(out + 768), _mm512_extracti32x4_epi32(x, 3));
     }
+
     static void xor_row(Byte* out, const Byte* in, Vector x) {
         const auto write = [](Byte* dest, const Byte* source, __m128i stream) {
             const auto block = _mm_loadu_si128(reinterpret_cast<const __m128i*>(source));
@@ -90,6 +104,7 @@ struct Vbmi {
         write(out + 768, in + 768, _mm512_extracti32x4_epi32(x, 3));
     }
 };
+
 } // namespace
 
 void vbmi_prefix_ctr64(const Block* keys, const Iv96&, const Block& prefix, std::uint32_t counter,
@@ -106,4 +121,5 @@ void vbmi_wide_ctr64(const std::uint32_t* wide, const Block& prefix, std::uint32
                      Byte* out, const Byte* in) noexcept {
     prefix_ctr(Vbmi(), wide, prefix, counter, out, in);
 }
+
 } // namespace mkv::detail

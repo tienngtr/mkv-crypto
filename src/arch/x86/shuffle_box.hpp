@@ -3,6 +3,7 @@
 #define INCLUDED_ARCH_X86_SHUFFLE_BOX_HPP_MIF5vV
 #include "arch/x86/kernels.hpp"
 #include "mkv128/box_tables.hpp"
+
 #include <immintrin.h>
 
 namespace mkv::detail {
@@ -30,6 +31,7 @@ inline typename Ops::Vector substitute(typename Ops::Vector x) noexcept {
         return Ops::xor_(result, Ops::byte(1));
     return result;
 }
+
 } // namespace mkv::detail
 
 #endif // INCLUDED_ARCH_X86_SHUFFLE_BOX_HPP_MIF5vV

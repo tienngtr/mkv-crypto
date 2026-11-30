@@ -55,5 +55,7 @@ std::string_view name(Ghash ghash) noexcept {
 }
 
 std::span<const Cipher> ciphers() noexcept { return detail::arch::ciphers(); }
+
 std::span<const Ghash> ghashes() noexcept { return detail::arch::ghashes(); }
+
 } // namespace mkv::backend

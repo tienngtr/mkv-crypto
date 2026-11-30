@@ -36,6 +36,7 @@ inline constexpr unsigned wide_key_words = 16 * round_keys;
 // one word; the second key of each round pair absorbs it.
 struct LfsrOffset {
     Byte d[4];
+
     constexpr LfsrOffset() : d{} {
         unsigned s[4] = {0, 0, 0, 0};
         for (unsigned step = 0; step < 4; ++step) {
@@ -51,6 +52,7 @@ struct LfsrOffset {
             d[i] = static_cast<Byte>(s[i]);
     }
 };
+
 inline constexpr LfsrOffset lfsr_offset{};
 
 // The offset as a key, for the bytes of all four words.
@@ -192,6 +194,7 @@ MKV_INLINE void transpose_step(typename Ops::Vector (&out)[16],
 
 inline constexpr struct Iota {
     alignas(64) Byte bytes[64];
+
     constexpr Iota() : bytes{} {
         for (unsigned i = 0; i < 64; ++i)
             bytes[i] = static_cast<Byte>(i);
@@ -328,6 +331,7 @@ MKV_INLINE void prefix_ctr_from_keys(const Block* keys, const Block& prefix, std
     // Do not leave the replicated round keys on the stack.
     secure_zero(wide, sizeof(wide));
 }
+
 } // namespace mkv::detail
 
 #endif // INCLUDED_ARCH_PREFIX_PLANES_HPP_q7RcWm

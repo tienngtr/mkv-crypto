@@ -18,15 +18,20 @@
 #include <immintrin.h>
 
 namespace mkv::detail::clmul {
+
 using V = __m128i;
 
 // Stored powers, highest first: powers[i] holds H^(stored_powers - i).
 inline constexpr unsigned stored_powers = 8;
 
 inline V load(const Byte* p) { return _mm_loadu_si128(reinterpret_cast<const V*>(p)); }
+
 inline void store(Byte* p, V x) { _mm_storeu_si128(reinterpret_cast<V*>(p), x); }
+
 inline V byte_swap() { return _mm_setr_epi8(15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0); }
+
 inline V load_reflected(const Byte* p) { return _mm_shuffle_epi8(load(p), byte_swap()); }
+
 inline void store_reflected(Byte* p, V x) { store(p, _mm_shuffle_epi8(x, byte_swap())); }
 
 // x^128 + x^7 + x^2 + x + 1 without its x^128 term, reflected.
@@ -36,6 +41,7 @@ inline V polynomial() { return _mm_set_epi64x(static_cast<long long>(0xc20000000
 // (b_lo ^ b_hi) and hi. reduce subtracts lo and hi from the middle term.
 struct Product {
     V lo, middle, hi;
+
     void add(const Product& other) {
         lo ^= other.lo;
         middle ^= other.middle;
@@ -65,6 +71,7 @@ inline V key_power(V h) {
         _mm_or_si128(_mm_slli_epi64(h, 1), _mm_slli_si128(_mm_srli_epi64(h, 63), 8));
     return shifted ^ (carry & polynomial());
 }
+
 } // namespace mkv::detail::clmul
 
 #endif // INCLUDED_ARCH_X86_PCLMUL_COMMON_HPP_q66UB0

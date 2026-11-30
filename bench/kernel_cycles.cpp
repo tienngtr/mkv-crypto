@@ -15,6 +15,7 @@
 #include <cstring>
 
 namespace {
+
 using namespace mkv;
 using namespace mkv::detail;
 
@@ -78,17 +79,17 @@ constexpr Kernel kernels[] = {
 };
 constexpr auto ghash_powers = pclmul_powers;
 #elif defined(__aarch64__)
-constexpr auto single_block = neon_block;
+constexpr auto single_block = armv8::neon_block;
 constexpr Kernel kernels[] = {
     {"block", 1, nullptr, nullptr},
-    {"neon", 16, neon_prefix_ctr16, nullptr},
-    {"neon-2", 2, neon_ctr2, nullptr},
-    {"neon-3", 3, neon_ctr3, nullptr},
-    {"neon-4", 4, neon_ctr4, nullptr},
-    {"neon-6", 6, neon_ctr6, nullptr},
-    {"neon-wide", 16, nullptr, neon_wide_ctr16},
+    {"neon", 16, armv8::neon_prefix_ctr16, nullptr},
+    {"neon-2", 2, armv8::neon_ctr2, nullptr},
+    {"neon-3", 3, armv8::neon_ctr3, nullptr},
+    {"neon-4", 4, armv8::neon_ctr4, nullptr},
+    {"neon-6", 6, armv8::neon_ctr6, nullptr},
+    {"neon-wide", 16, nullptr, armv8::neon_wide_ctr16},
     {"pmull", 88, nullptr, nullptr, pmull_hash},
-    {"expand-neon", 1, nullptr, nullptr, nullptr, neon_twice},
+    {"expand-neon", 1, nullptr, nullptr, nullptr, armv8::neon_twice},
     // The EOR3 kernels need FEAT_SHA3.
     {"sha3-block", 1, nullptr, nullptr, nullptr, nullptr, sha3::neon_block},
     {"sha3", 16, sha3::neon_prefix_ctr16, nullptr},
@@ -115,6 +116,7 @@ void run(const Kernel& kernel) {
         block = (kernel.single ? kernel.single : single_block)(keys, block);
     asm volatile("" ::: "memory");
 }
+
 } // namespace
 
 int main(int argc, char** argv) {

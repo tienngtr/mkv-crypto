@@ -18,6 +18,7 @@ template <class Map> constexpr std::uint64_t gfni_matrix(Map map) {
 
 inline constexpr auto xtime_matrix =
     gfni_matrix([](Byte x) { return ((x << 1) ^ ((x >> 7) * 0x2b)) & 0xff; });
+
 } // namespace mkv::detail
 
 #endif // INCLUDED_ARCH_X86_GFNI_MATRIX_HPP_OnvIkX

@@ -6,17 +6,27 @@
 
 namespace mkv::detail::arch {
 namespace {
+
 constexpr std::array cipher_list{backend::Cipher::portable};
 constexpr std::array ghash_list{backend::Ghash::portable};
+
 } // namespace
 
 std::span<const backend::Cipher> ciphers() noexcept { return cipher_list; }
+
 std::span<const backend::Ghash> ghashes() noexcept { return ghash_list; }
+
 bool supported(backend::Cipher) noexcept { return false; }
+
 bool supported(backend::Ghash) noexcept { return false; }
+
 backend::Cipher best_cipher() noexcept { return backend::Cipher::portable; }
+
 backend::Ghash best_ghash() noexcept { return backend::Ghash::portable; }
+
 // Unreachable: nothing besides `portable` is ever available.
 void setup_cipher(GcmState&, const Key256&) noexcept {}
+
 void setup_ghash(GcmState&) noexcept {}
+
 } // namespace mkv::detail::arch

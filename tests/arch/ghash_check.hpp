@@ -12,6 +12,7 @@
 #include <array>
 
 namespace mkv::test {
+
 template <class Powers, class Hash>
 void expect_ghash_matches_portable(const char* label, Powers powers_function, Hash hash) {
     static std::array<Byte, 16 * 40> data;
@@ -33,6 +34,7 @@ void expect_ghash_matches_portable(const char* label, Powers powers_function, Ha
         EXPECT_TRUE(same_bytes(got, expected)) << label << ", " << blocks << " blocks";
     }
 }
+
 } // namespace mkv::test
 
 #endif // INCLUDED_TESTS_ARCH_GHASH_CHECK_HPP_t5Qm2C

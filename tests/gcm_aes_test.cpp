@@ -40,6 +40,7 @@ struct AesContext {
     std::array<Block, 15> keys;
     detail::Iv96 nonce;
 };
+
 static_assert(sizeof(AesContext) <= sizeof(detail::KeystreamContext));
 
 template <unsigned Rounds>
@@ -261,5 +262,6 @@ TEST(GcmAes, BatchedEnginesMatchBlockEngineOnLongRecords) {
         });
     }
 }
+
 } // namespace
 } // namespace mkv::test

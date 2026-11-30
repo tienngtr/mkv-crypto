@@ -6,6 +6,7 @@
 
 namespace mkv::detail {
 namespace {
+
 struct Avx : Avx2 {
     static Vector substitute(Vector x) { return detail::substitute<Avx2>(x); }
 };
@@ -14,6 +15,7 @@ struct Avx : Avx2 {
 // that each one is a single 32-byte load.
 struct WideTables {
     alignas(32) Byte log1[32], log13[32], exp1[32], exp11_high[32], inverse[32], inverse_high[32];
+
     constexpr WideTables() : log1{}, log13{}, exp1{}, exp11_high{}, inverse{}, inverse_high{} {
         for (unsigned i = 0; i < 32; ++i) {
             const unsigned j = i & 15;
@@ -26,6 +28,7 @@ struct WideTables {
         }
     }
 };
+
 alignas(32) constexpr WideTables wide{};
 
 MKV_INLINE __m256i load32(const Byte* p) {
@@ -37,6 +40,7 @@ MKV_INLINE __m256i load32(const Byte* p) {
 // keeps them in registers instead of re-loading each one before every use.
 struct Box {
     __m256i log1, log13, exp1, exp11_high, inverse, inverse_high, reduction;
+
     MKV_INLINE Box()
         : log1(load32(wide.log1)), log13(load32(wide.log13)), exp1(load32(wide.exp1)),
           exp11_high(load32(wide.exp11_high)), inverse(load32(wide.inverse)),
@@ -86,7 +90,9 @@ template <unsigned Group> struct Avx2Prefix : Avx2 {
     static constexpr unsigned group = Group;
     Vector mask = _mm256_set1_epi8(15);
     Box box;
+
     MKV_INLINE Vector substitute(Vector x) const { return sbox(x, mask, box); }
+
     MKV_INLINE Vector xtime(Vector f) const {
         return _mm256_add_epi8(f, f) ^ _mm256_shuffle_epi8(box.reduction, f);
     }
@@ -179,20 +185,24 @@ void small_ctr(const Block* keys, const Iv96& nonce, std::uint32_t counter, Byte
         _mm256_storeu2_m128i(dest + 1, dest, stream);
     }
 }
+
 } // namespace
 
 void avx2_ctr2(const Block* keys, const Iv96& nonce, const Block&, std::uint32_t counter, Byte* out,
                const Byte* in) noexcept {
     small_ctr<1>(keys, nonce, counter, out, in);
 }
+
 void avx2_ctr4(const Block* keys, const Iv96& nonce, const Block&, std::uint32_t counter, Byte* out,
                const Byte* in) noexcept {
     small_ctr<2>(keys, nonce, counter, out, in);
 }
+
 void avx2_ctr6(const Block* keys, const Iv96& nonce, const Block&, std::uint32_t counter, Byte* out,
                const Byte* in) noexcept {
     small_ctr<3>(keys, nonce, counter, out, in);
 }
+
 void avx2_ctr8(const Block* keys, const Iv96& nonce, const Block&, std::uint32_t counter, Byte* out,
                const Byte* in) noexcept {
     small_ctr<4>(keys, nonce, counter, out, in);
@@ -293,4 +303,5 @@ bool avx2_sbox_selftest() noexcept {
     }
     return true;
 }
+
 } // namespace mkv::detail

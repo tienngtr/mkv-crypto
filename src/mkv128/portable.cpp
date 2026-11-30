@@ -31,6 +31,7 @@ Block round(Block input, const Block& first, const Block& second) noexcept {
     }
     return words;
 }
+
 } // namespace
 
 void portable_twice(const Block* first, Block* states) noexcept {
@@ -43,4 +44,5 @@ Block portable_block(const Block* schedule, Block state) noexcept {
         state = round(state, schedule[i], schedule[i + 1]);
     return xor_block(state, schedule[18]);
 }
+
 } // namespace mkv::detail

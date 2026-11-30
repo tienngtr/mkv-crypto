@@ -3,17 +3,22 @@
 #include "arch/x86/pclmul_common.hpp"
 
 namespace mkv::detail {
+
 using namespace clmul;
+
 namespace {
+
 using W = __m256i;
 
 W load2(const Byte* p) { return _mm256_loadu_si256(reinterpret_cast<const W*>(p)); }
+
 W load2_reflected(const Byte* p) {
     return _mm256_shuffle_epi8(load2(p), _mm256_broadcastsi128_si256(byte_swap()));
 }
 
 struct Product2 {
     W lo, middle, hi;
+
     void add(const Product2& other) {
         lo ^= other.lo;
         middle ^= other.middle;
@@ -44,6 +49,7 @@ V absorb(V value, const Block* powers, const Byte* data, unsigned count) noexcep
         total.add(multiply(load_reflected(data + 16 * i), load(h + 16 * i)));
     return reduce(total);
 }
+
 } // namespace
 
 void vpclmul_hash(Block& state, const Block* powers, const Byte* data, std::size_t count) noexcept {
@@ -62,4 +68,5 @@ void vpclmul_hash(Block& state, const Block* powers, const Byte* data, std::size
         value = absorb(value, powers, data, static_cast<unsigned>(count));
     store_reflected(state.data(), value);
 }
+
 } // namespace mkv::detail

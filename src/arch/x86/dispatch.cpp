@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Runtime dispatch for x86-64. Compiled for baseline x86-64 only.
 #include "arch/dispatch.hpp"
+
 #include "arch/wide_open.hpp"
 #include "arch/x86/kernels.hpp"
 
+#include <cpuid.h>
+
 #include <algorithm>
 #include <array>
-#include <cpuid.h>
 
 namespace mkv::detail::arch {
 namespace {
+
 using backend::Cipher;
 using backend::Ghash;
 
@@ -89,9 +92,11 @@ bool skylake_core() noexcept {
     static const bool result = intel_model(models);
     return result;
 }
+
 } // namespace
 
 std::span<const Cipher> ciphers() noexcept { return cipher_list; }
+
 std::span<const Ghash> ghashes() noexcept { return ghash_list; }
 
 bool supported(Cipher cipher) noexcept {
@@ -194,4 +199,5 @@ void setup_ghash(GcmState& state) noexcept {
     state.ghash = state.ghash_backend == Ghash::x86_vpclmul ? vpclmul_hash : pclmul_hash;
     pclmul_powers(state.powers.data());
 }
+
 } // namespace mkv::detail::arch

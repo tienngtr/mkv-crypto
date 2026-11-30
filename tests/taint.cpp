@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
-#include <cstdio>
 #include <mkv/backend.hpp>
 #include <mkv/gcm.hpp>
+
 #include <valgrind/memcheck.h>
+
+#include <cstdio>
 #include <vector>
 
 int main() {

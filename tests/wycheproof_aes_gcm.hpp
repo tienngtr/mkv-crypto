@@ -1498,6 +1498,7 @@ inline constexpr AesGcmVector wycheproof_aes_gcm_vectors[] = {
      "202122232425262728292a2b2c2d2e2f", "", "458256842dfd297f30bd2f8f15c92db0",
      "b5e54d5a2ee80f4d79f259db0c98ca65", false, "tcId 239, AES-192: lsbs changed in tag"},
 };
+
 } // namespace mkv::test
 
 #endif // INCLUDED_WYCHEPROOF_AES_GCM_HPP_Lq7vXe

@@ -12,6 +12,7 @@ struct WideContext {
     alignas(64) WideKey wide[wide_key_words];
     Block prefix;
 };
+
 static_assert(sizeof(WideContext) <= sizeof(KeystreamContext));
 static_assert(alignof(WideContext) <= alignof(KeystreamContext));
 
@@ -54,6 +55,7 @@ inline constexpr LaneBatch wide_lanes{Width, lanes_setup<Keys>, lanes_run<Run>};
 template <unsigned Width, unsigned Tail, WideKeysFunction Keys, PrefixFunction Prefix,
           WideCtrFunction Run>
 inline constexpr FastOpen wide_open{Width, Tail, wide_setup<Keys, Prefix>, wide_run<Run>};
+
 } // namespace mkv::detail
 
 #endif // INCLUDED_ARCH_WIDE_OPEN_HPP_Hn3vQx

@@ -141,6 +141,7 @@ void ctr(const GcmState& state, const Iv96& nonce, const Byte* in, Byte* out, st
 // in one call, and longer ones hash the last partial block of the data with
 // the lengths block.
 constexpr std::size_t single_pass_bytes = 160;
+
 Block authenticate(const GcmState& state, std::span<const Byte> aad, const Byte* data,
                    std::size_t size) noexcept {
     Block value{};
@@ -259,6 +260,7 @@ std::optional<bool> fast_open(const GcmState& state, const Iv96& nonce, std::spa
 // this speeds up valid packets and adds keystream work to rejection; the
 // fast-reject build keeps the separate E(J0) block.
 constexpr std::size_t short_open_bytes = 512;
+
 std::optional<bool> short_open(const GcmState& state, const Iv96& nonce, std::span<const Byte> aad,
                                const Byte* ciphertext, Byte* plaintext, std::size_t size,
                                const Gcm::Tag& tag) noexcept {
@@ -318,6 +320,7 @@ std::optional<Gcm::Tag> gcm_seal(const GcmState& state, const Iv96& nonce,
 }
 
 namespace {
+
 // Packets of up to two batches of blocks, with the tag mask, share lane
 // batches. Larger ones lose more to the separate keystream pass than they
 // gain from a shared last batch: 1,400-byte packets sealed 7% slower in
@@ -336,8 +339,10 @@ template <class Request, class Handler> class LanePacker {
         : lanes_(*state.engine.lanes), handler_(handler) {
         lanes_.setup(state.keys.data(), context_);
     }
+
     LanePacker(const LanePacker&) = delete;
     LanePacker& operator=(const LanePacker&) = delete;
+
     ~LanePacker() {
         secure_zero(&context_, sizeof(context_));
         secure_zero(prefixes_.data(), sizeof(prefixes_));
@@ -374,6 +379,7 @@ template <class Request, class Handler> class LanePacker {
         Request* request;
         std::uint32_t block;
     };
+
     const LaneBatch& lanes_;
     Handler& handler_;
     KeystreamContext context_;
@@ -386,9 +392,11 @@ template <class Request, class Handler> class LanePacker {
 
 // The payload bytes of block b (from 1) of a packet of size bytes.
 std::size_t block_offset(std::uint32_t block) noexcept { return 16 * std::size_t(block - 1); }
+
 std::size_t block_size(std::size_t size, std::uint32_t block) noexcept {
     return std::min<std::size_t>(16, size - block_offset(block));
 }
+
 } // namespace
 
 // Requests per chunk of gcm_seal_many and gcm_open_many, whose prefixes are
@@ -560,12 +568,15 @@ bool gcm_open(const GcmState& state, const Iv96& nonce, std::span<const Byte> ci
     ctr(state, nonce, ciphertext.data(), plaintext.data(), size, nullptr);
     return true;
 }
+
 } // namespace detail
 
 namespace {
+
 const detail::GcmState& state_of(const std::byte* storage) noexcept {
     return *std::launder(reinterpret_cast<const detail::GcmState*>(storage));
 }
+
 } // namespace
 
 Gcm::Gcm(const Key256& key) noexcept {
@@ -602,6 +613,7 @@ Gcm& Gcm::operator=(const Gcm& other) noexcept {
 Gcm::~Gcm() noexcept { detail::secure_zero(storage_, storage_size); }
 
 backend::Cipher Gcm::cipher() const noexcept { return state_of(storage_).cipher; }
+
 backend::Ghash Gcm::ghash() const noexcept { return state_of(storage_).ghash_backend; }
 
 std::optional<Gcm::Tag> Gcm::seal(const Nonce& nonce, std::span<const Byte> plaintext,
@@ -632,4 +644,5 @@ std::size_t Gcm::seal_many(std::span<SealRequest> requests) const noexcept {
 std::size_t Gcm::open_many(std::span<OpenRequest> requests) const noexcept {
     return detail::gcm_open_many(state_of(storage_), requests);
 }
+
 } // namespace mkv

@@ -15,6 +15,7 @@ using Block = std::array<Byte, 16>;
 // MKV-128 key sizes. The draft also defines 128- and 192-bit keys; only the
 // 256-bit key is implemented so far.
 using Key256 = std::array<Byte, 32>;
+
 } // namespace mkv
 
 #endif // INCLUDED_MKV_TYPES_HPP_AJHXcS

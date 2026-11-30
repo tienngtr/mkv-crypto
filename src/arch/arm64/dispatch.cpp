@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Runtime dispatch for AArch64. Compiled for baseline Armv8-A only.
 #include "arch/dispatch.hpp"
+
 #include "arch/arm64/kernels.hpp"
 #include "arch/wide_open.hpp"
 
@@ -16,6 +17,7 @@
 
 namespace mkv::detail::arch {
 namespace {
+
 using backend::Cipher;
 using backend::Ghash;
 
@@ -70,6 +72,7 @@ struct NeonKernels {
     static constexpr auto prefix_ctr16 = PrefixCtr16;
     static constexpr auto wide_keys = WideKeys, wide_ctr16 = WideCtr16, lanes_ctr16 = LanesCtr16;
 };
+
 #define MKV_NEON_KERNELS(isa, first, first_width, second, second_width)                            \
     NeonKernels<isa::neon_twice, isa::neon_block, isa::neon_prepare_prefix,                        \
                 isa::neon_prepare_prefixes, isa::first, first_width, isa::second, second_width,    \
@@ -127,9 +130,11 @@ template <class K, const Costs& C> struct NeonEngine {
         engine.lanes = &wide_lanes<16, K::wide_keys, K::lanes_ctr16>;
     }
 };
+
 } // namespace
 
 std::span<const Cipher> ciphers() noexcept { return cipher_list; }
+
 std::span<const Ghash> ghashes() noexcept { return ghash_list; }
 
 bool supported(Cipher cipher) noexcept {
@@ -155,4 +160,5 @@ void setup_ghash(GcmState& state) noexcept {
     state.ghash = pmull_hash;
     pmull_powers(state.powers.data());
 }
+
 } // namespace mkv::detail::arch

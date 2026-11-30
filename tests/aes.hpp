@@ -21,6 +21,7 @@ struct Schedule {
 // Expands a 16-, 24- or 32-byte key. Returns false for other sizes.
 bool expand(std::span<const Byte> key, Schedule& schedule);
 Block encrypt(const Schedule& schedule, Block block);
+
 } // namespace mkv::test::aes
 
 #endif // INCLUDED_AES_HPP_k3VxP7

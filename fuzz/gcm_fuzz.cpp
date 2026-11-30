@@ -22,6 +22,7 @@
 #include <vector>
 
 namespace {
+
 using namespace mkv;
 
 void require(bool good) {
@@ -132,6 +133,7 @@ void check(const Gcm& gcm, const Input& in, std::span<const Byte> expected,
             require(std::ranges::equal(out, seals[k].plaintext));
     }
 }
+
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {

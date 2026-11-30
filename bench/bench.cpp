@@ -22,6 +22,7 @@
 #include <vector>
 
 namespace {
+
 using namespace mkv;
 using backend::Cipher;
 using backend::Ghash;
@@ -335,6 +336,7 @@ void run_case(std::size_t size, Work work, Aad aad, const PacketBackends* packet
         std::cout << '\n';
     }
 }
+
 } // namespace
 
 int main(int argc, char** argv) try {

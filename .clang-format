@@ -3,3 +3,22 @@ BasedOnStyle: LLVM
 IndentWidth: 4
 ColumnLimit: 100
 PointerAlignment: Left
+# Blank lines inside namespaces, and before each function, class or struct
+# (above its comment).
+WrapNamespaceBodyWithEmptyLines: Always
+SeparateDefinitionBlocks: Always
+# Include groups, separated by blank lines: the file's own header, project
+# headers, the public API, third-party libraries, system C headers, then
+# the C++ standard library.
+IncludeBlocks: Regroup
+IncludeCategories:
+  - Regex: '^"'
+    Priority: 1
+  - Regex: '^<mkv/'
+    Priority: 2
+  - Regex: '^<(gtest|gmock|nanobench|valgrind|openssl)[/.]'
+    Priority: 3
+  - Regex: '^<.*\.h>'
+    Priority: 4
+  - Regex: '^<'
+    Priority: 5

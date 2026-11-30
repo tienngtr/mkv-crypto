@@ -10,21 +10,25 @@
 
 namespace mkv::detail {
 namespace {
+
 using V = uint8x16_t;
 
 // powers[i] holds H^(stored_powers - i).
 constexpr unsigned stored_powers = 8;
 
 V load(const Byte* p) { return vrbitq_u8(vld1q_u8(p)); }
+
 void store(Byte* p, V x) { vst1q_u8(p, vrbitq_u8(x)); }
 
 V multiply_low(V a, V b) {
     return vreinterpretq_u8_p128(vmull_p64(vgetq_lane_p64(vreinterpretq_p64_u8(a), 0),
                                            vgetq_lane_p64(vreinterpretq_p64_u8(b), 0)));
 }
+
 V multiply_high(V a, V b) {
     return vreinterpretq_u8_p128(vmull_high_p64(vreinterpretq_p64_u8(a), vreinterpretq_p64_u8(b)));
 }
+
 V multiply_by(V a, unsigned lane, poly64_t b) {
     const auto x = vreinterpretq_p64_u8(a);
     return vreinterpretq_u8_p128(vmull_p64(lane ? vgetq_lane_p64(x, 1) : vgetq_lane_p64(x, 0), b));
@@ -34,6 +38,7 @@ V multiply_by(V a, unsigned lane, poly64_t b) {
 // (b_lo ^ b_hi) and hi. reduce subtracts lo and hi from the middle term.
 struct Product {
     V lo, middle, hi;
+
     void add(Product other) {
         lo ^= other.lo;
         middle ^= other.middle;
@@ -69,6 +74,7 @@ V absorb(V value, const Block* powers, const Byte* data, unsigned count) noexcep
         sum.add(multiply(load(data + 16 * i), vld1q_u8(h[i].data())));
     return reduce(sum);
 }
+
 } // namespace
 
 void pmull_powers(Block* powers) noexcept {
@@ -89,4 +95,5 @@ void pmull_hash(Block& state, const Block* powers, const Byte* data, std::size_t
         value = absorb(value, powers, data, static_cast<unsigned>(count));
     store(state.data(), value);
 }
+
 } // namespace mkv::detail

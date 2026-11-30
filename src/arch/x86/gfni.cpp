@@ -67,10 +67,13 @@ constexpr auto decode_high = decode_low >> 32;
 
 struct Gfni : Avx2 {
     static constexpr bool xtime_offset = false;
+
     static Vector matrix(std::uint64_t x) { return _mm256_set1_epi64x(static_cast<long long>(x)); }
+
     static Vector xtime(Vector x) {
         return _mm256_gf2p8affine_epi64_epi8(x, matrix(xtime_matrix), 0);
     }
+
     static Vector substitute(Vector x) {
         const auto zero = _mm256_setzero_si256();
         const auto a = _mm256_gf2p8affine_epi64_epi8(x, matrix(encode_high), 0);
@@ -88,6 +91,7 @@ struct Gfni : Avx2 {
                _mm256_gf2p8affine_epi64_epi8(high, matrix(decode_high), 0);
     }
 };
+
 } // namespace
 
 void gfni_prefix_ctr32(const Block* keys, const Iv96&, const Block& prefix, std::uint32_t counter,
@@ -108,4 +112,5 @@ void gfni_wide_ctr32(const std::uint32_t* wide, const Block& prefix, std::uint32
                      Byte* out, const Byte* in) noexcept {
     prefix_ctr(Gfni(), wide, prefix, counter, out, in);
 }
+
 } // namespace mkv::detail

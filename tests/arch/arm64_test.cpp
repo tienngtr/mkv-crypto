@@ -9,6 +9,7 @@
 
 namespace mkv::test {
 namespace {
+
 using Ctr = void (*)(const Block*, const detail::Iv96&, const Block&, std::uint32_t, Byte*,
                      const Byte*) noexcept;
 
@@ -172,5 +173,6 @@ TEST(Arm64, NeonCtrLanesMatchPortableBlocks) {
         }
     });
 }
+
 } // namespace
 } // namespace mkv::test

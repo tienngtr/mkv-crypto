@@ -14,6 +14,7 @@ struct FixtureInputs {
     Key256 key;
     Nonce nonce;
     std::array<Byte, 20> aad;
+
     FixtureInputs() {
         for (unsigned i = 0; i < key.size(); ++i)
             key[i] = static_cast<Byte>(i);
@@ -22,6 +23,7 @@ struct FixtureInputs {
         for (unsigned i = 0; i < aad.size(); ++i)
             aad[i] = static_cast<Byte>(0x40 + i);
     }
+
     std::span<const Byte> aad_for(const Fixture& sample) const {
         return std::span<const Byte>(aad).first(sample.size ? aad.size() : 0);
     }
@@ -287,5 +289,6 @@ TEST(Gcm, ManyMatchesSingleCalls) {
         check(Label(cipher, ghash).c_str(), gcm);
     });
 }
+
 } // namespace
 } // namespace mkv::test

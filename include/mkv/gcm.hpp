@@ -11,10 +11,12 @@
 
 namespace mkv {
 namespace backend {
+
 // Defined in <mkv/backend.hpp>, which is needed only to choose a specific
 // implementation, for example in tests and benchmarks.
 enum class Cipher : std::uint8_t;
 enum class Ghash : std::uint8_t;
+
 } // namespace backend
 
 // GCM (NIST SP 800-38D) over MKV-128 with a 256-bit key, a 96-bit nonce and
@@ -101,6 +103,7 @@ class Gcm {
         friend class Gcm;
         Passkey() = default;
     };
+
     explicit Gcm(Passkey) noexcept {}
 
   private:
@@ -109,6 +112,7 @@ class Gcm {
     static constexpr std::size_t storage_size = 576;
     alignas(64) std::byte storage_[storage_size];
 };
+
 } // namespace mkv
 
 #endif // INCLUDED_MKV_GCM_HPP_8S93HA

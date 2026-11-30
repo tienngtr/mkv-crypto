@@ -5,6 +5,7 @@
 #include "arch/x86/kernels.hpp"
 
 namespace mkv::detail {
+
 template <class Ops> void transform(typename Ops::Vector* state, unsigned word, const Block* keys) {
     typename Ops::Vector substituted[4];
     for (unsigned i = 0; i < 4; ++i) {
@@ -76,6 +77,7 @@ void ctr_planes(const Block* keys, const Iv96& nonce, const Block& prefix, std::
             Ops::store_row(out + 16 * i, state[i]);
     }
 }
+
 } // namespace mkv::detail
 
 #endif // INCLUDED_ARCH_X86_BYTE_PLANES_HPP_TVJdkk

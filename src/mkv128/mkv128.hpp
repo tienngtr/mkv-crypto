@@ -59,6 +59,7 @@ inline void fold_box_constant(Block* keys) noexcept {
         for (auto& byte : keys[round])
             byte ^= 1;
 }
+
 void portable_twice(const Block*, Block*) noexcept;
 Block portable_block(const Block* schedule, Block) noexcept;
 
@@ -80,6 +81,7 @@ inline Block counter_block(const Iv96& nonce, std::uint32_t count) noexcept {
         block[12 + i] = static_cast<Byte>(count >> (24 - 8 * i));
     return block;
 }
+
 } // namespace mkv::detail
 
 #endif // INCLUDED_MKV128_MKV128_HPP_qqdeLd

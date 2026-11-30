@@ -48,6 +48,7 @@ enum class Ghash : std::uint8_t {
 // Some may still be unsupported by this machine.
 [[nodiscard]] std::span<const Cipher> ciphers() noexcept;
 [[nodiscard]] std::span<const Ghash> ghashes() noexcept;
+
 } // namespace mkv::backend
 
 #endif // INCLUDED_MKV_BACKEND_HPP_H2lVRI

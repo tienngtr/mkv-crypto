@@ -13,13 +13,9 @@
 #error "define MKV_NEON_ISA to the namespace of the kernels"
 #endif
 
-namespace mkv::detail {
-// The baseline kernels live in an inline namespace (see kernels.hpp).
-#if defined(MKV_NEON_INLINE)
-inline
-#endif
-    namespace MKV_NEON_ISA {
+namespace mkv::detail::MKV_NEON_ISA {
 namespace {
+
 using Vector = uint8x16_t;
 
 MKV_INLINE Vector load(const Block& block) { return vld1q_u8(block.data()); }
@@ -31,6 +27,7 @@ MKV_INLINE Vector load(const Block& block) { return vld1q_u8(block.data()); }
 struct ZeroTables {
     Block log1{}, log13{};
     Byte exp1[32]{}, exp11[32]{}, zero[32]{};
+
     constexpr ZeroTables() {
         log1 = box_tables.log1;
         log1[0] = 0xd5;
@@ -47,6 +44,7 @@ struct ZeroTables {
         }
     }
 };
+
 alignas(16) constexpr ZeroTables zero_tables{};
 
 // The S-box tables and constants. The empty asm hides the constants from the
@@ -58,6 +56,7 @@ alignas(16) constexpr ZeroTables zero_tables{};
 struct Box {
     Vector log1, log11, log13, mask, reduction;
     uint8x16x2_t exp1, exp11, zero;
+
     MKV_INLINE Box()
         : log1(load(zero_tables.log1)), log11(load(box_tables.log11)),
           log13(load(zero_tables.log13)), mask(vdupq_n_u8(15)), reduction(vdupq_n_u8(0x2b)),
@@ -121,8 +120,11 @@ struct Neon {
     static constexpr unsigned group = 2;
 #endif
     Box box;
+
     static Vector byte(int b) { return vdupq_n_u8(static_cast<std::uint8_t>(b)); }
+
     static Vector key(const WideKey* p) { return vreinterpretq_u8_u32(vld1q_dup_u32(p)); }
+
     static void spread_key(const Block& key, const Block& offset, WideKey* out) {
         const auto bytes = load(key) ^ load(offset);
         alignas(16) constexpr Byte index[16] = {0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3};
@@ -132,12 +134,16 @@ struct Neon {
                       vreinterpretq_u32_u8(vqtbl1q_u8(
                           bytes, vaddq_u8(first, vdupq_n_u8(static_cast<Byte>(4 * q))))));
     }
+
     static Vector add(Vector a, Vector b) { return vaddq_u8(a, b); }
+
     static Vector load_lanes(const Byte* data) { return vld1q_u8(data); }
+
     // high + 1 in lanes where byte0 wrapped around below low, high elsewhere.
     static Vector carry_plane(Vector byte0, Vector low, unsigned high) {
         return vsubq_u8(byte(static_cast<int>(high)), vcltq_u8(byte0, low));
     }
+
     template <unsigned Group, bool High> static Vector unpack(Vector a, Vector b) {
         if constexpr (Group == 1) {
             return High ? vzip2q_u8(a, b) : vzip1q_u8(a, b);
@@ -152,14 +158,20 @@ struct Neon {
             return vreinterpretq_u8_u64(High ? vzip2q_u64(x, y) : vzip1q_u64(x, y));
         }
     }
+
     static Vector load_row(const Byte* in) { return vld1q_u8(in); }
+
     static void store_row(Byte* out, Vector x) { vst1q_u8(out, x); }
+
     static void xor_row(Byte* out, const Byte* in, Vector x) { vst1q_u8(out, vld1q_u8(in) ^ x); }
+
     MKV_INLINE Vector substitute(Vector x) const { return sbox(x, box); }
+
     MKV_INLINE Vector xtime(Vector f) const { return MKV_NEON_ISA::xtime(f, box); }
 #if defined(__ARM_FEATURE_SHA3)
     // With EOR3, prefix_rounds also folds the round keys into MixWords.
     static Vector xor3(Vector a, Vector b, Vector c) { return veor3q_u8(a, b, c); }
+
     MKV_INLINE Vector xtime_xor(Vector f, Vector s) const {
         return MKV_NEON_ISA::xtime_xor(f, s, box);
     }
@@ -217,9 +229,11 @@ Block save(Vector x) {
     vst1q_u8(result.data(), x);
     return result;
 }
+
 } // namespace
 
 namespace {
+
 // Up to Registers counter blocks in the single-block layout, one per
 // register. The registers are independent, so their latency-bound round
 // chains overlap, unlike the single-block function.
@@ -244,26 +258,31 @@ void small_ctr(const Block* keys, const Iv96& nonce, std::uint32_t counter, Byte
         vst1q_u8(out + 16 * j, stream);
     }
 }
+
 } // namespace
 
 void neon_ctr2(const Block* keys, const Iv96& nonce, const Block&, std::uint32_t counter, Byte* out,
                const Byte* in) noexcept {
     small_ctr<2>(keys, nonce, counter, out, in);
 }
+
 void neon_ctr3(const Block* keys, const Iv96& nonce, const Block&, std::uint32_t counter, Byte* out,
                const Byte* in) noexcept {
     small_ctr<3>(keys, nonce, counter, out, in);
 }
+
 void neon_ctr4(const Block* keys, const Iv96& nonce, const Block&, std::uint32_t counter, Byte* out,
                const Byte* in) noexcept {
     small_ctr<4>(keys, nonce, counter, out, in);
 }
+
 void neon_ctr6(const Block* keys, const Iv96& nonce, const Block&, std::uint32_t counter, Byte* out,
                const Byte* in) noexcept {
     small_ctr<6>(keys, nonce, counter, out, in);
 }
 
 namespace {
+
 // neon_prepare_prefix on one nonce per register: the first round pair of
 // words 0..2, and the second of word 3 after MixWords.
 MKV_INLINE Vector prefix1(Vector counter0, Vector k0, Vector k1, Vector k2, Vector k3,
@@ -275,6 +294,7 @@ MKV_INLINE Vector prefix1(Vector counter0, Vector k0, Vector k1, Vector k2, Vect
     return vreinterpretq_u8_u32(
         vcopyq_laneq_u32(vreinterpretq_u32_u8(cached), 3, vreinterpretq_u32_u8(next), 3));
 }
+
 } // namespace
 
 void neon_prepare_prefixes(const Block* keys, const Iv96* nonces, Block* prefixes,
@@ -357,5 +377,5 @@ bool neon_sbox_selftest() noexcept {
     }
     return true;
 }
-} // namespace MKV_NEON_ISA
-} // namespace mkv::detail
+
+} // namespace mkv::detail::MKV_NEON_ISA

@@ -9,6 +9,7 @@ namespace mkv::detail {
 
 struct BoxTables {
     Block log1{}, log11{}, log13{}, inverse{}, exp1{}, exp11{};
+
     constexpr BoxTables() {
         // A saturated sum and the subsequent subtraction of 15 both preserve
         // the high bit of a zero operand, so PSHUFB and TBL zero that product.
@@ -27,6 +28,7 @@ struct BoxTables {
 };
 
 alignas(16) inline constexpr BoxTables box_tables{};
+
 } // namespace mkv::detail
 
 #endif // INCLUDED_MKV128_BOX_TABLES_HPP_d3Hq8T

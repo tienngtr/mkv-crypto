@@ -3,8 +3,12 @@
 ## Code style
 
 Editors can use [`.editorconfig`](../../.editorconfig) for whitespace settings.
-[`.clang-format`](../../.clang-format) defines the C++ style. Use a recent
-clang-format, such as the one your distribution or LLVM provides. These
+[`.clang-format`](../../.clang-format) defines the C++ style: LLVM style with
+four-space indents and 100 columns, blank lines inside namespaces and
+before each function or class (above its comment), and includes grouped as
+the file's own header, project headers, `<mkv/...>`, third-party libraries,
+system C headers and the C++ standard library. Use clang-format 20 or later,
+since older versions reject `WrapNamespaceBodyWithEmptyLines`. These
 commands check and apply the style to the tracked C++ files from the
 repository root.
 
