@@ -13,8 +13,8 @@ commands check and apply the style to the tracked C++ files from the
 repository root.
 
 ```sh
-git ls-files -z -- '*.cpp' '*.hpp' | xargs -0 clang-format --dry-run --Werror
-git ls-files -z -- '*.cpp' '*.hpp' | xargs -0 clang-format -i
+git ls-files -z -- '*.cpp' '*.hpp' '*.inc' | xargs -0 clang-format --dry-run --Werror
+git ls-files -z -- '*.cpp' '*.hpp' '*.inc' | xargs -0 clang-format -i
 ```
 
 CI checks formatting with the clang-format version pinned in the

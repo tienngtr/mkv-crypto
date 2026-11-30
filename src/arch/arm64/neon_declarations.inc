@@ -26,3 +26,21 @@ void neon_wide_ctr16(const std::uint32_t*, const Block&, std::uint32_t, Byte*,
 // prefixes[i] and the counter counters[i].
 void neon_lanes_ctr16(const std::uint32_t*, const Block*, const std::uint32_t*, Byte*) noexcept;
 bool neon_sbox_selftest() noexcept;
+
+// The kernels above, for code that takes one instruction set's kernels as a
+// template argument.
+struct Kernels {
+    static constexpr auto twice = neon_twice;
+    static constexpr auto block = neon_block;
+    static constexpr auto prepare_prefix = neon_prepare_prefix;
+    static constexpr auto prepare_prefixes = neon_prepare_prefixes;
+    static constexpr auto ctr2 = neon_ctr2;
+    static constexpr auto ctr3 = neon_ctr3;
+    static constexpr auto ctr4 = neon_ctr4;
+    static constexpr auto ctr6 = neon_ctr6;
+    static constexpr auto prefix_ctr16 = neon_prefix_ctr16;
+    static constexpr auto wide_keys = neon_wide_keys;
+    static constexpr auto wide_ctr16 = neon_wide_ctr16;
+    static constexpr auto lanes_ctr16 = neon_lanes_ctr16;
+    static constexpr auto sbox_selftest = neon_sbox_selftest;
+};

@@ -13,46 +13,23 @@ namespace {
 using Ctr = void (*)(const Block*, const detail::Iv96&, const Block&, std::uint32_t, Byte*,
                      const Byte*) noexcept;
 
-// One set of NEON kernels; the tests check every set this machine runs.
-struct NeonSet {
-    const char* name;
-    backend::Cipher cipher;
-    void (*twice)(const Block*, Block*) noexcept;
-    Block (*block)(const Block*, Block) noexcept;
-    Block (*prepare_prefix)(const Block*, const detail::Iv96&) noexcept;
-    void (*prepare_prefixes)(const Block*, const detail::Iv96*, Block*, std::size_t) noexcept;
-    Ctr ctr2, ctr3, ctr4, ctr6, prefix_ctr16;
-    void (*wide_keys)(const Block*, std::uint32_t*) noexcept;
-    void (*wide_ctr16)(const std::uint32_t*, const Block&, std::uint32_t, Byte*,
-                       const Byte*) noexcept;
-    bool (*sbox_selftest)() noexcept;
-};
-
-#define MKV_NEON_SET(isa, cipher)                                                                  \
-    NeonSet {                                                                                      \
-        #isa, cipher, detail::isa::neon_twice, detail::isa::neon_block,                            \
-            detail::isa::neon_prepare_prefix, detail::isa::neon_prepare_prefixes,                  \
-            detail::isa::neon_ctr2, detail::isa::neon_ctr3, detail::isa::neon_ctr4,                \
-            detail::isa::neon_ctr6, detail::isa::neon_prefix_ctr16, detail::isa::neon_wide_keys,   \
-            detail::isa::neon_wide_ctr16, detail::isa::neon_sbox_selftest                          \
-    }
-const NeonSet all_sets[] = {MKV_NEON_SET(armv8, backend::Cipher::arm64_neon),
-                            MKV_NEON_SET(sha3, backend::Cipher::arm64_neon_sha3)};
-#undef MKV_NEON_SET
-
+// Runs check on the kernels of each instruction set this machine supports,
+// passed as armv8::Kernels or sha3::Kernels.
 template <class Check> void for_each_set(Check check) {
-    for (const auto& set : all_sets) {
-        if (!backend::available(set.cipher))
-            continue;
-        SCOPED_TRACE(set.name);
-        check(set);
+    if (backend::available(backend::Cipher::arm64_neon)) {
+        SCOPED_TRACE("armv8");
+        check(detail::armv8::Kernels{});
+    }
+    if (backend::available(backend::Cipher::arm64_neon_sha3)) {
+        SCOPED_TRACE("sha3");
+        check(detail::sha3::Kernels{});
     }
 }
 
 // The NEON key schedule gives the standard round keys before
 // fold_box_constant adapts them to the NEON S-box.
 TEST(Arm64, NeonKeyScheduleMatchesTcvnA13) {
-    for_each_set([](const NeonSet& set) {
+    for_each_set([](auto set) {
         detail::Schedule keys;
         detail::expand(hex_array<32>(tcvn::a13_key), keys.data(), set.twice);
         for (unsigned i = 0; i < detail::round_keys; ++i)
@@ -62,7 +39,7 @@ TEST(Arm64, NeonKeyScheduleMatchesTcvnA13) {
 }
 
 TEST(Arm64, NeonBlockWithFoldedKeysMatchesTcvnA13) {
-    for_each_set([](const NeonSet& set) {
+    for_each_set([](auto set) {
         detail::Schedule keys;
         detail::expand(hex_array<32>(tcvn::a13_key), keys.data(), set.twice);
         detail::fold_box_constant(keys.data());
@@ -72,7 +49,7 @@ TEST(Arm64, NeonBlockWithFoldedKeysMatchesTcvnA13) {
 }
 
 TEST(Arm64, NeonPrefixesMatchPreparePrefix) {
-    for_each_set([](const NeonSet& set) {
+    for_each_set([](auto set) {
         Key256 key;
         for (unsigned i = 0; i < key.size(); ++i)
             key[i] = static_cast<Byte>(7 * i + 1);
@@ -94,7 +71,7 @@ TEST(Arm64, NeonPrefixesMatchPreparePrefix) {
 }
 
 TEST(Arm64, NeonSboxMatchesDefinition) {
-    for_each_set([](const NeonSet& set) { EXPECT_TRUE(set.sbox_selftest()); });
+    for_each_set([](auto set) { EXPECT_TRUE(set.sbox_selftest()); });
 }
 
 TEST(Arm64, PmullGhashMatchesPortable) {
@@ -106,7 +83,7 @@ TEST(Arm64, PmullGhashMatchesPortable) {
 // Each lane of both CTR entry points must match the portable block on the
 // same counter, including carries across the counter bytes.
 TEST(Arm64, NeonSmallCtrMatchesPortableBlocks) {
-    for_each_set([](const NeonSet& set) {
+    for_each_set([](auto set) {
         Key256 key;
         Nonce nonce;
         for (unsigned i = 0; i < key.size(); ++i)
@@ -141,7 +118,7 @@ TEST(Arm64, NeonSmallCtrMatchesPortableBlocks) {
 }
 
 TEST(Arm64, NeonCtrLanesMatchPortableBlocks) {
-    for_each_set([](const NeonSet& set) {
+    for_each_set([](auto set) {
         Key256 key;
         Nonce nonce;
         for (unsigned i = 0; i < key.size(); ++i)

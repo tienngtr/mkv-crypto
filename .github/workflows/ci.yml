@@ -17,7 +17,7 @@ jobs:
           mkv_format_env="$RUNNER_TEMP/mkv-format"
           python3 -m venv "$mkv_format_env"
           "$mkv_format_env/bin/python" -m pip install --only-binary=:all: clang-format==23.1.5
-          git ls-files -z -- '*.cpp' '*.hpp' |
+          git ls-files -z -- '*.cpp' '*.hpp' '*.inc' |
             xargs -0 "$mkv_format_env/bin/clang-format" --dry-run --Werror
 
   linux:
