@@ -90,7 +90,7 @@ struct Avx2Prefix : Avx2 {
 // single-block layer: the four words of a round side by side. The key
 // schedule uses the canonical S-box; the CTR kernels take folded keys.
 template <bool Canonical>
-MKV_INLINE __m256i layer2(__m256i x, __m256i first, __m256i second, const Box& t) {
+MKV_INLINE __m256i local2(__m256i x, __m256i first, __m256i second, const Box& t) {
     const auto mask = _mm256_set1_epi8(15);
     const auto offset = _mm256_set1_epi8(Canonical ? 1 : 0);
     x = sbox(x ^ first, mask, t) ^ offset;
@@ -116,10 +116,25 @@ MKV_INLINE __m256i layer2(__m256i x, __m256i first, __m256i second, const Box& t
     // Pick one byte of each replicated word component.
     x = _mm256_blend_epi16(_mm256_blendv_epi8(a, b, _mm256_set1_epi32(0xff00)),
                            _mm256_blendv_epi8(c, d, _mm256_set1_epi32(-16777216)), 0xaa);
-    x = sbox(x ^ second, mask, t) ^ offset;
+    return sbox(x ^ second, mask, t) ^ offset;
+}
+
+template <bool Canonical>
+MKV_INLINE __m256i layer2(__m256i x, __m256i first, __m256i second, const Box& t) {
+    x = local2<Canonical>(x, first, second, t);
     auto sum = x ^ _mm256_shuffle_epi32(x, 0x4e);
     sum ^= _mm256_shuffle_epi32(sum, 0xb1);
     return x ^ sum;
+}
+
+// prepare_prefix on two nonces, one per lane: the first round pair of words
+// 0..2, and the second of word 3 after MixWords.
+MKV_INLINE __m256i prefix2(__m256i counter0, __m256i k0, __m256i k1, __m256i k2, __m256i k3,
+                           const Box& t) {
+    const auto cached = local2<false>(counter0, k0, k1, t);
+    const auto sum = cached ^ _mm256_srli_si256(cached, 4) ^ _mm256_srli_si256(cached, 8);
+    const auto next = local2<false>(_mm256_slli_si256(sum, 12), k2, k3, t);
+    return _mm256_blend_epi32(cached, next, 0x88);
 }
 
 // Up to 2 * Registers counter blocks in the single-block layout, two per
@@ -175,6 +190,34 @@ void avx2_ctr6(const Block* keys, const Iv96& nonce, const Block&, std::uint32_t
 void avx2_ctr8(const Block* keys, const Iv96& nonce, const Block&, std::uint32_t counter, Byte* out,
                const Byte* in) noexcept {
     small_ctr<4>(keys, nonce, counter, out, in);
+}
+
+void avx2_prepare_prefixes(const Block* keys, const Iv96* nonces, Block* prefixes,
+                           std::size_t count) noexcept {
+    const Box t;
+    const auto key = [keys](unsigned r) {
+        return _mm256_broadcastsi128_si256(
+            _mm_loadu_si128(reinterpret_cast<const __m128i*>(keys[r].data())));
+    };
+    const auto k0 = key(0), k1 = key(1), k2 = key(2), k3 = key(3);
+    // Four nonces in two registers at a time; the last group repeats its
+    // last nonce.
+    for (std::size_t base = 0; base < count; base += 4) {
+        Block blocks[4];
+        for (unsigned j = 0; j < 4; ++j)
+            blocks[j] = counter_block(nonces[std::min(base + j, count - 1)], 0);
+        const auto load2 = [&](unsigned j) {
+            return _mm256_loadu2_m128i(reinterpret_cast<const __m128i*>(blocks[j + 1].data()),
+                                       reinterpret_cast<const __m128i*>(blocks[j].data()));
+        };
+        const auto a = prefix2(load2(0), k0, k1, k2, k3, t);
+        const auto b = prefix2(load2(2), k0, k1, k2, k3, t);
+        alignas(32) Block out[4];
+        _mm256_store_si256(reinterpret_cast<__m256i*>(out[0].data()), a);
+        _mm256_store_si256(reinterpret_cast<__m256i*>(out[2].data()), b);
+        for (unsigned j = 0; j < 4 && base + j < count; ++j)
+            prefixes[base + j] = out[j];
+    }
 }
 
 void avx2_twice(const Block* first, Block* states) noexcept {

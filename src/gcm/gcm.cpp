@@ -391,108 +391,151 @@ std::size_t block_size(std::size_t size, std::uint32_t block) noexcept {
 }
 } // namespace
 
+// Requests per chunk of gcm_seal_many and gcm_open_many, whose prefixes are
+// computed together.
+constexpr std::size_t many_chunk = 64;
+
+// The prefixes of the shared requests of a chunk, several at a time when the
+// engine can.
+template <class Request>
+void chunk_prefixes(const GcmState& state, std::span<Request> chunk, const bool* shared,
+                    Block* prefixes) noexcept {
+    const auto& engine = state.engine;
+    std::array<Iv96, many_chunk> nonces;
+    std::size_t count = 0;
+    for (std::size_t k = 0; k < chunk.size(); ++k)
+        if (shared[k])
+            nonces[count++] = chunk[k].nonce;
+    if (engine.prefixes) {
+        engine.prefixes(state.keys.data(), nonces.data(), prefixes, count);
+        return;
+    }
+    for (std::size_t k = 0; k < count; ++k)
+        prefixes[k] = engine.prefix(state.keys.data(), nonces[k]);
+}
+
 std::size_t gcm_seal_many(const GcmState& state, std::span<Gcm::SealRequest> requests) noexcept {
     const auto* lanes = state.engine.lanes;
-    const auto shared = [lanes](const Gcm::SealRequest& r) {
-        const auto size = r.plaintext.size();
-        return fits_lanes(lanes, size) && r.ciphertext.size() == size &&
-               gcm_lengths_valid(r.aad.size(), size) &&
-               same_or_disjoint(r.plaintext.data(), r.ciphertext.data(), size);
-    };
-    bool any = false;
-    for (auto& r : requests) {
-        if (shared(r))
-            any = true;
-        else
-            r.tag = gcm_seal(state, r.nonce, r.plaintext, r.ciphertext, r.aad);
-    }
-    if (any) {
-        // The tag field holds E(J0) until the ciphertext is complete.
-        auto handler = [](Gcm::SealRequest& r, std::uint32_t block, const Byte* stream) {
-            if (block == 0) {
-                r.tag.emplace();
-                std::copy_n(stream, 16, r.tag->data());
-                return;
-            }
-            const auto offset = block_offset(block);
-            xor_bytes(r.ciphertext.data() + offset, r.plaintext.data() + offset, stream,
-                      block_size(r.plaintext.size(), block));
-        };
-        LanePacker<Gcm::SealRequest, decltype(handler)> packer(state, handler);
-        for (auto& r : requests) {
-            if (!shared(r))
-                continue;
-            const auto prefix = state.engine.prefix(state.keys.data(), r.nonce);
-            const auto blocks = static_cast<std::uint32_t>((r.plaintext.size() + 15) / 16);
-            for (std::uint32_t block = 0; block <= blocks; ++block)
-                packer.add(r, prefix, block);
+    // The tag field holds E(J0) until the ciphertext is complete.
+    auto handler = [](Gcm::SealRequest& r, std::uint32_t block, const Byte* stream) {
+        if (block == 0) {
+            r.tag.emplace();
+            std::copy_n(stream, 16, r.tag->data());
+            return;
         }
-        packer.flush();
-        for (auto& r : requests)
-            if (shared(r))
-                r.tag = xor_block(
-                    authenticate(state, r.aad, r.ciphertext.data(), r.plaintext.size()), *r.tag);
-    }
+        const auto offset = block_offset(block);
+        xor_bytes(r.ciphertext.data() + offset, r.plaintext.data() + offset, stream,
+                  block_size(r.plaintext.size(), block));
+    };
+    std::optional<LanePacker<Gcm::SealRequest, decltype(handler)>> packer;
+    std::array<bool, many_chunk> shared;
+    alignas(16) std::array<Block, many_chunk> prefixes;
     std::size_t sealed = 0;
-    for (const auto& r : requests)
-        sealed += r.tag.has_value();
+    for (std::size_t start = 0; start < requests.size(); start += many_chunk) {
+        const auto chunk = requests.subspan(start, std::min(many_chunk, requests.size() - start));
+        bool any = false;
+        for (std::size_t k = 0; k < chunk.size(); ++k) {
+            auto& r = chunk[k];
+            const auto size = r.plaintext.size();
+            shared[k] = fits_lanes(lanes, size) && r.ciphertext.size() == size &&
+                        gcm_lengths_valid(r.aad.size(), size) &&
+                        same_or_disjoint(r.plaintext.data(), r.ciphertext.data(), size);
+            any |= shared[k];
+            if (!shared[k])
+                r.tag = gcm_seal(state, r.nonce, r.plaintext, r.ciphertext, r.aad);
+        }
+        if (any) {
+            if (!packer)
+                packer.emplace(state, handler);
+            chunk_prefixes(state, chunk, shared.data(), prefixes.data());
+            for (std::size_t k = 0, p = 0; k < chunk.size(); ++k) {
+                if (!shared[k])
+                    continue;
+                const auto blocks =
+                    static_cast<std::uint32_t>((chunk[k].plaintext.size() + 15) / 16);
+                for (std::uint32_t block = 0; block <= blocks; ++block)
+                    packer->add(chunk[k], prefixes[p], block);
+                ++p;
+            }
+            packer->flush();
+            for (std::size_t k = 0; k < chunk.size(); ++k)
+                if (shared[k])
+                    chunk[k].tag =
+                        xor_block(authenticate(state, chunk[k].aad, chunk[k].ciphertext.data(),
+                                               chunk[k].plaintext.size()),
+                                  *chunk[k].tag);
+        }
+        for (const auto& r : chunk)
+            sealed += r.tag.has_value();
+    }
+    secure_zero(prefixes.data(), sizeof(prefixes));
     return sealed;
 }
 
 std::size_t gcm_open_many(const GcmState& state, std::span<Gcm::OpenRequest> requests) noexcept {
     const auto* lanes = state.engine.lanes;
-    const auto shared = [lanes](const Gcm::OpenRequest& r) {
-        const auto size = r.ciphertext.size();
-        return fits_lanes(lanes, size) && r.plaintext.size() == size &&
-               gcm_lengths_valid(r.aad.size(), size) &&
-               same_or_disjoint(r.ciphertext.data(), r.plaintext.data(), size);
+    // First every tag mask, one lane per packet, and the verification; then
+    // payload keystream for the authentic packets only. No plaintext is
+    // written before its packet's tag is verified, and a forged packet costs
+    // one lane.
+    auto verify = [&state](Gcm::OpenRequest& r, std::uint32_t, const Byte* stream) {
+        Block mask;
+        std::copy_n(stream, 16, mask.data());
+        r.authentic = tags_equal(
+            xor_block(authenticate(state, r.aad, r.ciphertext.data(), r.ciphertext.size()), mask),
+            r.tag);
     };
-    bool any = false;
-    for (auto& r : requests) {
-        if (shared(r))
-            any = true;
-        else
-            r.authentic = gcm_open(state, r.nonce, r.ciphertext, r.plaintext, r.tag, r.aad);
-    }
-    if (any) {
-        // First every tag mask, one lane per packet, and the verification;
-        // then payload keystream for the authentic packets only. No
-        // plaintext is written before its packet's tag is verified, and a
-        // forged packet costs one lane.
-        auto verify = [&state](Gcm::OpenRequest& r, std::uint32_t, const Byte* stream) {
-            Block mask;
-            std::copy_n(stream, 16, mask.data());
-            r.authentic = tags_equal(
-                xor_block(authenticate(state, r.aad, r.ciphertext.data(), r.ciphertext.size()),
-                          mask),
-                r.tag);
-        };
-        {
-            LanePacker<Gcm::OpenRequest, decltype(verify)> packer(state, verify);
-            for (auto& r : requests)
-                if (shared(r))
-                    packer.add(r, state.engine.prefix(state.keys.data(), r.nonce), 0);
-            packer.flush();
-        }
-        auto decrypt = [](Gcm::OpenRequest& r, std::uint32_t block, const Byte* stream) {
-            const auto offset = block_offset(block);
-            xor_bytes(r.plaintext.data() + offset, r.ciphertext.data() + offset, stream,
-                      block_size(r.ciphertext.size(), block));
-        };
-        LanePacker<Gcm::OpenRequest, decltype(decrypt)> packer(state, decrypt);
-        for (auto& r : requests) {
-            if (!shared(r) || !r.authentic)
-                continue;
-            const auto prefix = state.engine.prefix(state.keys.data(), r.nonce);
-            const auto blocks = static_cast<std::uint32_t>((r.ciphertext.size() + 15) / 16);
-            for (std::uint32_t block = 1; block <= blocks; ++block)
-                packer.add(r, prefix, block);
-        }
-        packer.flush();
-    }
+    auto decrypt = [](Gcm::OpenRequest& r, std::uint32_t block, const Byte* stream) {
+        const auto offset = block_offset(block);
+        xor_bytes(r.plaintext.data() + offset, r.ciphertext.data() + offset, stream,
+                  block_size(r.ciphertext.size(), block));
+    };
+    std::optional<LanePacker<Gcm::OpenRequest, decltype(verify)>> masks;
+    std::optional<LanePacker<Gcm::OpenRequest, decltype(decrypt)>> payload;
+    std::array<bool, many_chunk> shared;
+    alignas(16) std::array<Block, many_chunk> prefixes;
     std::size_t authentic = 0;
-    for (const auto& r : requests)
-        authentic += r.authentic;
+    for (std::size_t start = 0; start < requests.size(); start += many_chunk) {
+        const auto chunk = requests.subspan(start, std::min(many_chunk, requests.size() - start));
+        bool any = false;
+        for (std::size_t k = 0; k < chunk.size(); ++k) {
+            auto& r = chunk[k];
+            const auto size = r.ciphertext.size();
+            shared[k] = fits_lanes(lanes, size) && r.plaintext.size() == size &&
+                        gcm_lengths_valid(r.aad.size(), size) &&
+                        same_or_disjoint(r.ciphertext.data(), r.plaintext.data(), size);
+            any |= shared[k];
+            if (!shared[k])
+                r.authentic = gcm_open(state, r.nonce, r.ciphertext, r.plaintext, r.tag, r.aad);
+        }
+        if (any) {
+            if (!masks) {
+                masks.emplace(state, verify);
+                payload.emplace(state, decrypt);
+            }
+            chunk_prefixes(state, chunk, shared.data(), prefixes.data());
+            for (std::size_t k = 0, p = 0; k < chunk.size(); ++k)
+                if (shared[k])
+                    masks->add(chunk[k], prefixes[p++], 0);
+            masks->flush();
+            for (std::size_t k = 0, p = 0; k < chunk.size(); ++k) {
+                if (!shared[k])
+                    continue;
+                const auto& prefix = prefixes[p++];
+                if (!chunk[k].authentic)
+                    continue;
+                const auto blocks =
+                    static_cast<std::uint32_t>((chunk[k].ciphertext.size() + 15) / 16);
+                for (std::uint32_t block = 1; block <= blocks; ++block)
+                    payload->add(chunk[k], prefix, block);
+            }
+        }
+        for (const auto& r : chunk)
+            authentic += r.authentic;
+    }
+    if (payload)
+        payload->flush();
+    secure_zero(prefixes.data(), sizeof(prefixes));
     return authentic;
 }
 

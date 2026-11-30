@@ -49,6 +49,28 @@ TEST(X86, ClmulGhashMatchesPortable) {
         expect_ghash_matches_portable("x86-vpclmul", detail::pclmul_powers, detail::vpclmul_hash);
 }
 
+TEST(X86, Avx2PrefixesMatchPreparePrefix) {
+    if (!backend::available(Cipher::x86_avx2))
+        GTEST_SKIP() << "AVX2 unavailable";
+    Key256 key;
+    for (unsigned i = 0; i < key.size(); ++i)
+        key[i] = static_cast<Byte>(7 * i + 1);
+    detail::Schedule keys;
+    detail::expand(key, keys.data(), detail::ssse3_twice);
+    detail::fold_box_constant(keys.data());
+    std::array<detail::Iv96, 9> nonces;
+    for (unsigned k = 0; k < nonces.size(); ++k)
+        for (unsigned i = 0; i < 12; ++i)
+            nonces[k][i] = static_cast<Byte>(k * 31 + i);
+    for (unsigned count = 1; count <= nonces.size(); ++count) {
+        std::array<Block, 9> prefixes{};
+        detail::avx2_prepare_prefixes(keys.data(), nonces.data(), prefixes.data(), count);
+        for (unsigned k = 0; k < count; ++k)
+            EXPECT_TRUE(same_bytes(prefixes[k], detail::prepare_prefix(keys.data(), nonces[k])))
+                << count << " nonces, nonce " << k;
+    }
+}
+
 TEST(X86, Avx2SboxMatchesDefinition) {
     if (!backend::available(Cipher::x86_avx2))
         GTEST_SKIP() << "AVX2 unavailable";

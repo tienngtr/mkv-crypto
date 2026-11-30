@@ -77,6 +77,7 @@ void setup_cipher(GcmState& state, const Key256& key) noexcept {
     engine.batches = neon_batches;
     engine.plan = &neon_plan;
     engine.fast_open = neon_open;
+    engine.prefixes = neon_prepare_prefixes;
     engine.lanes = &wide_lanes<16, neon_wide_keys, neon_lanes_ctr16>;
 }
 

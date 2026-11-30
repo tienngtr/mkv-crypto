@@ -85,8 +85,11 @@ constexpr CtrPlan make_ctr_plan(const std::array<CtrBatch, 3>& batches, std::uin
     return plan;
 }
 
-// Per-nonce precomputation shared by an engine's CTR batches.
+// Per-nonce precomputation shared by an engine's CTR batches, and the same
+// for several nonces at once.
 using PrefixFunction = Block (*)(const Block* keys, const Iv96& nonce) noexcept;
+using PrefixesFunction = void (*)(const Block* keys, const Iv96* nonces, Block* prefixes,
+                                  std::size_t count) noexcept;
 
 // Scratch space for FastOpen, such as round keys in another layout.
 struct alignas(64) KeystreamContext {
@@ -123,6 +126,7 @@ struct CipherEngine {
     std::array<CtrBatch, 3> batches{};
     const CtrPlan* plan = nullptr;
     PrefixFunction prefix = nullptr;     // may be null
+    PrefixesFunction prefixes = nullptr; // may be null
     const FastOpen* fast_open = nullptr; // may be null
     const LaneBatch* lanes = nullptr;    // may be null; needs prefix
 };

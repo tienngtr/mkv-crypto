@@ -221,6 +221,37 @@ void neon_ctr6(const Block* keys, const Iv96& nonce, const Block&, std::uint32_t
     small_ctr<6>(keys, nonce, counter, out, in);
 }
 
+namespace {
+// neon_prepare_prefix on one nonce per register: the first round pair of
+// words 0..2, and the second of word 3 after MixWords.
+MKV_INLINE Vector prefix1(Vector counter0, Vector k0, Vector k1, Vector k2, Vector k3,
+                          const Box& t) {
+    const auto zero = vdupq_n_u8(0);
+    const auto cached = local(counter0, k0, k1, t);
+    const auto sum = cached ^ vextq_u8(cached, zero, 4) ^ vextq_u8(cached, zero, 8);
+    const auto next = local(vextq_u8(zero, sum, 4), k2, k3, t);
+    return vreinterpretq_u8_u32(
+        vcopyq_laneq_u32(vreinterpretq_u32_u8(cached), 3, vreinterpretq_u32_u8(next), 3));
+}
+} // namespace
+
+void neon_prepare_prefixes(const Block* keys, const Iv96* nonces, Block* prefixes,
+                           std::size_t count) noexcept {
+    const Box t;
+    const auto k0 = load(keys[0]), k1 = load(keys[1]), k2 = load(keys[2]), k3 = load(keys[3]);
+    // Three nonces at a time; the last group repeats its last nonce.
+    for (std::size_t base = 0; base < count; base += 3) {
+        Vector x[3];
+        for (unsigned j = 0; j < 3; ++j)
+            x[j] = load(counter_block(nonces[std::min(base + j, count - 1)], 0));
+        MKV_UNROLL
+        for (unsigned j = 0; j < 3; ++j)
+            x[j] = prefix1(x[j], k0, k1, k2, k3, t);
+        for (unsigned j = 0; j < 3 && base + j < count; ++j)
+            prefixes[base + j] = save(x[j]);
+    }
+}
+
 Block neon_prepare_prefix(const Block* keys, const Iv96& nonce) noexcept {
     const Box t;
     auto cached = save(local(load(counter_block(nonce, 0)), load(keys[0]), load(keys[1]), t));

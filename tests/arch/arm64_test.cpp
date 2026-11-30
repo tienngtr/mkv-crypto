@@ -28,6 +28,27 @@ TEST(Arm64, NeonBlockWithFoldedKeysMatchesTcvnA13) {
     EXPECT_TRUE(same_bytes(ciphertext, hex_array<16>(tcvn::a13_ciphertext)));
 }
 
+TEST(Arm64, NeonPrefixesMatchPreparePrefix) {
+    Key256 key;
+    for (unsigned i = 0; i < key.size(); ++i)
+        key[i] = static_cast<Byte>(7 * i + 1);
+    detail::Schedule keys;
+    detail::expand(key, keys.data(), detail::neon_twice);
+    detail::fold_box_constant(keys.data());
+    std::array<detail::Iv96, 9> nonces;
+    for (unsigned k = 0; k < nonces.size(); ++k)
+        for (unsigned i = 0; i < 12; ++i)
+            nonces[k][i] = static_cast<Byte>(k * 31 + i);
+    for (unsigned count = 1; count <= nonces.size(); ++count) {
+        std::array<Block, 9> prefixes{};
+        detail::neon_prepare_prefixes(keys.data(), nonces.data(), prefixes.data(), count);
+        for (unsigned k = 0; k < count; ++k)
+            EXPECT_TRUE(
+                same_bytes(prefixes[k], detail::neon_prepare_prefix(keys.data(), nonces[k])))
+                << count << " nonces, nonce " << k;
+    }
+}
+
 TEST(Arm64, NeonSboxMatchesDefinition) { EXPECT_TRUE(detail::neon_sbox_selftest()); }
 
 TEST(Arm64, PmullGhashMatchesPortable) {

@@ -15,6 +15,8 @@ namespace mkv::detail {
 void neon_twice(const Block*, Block*) noexcept;
 Block neon_block(const Block*, Block) noexcept;
 Block neon_prepare_prefix(const Block*, const Iv96&) noexcept;
+// neon_prepare_prefix for count nonces, three at a time.
+void neon_prepare_prefixes(const Block*, const Iv96*, Block*, std::size_t) noexcept;
 // 2, 3, 4 or 6 blocks in the single-block layout, for short runs; they
 // ignore the prefix.
 void neon_ctr2(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*, const Byte*) noexcept;

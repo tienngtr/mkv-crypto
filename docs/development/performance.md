@@ -172,6 +172,7 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | Several packets per batch (`Gcm::seal_many` and `open_many`, after intel-ipsec-mb's multi-buffer approach): each lane gets its own cached prefix and counter, which the kernel turns into planes with its own output transpose. Packets of up to two batches of blocks share batches | 64 packets per call on Zen 3+ with AVX2 prefix: 16 B 2.2×, 64 B 3.2×, 128 B 2.4×, 256 B 1.5×, 512 B 1.05× faster; on a Pixel 5a: 16 B 2.5×, 64 B 2.5×, 128 B 1.6×, 256 B 1.15×. `open_many` of 64-byte packets: 240 against 783 ns per packet on Zen 3+, 760 against 2,063 ns on the Pixel | Zen 3+, Pixel 5a |
 | Small kernels for short runs: 4 and 6 blocks in the single-block layout on AVX2 (two blocks per register), 3 and 4 on NEON (one per register), whose independent chains overlap; per-engine costs and a plan computed at compile time choose the batches; opens up to 512 bytes take E(J0) from the payload batches in the default build; seal prepares wide keys and the prefix only when a batch needs them | Single packets, seal and open: 48 B 2.3–2.5× and 64 B 1.8–2.6× faster on Zen 3+, the i7-8700 and the Pixel 5a; 128 B 1.3–1.5× on x86; 256 B and up unchanged. Default-build rejection of 16–128-byte forgeries costs up to 2.6 times more | Zen 3+ (`perf`), i7-8700, Pixel 5a |
 | One GHASH call per packet up to 160 bytes of AAD and data, copied into a padded buffer, and the last partial data block hashed with the lengths block otherwise; every call ends with a reduction | With 12 bytes of AAD: 16-byte seals 7%, 64-byte 4.5% and 128-byte 2.5% fewer cycles; neutral at 256 bytes, where a 480-byte limit made the copy cost more than it saved | Zen 3+ (`perf`) |
+| `seal_many` and `open_many` in chunks of 64 requests, with the nonce prefixes of a chunk computed together (AVX2: four per call in two registers; NEON: three in three) and kept for both passes of `open_many` | Per 16-byte packet on Zen 3+: `seal_many` 549 to 415 cycles, `open_many` 733 to 422; per 64-byte packet 15% and 30% fewer. Pixel 5a: `open_many` 25% and 15% faster at 16 and 64 bytes | Zen 3+ (`perf`), Pixel 5a |
 | Seal batches reuse the fast open context, so wide keys are built once per packet instead of in every batch | NEON seal 9.55 to 9.19 µs; GCC x86 saves about 4 cycles per block in seal batches | Pixel 5a, Zen 3+ |
 
 ## Tried and dropped
@@ -201,10 +202,10 @@ Gains are per 1,400-byte packet unless stated otherwise.
 
 In order of expected value:
 
-1. **Per-packet overhead of `seal_many` and `open_many`.** For 16-byte
-   packets about 100 ns per packet on Zen 3+ goes to the prefix, three
-   GHASH calls and bookkeeping rather than keystream. `open_many` computes
-   each prefix twice, once per pass.
+1. **Per-packet overhead of `seal_many` and `open_many`.** After batching
+   the prefixes, a 16-byte packet still spends about a quarter of its 415
+   cycles on Zen 3+ outside keystream and GHASH, in copying requests into
+   lanes and the per-packet GHASH setup.
 2. **Check the automatic VBMI choice on Zen 4.** VBMI is now selected
    automatically except on the Intel CPUs that Linux excludes for
    downclocking. Zen 4 runs 512-bit instructions as two 256-bit halves, so

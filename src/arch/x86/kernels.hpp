@@ -17,6 +17,8 @@ Block ssse3_block(const Block*, Block) noexcept;
 // Prefix shared by the cached counter kernels. The counter kernels store
 // keystream if the input is null, or XOR a full tile directly with the input.
 Block prepare_prefix(const Block*, const Iv96&) noexcept;
+// prepare_prefix for count nonces, four at a time with AVX2.
+void avx2_prepare_prefixes(const Block*, const Iv96*, Block*, std::size_t) noexcept;
 void ssse3_ctr16(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*,
                  const Byte*) noexcept;
 void ssse3_prefix_ctr16(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*,
