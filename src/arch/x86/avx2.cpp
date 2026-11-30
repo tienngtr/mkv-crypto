@@ -24,7 +24,7 @@ struct WideTables {
     }
 };
 
-alignas(32) constexpr WideTables wide{};
+alignas(32) constexpr WideTables wide_tables{};
 
 MKV_INLINE __m256i load32(const Byte* p) {
     return _mm256_load_si256(reinterpret_cast<const __m256i*>(p));
@@ -38,9 +38,10 @@ struct Box {
     __m256i log1, log13, exp1, exp11_high, inverse, inverse_high, reduction;
 
     MKV_INLINE Box()
-        : log1(load32(wide.log1)), log13(load32(wide.log13)), exp1(load32(wide.exp1)),
-          exp11_high(load32(wide.exp11_high)), inverse(load32(wide.inverse)),
-          inverse_high(load32(wide.inverse_high)), reduction(_mm256_set1_epi8(0x2b)) {
+        : log1(load32(wide_tables.log1)), log13(load32(wide_tables.log13)),
+          exp1(load32(wide_tables.exp1)), exp11_high(load32(wide_tables.exp11_high)),
+          inverse(load32(wide_tables.inverse)), inverse_high(load32(wide_tables.inverse_high)),
+          reduction(_mm256_set1_epi8(0x2b)) {
 #ifdef MKV_GNU_COMPATIBLE
         asm(""
             : "+x"(log1), "+x"(log13), "+x"(exp1), "+x"(exp11_high), "+x"(inverse),

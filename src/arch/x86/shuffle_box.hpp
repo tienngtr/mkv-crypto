@@ -30,7 +30,8 @@ inline typename Ops::Vector substitute(typename Ops::Vector x) noexcept {
     const auto result = low | Ops::shl4(high);
     if constexpr (Canonical)
         return result ^ Ops::byte(1);
-    return result;
+    else
+        return result;
 }
 
 } // namespace mkv::detail

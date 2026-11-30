@@ -259,7 +259,7 @@ MKV_INLINE void prefix_rounds(const Ops& ops, const WideKey* keys,
         for (unsigned i = 12; i < 16; ++i)
             state[i] = prefix(i);
         mix_words_keyed<Ops>(state, keys + 64);
-#pragma GCC unroll 1
+        MKV_NO_LOOP_UNROLL
         for (unsigned round = 4; round < 18; round += 2) {
             round_pairs<Ops, true>(ops, state, keys + 16 * round);
             mix_words_keyed<Ops>(state, keys + 16 * (round + 2));
@@ -272,7 +272,7 @@ MKV_INLINE void prefix_rounds(const Ops& ops, const WideKey* keys,
         for (unsigned i = 12; i < 16; ++i)
             state[i] = prefix(i);
         mix_words<Ops>(state);
-#pragma GCC unroll 1
+        MKV_NO_LOOP_UNROLL
         for (unsigned round = 4; round < 18; round += 2) {
             round_pairs<Ops>(ops, state, keys + 16 * round);
             mix_words<Ops>(state);

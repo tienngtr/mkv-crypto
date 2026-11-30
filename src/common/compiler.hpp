@@ -33,6 +33,13 @@
 #define MKV_UNROLL
 #endif
 
+// Keeps the next loop rolled with GCC and Clang.
+#ifdef MKV_GNU_COMPATIBLE
+#define MKV_NO_LOOP_UNROLL _Pragma("GCC unroll 1")
+#else
+#define MKV_NO_LOOP_UNROLL
+#endif
+
 namespace mkv::detail {
 
 // Returns x unchanged while hiding its value from the optimizer, so that
