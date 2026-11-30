@@ -55,6 +55,7 @@ block layout needs its own kernel entry points in each architecture.
 | Implementation | Minimum hardware | Details |
 |---|---|---|
 | `Cipher::portable`, `Ghash::portable` | Any target | Bitsliced GF(16) S-box arithmetic on 32-bit words, with a two-block CTR batch on 64-bit words, and two-limb bit-serial GHASH |
+| `Ghash::portable_mul` | Any target; opt-in | GHASH with 64-bit integer multiplications on operands split into every fourth bit (after BearSSL's `ghash_ctmul64`): six multiplications of 16 products per block, bit reversal for the high halves. Never chosen automatically, because it is constant-time only where MUL takes the same time for every operand |
 | `Cipher::x86_ssse3` | SSSE3 | Single-block and 16-block cached CTR kernels with register shuffles |
 | `Cipher::x86_avx2` | SSSE3, AVX2, OS support for YMM state | 32-block cached CTR kernel, with 4- and 6-block kernels for short runs and SSSE3 single blocks for tails |
 | `Cipher::x86_gfni` | SSSE3, AVX2, GFNI, OS support for YMM state | 32-block cached CTR using GFNI for the S-box and the LFSR step |
@@ -117,7 +118,11 @@ All backends use one caller thread. To enable fast rejection, see
 The MKV-128 paths use fixed-work arithmetic or register shuffles. Secret values
 select bytes within registers and never address tables in memory. GHASH
 uses fixed-work masks or carryless multiplication. Tag verification checks
-all 16 bytes before branching on authentication success. The portable
+all 16 bytes before branching on authentication success.
+`Ghash::portable_mul` assumes that 64-bit integer multiplication takes the
+same time for all operands. That holds on mainstream x86-64 and AArch64 cores
+and on RISC-V cores with Zkt, but not on every core, so only callers who
+know their target select it. The portable
 cipher uses only AND, OR, XOR, subtraction and shifts or rotations by
 constants, with no comparisons. The portable GHASH
 relies on `value_barrier` in `src/common/compiler.hpp` to keep compilers from

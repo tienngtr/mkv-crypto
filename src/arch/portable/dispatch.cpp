@@ -8,7 +8,7 @@ namespace mkv::detail::arch {
 namespace {
 
 constexpr std::array cipher_list{backend::Cipher::portable};
-constexpr std::array ghash_list{backend::Ghash::portable};
+constexpr std::array ghash_list{backend::Ghash::portable, backend::Ghash::portable_mul};
 
 } // namespace
 

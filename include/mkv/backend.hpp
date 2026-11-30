@@ -29,6 +29,11 @@ enum class Cipher : std::uint8_t {
 enum class Ghash : std::uint8_t {
     automatic,
     portable,
+    // Portable, with integer multiplications: faster on 64-bit targets
+    // without carryless multiplication, but constant-time only where 64-bit
+    // MUL takes the same time for every operand (on RISC-V, guaranteed by
+    // Zkt). Never chosen automatically.
+    portable_mul,
     x86_pclmul,
     x86_vpclmul,
     arm64_pmull,

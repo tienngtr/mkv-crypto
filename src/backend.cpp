@@ -11,7 +11,8 @@ bool available(Cipher cipher) noexcept {
 }
 
 bool available(Ghash ghash) noexcept {
-    return ghash == Ghash::automatic || ghash == Ghash::portable || detail::arch::supported(ghash);
+    return ghash == Ghash::automatic || ghash == Ghash::portable || ghash == Ghash::portable_mul ||
+           detail::arch::supported(ghash);
 }
 
 std::string_view name(Cipher cipher) noexcept {
@@ -44,6 +45,8 @@ std::string_view name(Ghash ghash) noexcept {
         return "automatic";
     case portable:
         return "portable";
+    case portable_mul:
+        return "portable-mul";
     case x86_pclmul:
         return "x86-pclmul";
     case x86_vpclmul:

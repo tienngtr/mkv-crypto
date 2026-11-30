@@ -21,7 +21,7 @@ using backend::Cipher;
 using backend::Ghash;
 
 constexpr std::array cipher_list{Cipher::portable, Cipher::arm64_neon, Cipher::arm64_neon_sha3};
-constexpr std::array ghash_list{Ghash::portable, Ghash::arm64_pmull};
+constexpr std::array ghash_list{Ghash::portable, Ghash::portable_mul, Ghash::arm64_pmull};
 
 bool has_pmull() noexcept {
 #if defined(__linux__)

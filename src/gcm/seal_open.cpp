@@ -186,9 +186,16 @@ void initialize(State& state, const Key256& key, backend::Cipher cipher,
 void setup_ghash(State& state) noexcept {
     state.powers = {};
     state.powers[0] = state.cipher.engine.block(state.cipher.keys.data(), Block{});
-    state.ghash = state.ghash_backend == backend::Ghash::portable
-                      ? portable_ghash
-                      : arch::setup_ghash(state.ghash_backend, state.powers);
+    switch (state.ghash_backend) {
+    case backend::Ghash::portable:
+        state.ghash = portable_ghash;
+        break;
+    case backend::Ghash::portable_mul:
+        state.ghash = portable_mul_ghash;
+        break;
+    default:
+        state.ghash = arch::setup_ghash(state.ghash_backend, state.powers);
+    }
 }
 
 std::optional<Gcm::Tag> seal(const State& state, const Iv96& nonce, std::span<const Byte> plaintext,

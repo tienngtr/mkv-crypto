@@ -33,6 +33,9 @@ using Clock = std::chrono::steady_clock;
 using Operation = std::function<void(const Nonce&, const Byte*, Byte*, std::size_t, Tag&)>;
 using Aad = std::span<const Byte>;
 
+// Whether a GHASH implementation uses carryless multiplication.
+bool accelerated(Ghash ghash) { return ghash != Ghash::portable && ghash != Ghash::portable_mul; }
+
 constexpr auto usage =
     "usage: mkv_bench [--packet [--size BYTES] [--cipher NAME]... [--hash NAME]] [seed]";
 
@@ -86,7 +89,7 @@ PacketBackends parse_packet_backends(int& argument, int argc, char** argv) {
     if (backends.ciphers.empty())
         backends.ciphers.push_back(Gcm(Key{}).cipher());
     if (backends.hash == Ghash::automatic && std::ranges::none_of(backend::ghashes(), [](Ghash g) {
-            return g != Ghash::portable && backend::available(g);
+            return accelerated(g) && backend::available(g);
         }))
         throw std::invalid_argument("no accelerated GHASH is available; select a --hash backend");
     return backends;
@@ -271,7 +274,7 @@ void run_case(std::size_t size, Work work, Aad aad, const PacketBackends* packet
             if (!backend::available(hash))
                 continue;
             if (packet &&
-                (packet->hash == Ghash::automatic ? hash == Ghash::portable : hash != packet->hash))
+                (packet->hash == Ghash::automatic ? !accelerated(hash) : hash != packet->hash))
                 continue;
             candidates.push_back(mkv_candidate(key, aad, cipher, hash, work));
         }

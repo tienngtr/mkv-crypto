@@ -17,7 +17,8 @@ using backend::Ghash;
 
 constexpr std::array cipher_list{Cipher::portable, Cipher::x86_ssse3, Cipher::x86_avx2,
                                  Cipher::x86_gfni, Cipher::x86_avx512_vbmi};
-constexpr std::array ghash_list{Ghash::portable, Ghash::x86_pclmul, Ghash::x86_vpclmul};
+constexpr std::array ghash_list{Ghash::portable, Ghash::portable_mul, Ghash::x86_pclmul,
+                                Ghash::x86_vpclmul};
 
 // Batches and plans, with costs in cycles per call: perf on Zen 3+ for
 // SSSE3 and AVX2, and llvm-mca's Granite Rapids model for GFNI and AVX-512
