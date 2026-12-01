@@ -3,9 +3,22 @@
 #include <mkv/gmac.hpp>
 #include <mkv/raw/ctr.hpp>
 #include <mkv/raw/ecb.hpp>
+#include <mkv/raw/xts.hpp>
 
 #include <array>
 #include <span>
+
+namespace {
+
+bool xts_round_trip(std::span<mkv::Byte> buffer) {
+    mkv::raw::Xts::Key key{};
+    key[32] = 1;
+    const auto xts = mkv::raw::Xts::create(key);
+    const auto tweak = mkv::raw::Xts::data_unit_tweak(3);
+    return xts && xts->encrypt_in_place(tweak, buffer) && xts->decrypt_in_place(tweak, buffer);
+}
+
+} // namespace
 
 bool mkv_round_trip() {
     const mkv::Gcm gcm(mkv::Key256{});
@@ -22,5 +35,6 @@ bool mkv_round_trip() {
            ctr.apply_keystream_in_place(nonce, 0, buffer) &&
            ctr.apply_keystream_in_place(nonce, 0, buffer) && buffer == original &&
            ecb.encrypt_in_place(std::span(buffer).first(544)) &&
-           ecb.decrypt_in_place(std::span(buffer).first(544)) && buffer == original;
+           ecb.decrypt_in_place(std::span(buffer).first(544)) && buffer == original &&
+           xts_round_trip(buffer) && buffer == original;
 }

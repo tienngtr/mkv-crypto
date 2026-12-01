@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Microbenchmarks of single operations with nanobench: key setup, seal, open
 // and rejection per packet size, seal_many and open_many per packet, and GMAC,
-// raw CTR and ECB over the same cipher per message size. On
+// raw CTR, ECB and XTS over the same cipher per message size. On
 // Linux, nanobench also reports cycles and instructions per operation where
 // perf events are allowed. --json FILE writes the results for
 // bench/compare_micro.py, which compares two builds.
@@ -10,6 +10,7 @@
 #include <mkv/gmac.hpp>
 #include <mkv/raw/ctr.hpp>
 #include <mkv/raw/ecb.hpp>
+#include <mkv/raw/xts.hpp>
 
 #include <nanobench.h>
 
@@ -97,12 +98,16 @@ void run_many(nb::Bench& bench, const Gcm& gcm, std::size_t size) {
     bench.run(label("open_many", size), [&] { nb::doNotOptimizeAway(gcm.open_many(opens)); });
 }
 
-// GMAC of the message and raw CTR over it, with the cipher and GHASH of gcm.
+// GMAC, raw CTR, ECB and XTS of the message, with the cipher and GHASH of gcm.
 void run_other_modes(nb::Bench& bench, const Key256& key, const Gcm& gcm, std::size_t size) {
     std::vector<Byte> input(size, 7), output(size);
     const auto gmac = *Gmac::create(key, gcm.cipher(), gcm.ghash());
     const auto ctr = *raw::Ctr::create(key, gcm.cipher());
     const auto ecb = *raw::Ecb::create(key, gcm.cipher());
+    raw::Xts::Key xts_key;
+    for (unsigned i = 0; i < xts_key.size(); ++i)
+        xts_key[i] = static_cast<Byte>(i + 1);
+    const auto xts = *raw::Xts::create(xts_key, gcm.cipher());
     Gmac::Nonce nonce{};
     std::uint32_t count = 0;
     use_unit(bench, "message", 1);
@@ -119,6 +124,13 @@ void run_other_modes(nb::Bench& bench, const Key256& key, const Gcm& gcm, std::s
     const auto out = std::span(output).first(blocks.size());
     bench.run(label("ecb encrypt", size), [&] { nb::doNotOptimizeAway(ecb.encrypt(blocks, out)); });
     bench.run(label("ecb decrypt", size), [&] { nb::doNotOptimizeAway(ecb.decrypt(blocks, out)); });
+    // XTS of the whole message, with ciphertext stealing for 1,400 bytes.
+    bench.run(label("xts encrypt", size), [&] {
+        nb::doNotOptimizeAway(xts.encrypt(raw::Xts::data_unit_tweak(++count), input, output));
+    });
+    bench.run(label("xts decrypt", size), [&] {
+        nb::doNotOptimizeAway(xts.decrypt(raw::Xts::data_unit_tweak(++count), input, output));
+    });
 }
 
 } // namespace

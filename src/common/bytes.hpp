@@ -38,6 +38,14 @@ inline bool same_or_disjoint(std::span<const Byte> in, std::span<const Byte> out
            !before(out.data(), in.data() + in.size());
 }
 
+// Compares two equally long byte strings in constant time.
+inline bool equal_in_constant_time(std::span<const Byte> a, std::span<const Byte> b) noexcept {
+    unsigned difference = 0;
+    for (std::size_t i = 0; i < a.size(); ++i)
+        difference |= a[i] ^ b[i];
+    return value_barrier(difference) == 0;
+}
+
 // Compares two tags in constant time.
 inline bool tags_equal(const Block& expected, const Block& received) noexcept {
     unsigned difference = 0;

@@ -10,8 +10,8 @@ of operation over time.
 ## Current status
 
 The supported modes are GCM and GMAC over MKV-128 with a 256-bit key, a
-96-bit nonce and a 128-bit tag, and unauthenticated CTR with the same
-counter blocks as GCM and ECB. Optimized implementations exist for x86-64 and
+96-bit nonce and a 128-bit tag, and the unauthenticated modes CTR, with
+the same counter blocks as GCM, ECB and XTS. Optimized implementations exist for x86-64 and
 AArch64, selected at runtime, and for WebAssembly with SIMD128, selected at
 build time. Other targets use portable C++ code.
 Other modes and optimized implementations for more architectures are planned
@@ -23,8 +23,8 @@ hardware requirements and implementation details.
 Use CMake 3.20 or later and a C++20 compiler. x86-64 Linux with GCC or Clang
 is the primary tested platform, and the AArch64 code is also tested on two
 Android phones. Each mode has a header: `<mkv/gcm.hpp>`, `<mkv/gmac.hpp>`,
-`<mkv/raw/ctr.hpp>` and `<mkv/raw/ecb.hpp>`. Both integration methods provide the `mkv::crypto`
-static library target, which can also be linked into a shared library.
+`<mkv/raw/ctr.hpp>`, `<mkv/raw/ecb.hpp>` and `<mkv/raw/xts.hpp>`. Both
+integration methods provide the `mkv::crypto` static library target, which can also be linked into a shared library.
 
 `add_subdirectory` compiles the sources as part of your project. For example,
 put the checkout in `third_party/mkv-crypto` and link your existing target.
@@ -134,6 +134,23 @@ decryption uses the portable inverse cipher on every machine so far.
 
 const mkv::raw::Ecb ecb(key);
 if (!ecb.encrypt_in_place(blocks) || !ecb.decrypt_in_place(blocks))
+    fail();
+```
+
+XTS (IEEE 1619) encrypts storage in fixed data units, such as disk
+sectors, to the same size, with a 64-byte key: the data key followed by
+the tweak key. Each unit takes a tweak, usually its number. Units of 16
+bytes to 2^20 blocks are accepted, and those that are not a multiple of 16
+bytes use ciphertext stealing. XTS shows which 16-byte blocks of a unit
+changed between writes and lets an attacker restore older blocks
+undetected. Since a constructor could not report a key whose halves are
+equal, which NIST SP 800-38E forbids, XTS has only `create`.
+
+```cpp
+#include <mkv/raw/xts.hpp>
+
+const auto xts = mkv::raw::Xts::create(key);
+if (!xts || !xts->encrypt_in_place(mkv::raw::Xts::data_unit_tweak(sector), data))
     fail();
 ```
 

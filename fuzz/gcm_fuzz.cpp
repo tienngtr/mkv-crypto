@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Differential fuzzer for GCM, GMAC, raw CTR and ECB. Every available
+// Differential fuzzer for GCM, GMAC, raw CTR, ECB and XTS. Every available
 // implementation must produce the portable ciphertext and tag, open its own
 // output, and reject a forgery without writing plaintext. The message is
 // also split into packets for seal_many and open_many, which must match
@@ -8,7 +8,9 @@
 // portable keystream, or be rejected exactly when it would pass counter
 // 2^32 - 1. ECB of the message's whole blocks must match the portable
 // cipher and decrypt back, and portable ECB of GCM's counter blocks must
-// give GCM's keystream.
+// give GCM's keystream. XTS of the message, with a second key half derived
+// from the key and nonce, must match XTS built from portable ECB, decrypt
+// back, and be rejected for messages under a block or equal key halves.
 //
 // Input layout: 32-byte key, 12-byte nonce, then bytes choosing the AAD
 // length, the message length (up to 4,200), the buffer alignment and the
@@ -25,6 +27,7 @@
 #include <mkv/gmac.hpp>
 #include <mkv/raw/ctr.hpp>
 #include <mkv/raw/ecb.hpp>
+#include <mkv/raw/xts.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -210,6 +213,64 @@ void check_ecb(const raw::Ecb& ecb, const Input& in, std::span<const Byte> expec
     }
 }
 
+// x times an XTS tweak, in IEEE 1619's little-endian byte order.
+void times_x(Block& tweak) {
+    const bool carry = tweak[15] & 0x80;
+    for (unsigned i = 15; i > 0; --i)
+        tweak[i] = static_cast<Byte>(tweak[i] << 1 | tweak[i - 1] >> 7);
+    tweak[0] = static_cast<Byte>(tweak[0] << 1 ^ (carry ? 0x87 : 0));
+}
+
+// XTS encryption from its definition, one portable ECB block at a time.
+std::vector<Byte> reference_xts(const raw::Xts::Key& key, const raw::Xts::Tweak& tweak,
+                                std::span<const Byte> in) {
+    Key256 data_key, tweak_key;
+    std::memcpy(data_key.data(), key.data(), 32);
+    std::memcpy(tweak_key.data(), key.data() + 32, 32);
+    const auto data = raw::Ecb::create(data_key, backend::Cipher::portable);
+    const auto tweak_cipher = raw::Ecb::create(tweak_key, backend::Cipher::portable);
+    require(data && tweak_cipher);
+    Block t;
+    require(tweak_cipher->encrypt(tweak, t));
+    std::vector<Byte> out(in.size());
+    const auto one = [&](const Block& with, const Byte* from, Byte* to) {
+        Block x;
+        for (unsigned i = 0; i < 16; ++i)
+            x[i] = from[i] ^ with[i];
+        require(data->encrypt_in_place(x));
+        for (unsigned i = 0; i < 16; ++i)
+            to[i] = x[i] ^ with[i];
+    };
+    const auto whole = in.size() / 16, partial = in.size() % 16;
+    for (std::size_t j = 0; j + (partial ? 1 : 0) < whole; ++j, times_x(t))
+        one(t, &in[16 * j], &out[16 * j]);
+    if (partial) {
+        const auto last = 16 * (whole - 1);
+        Block stolen, padded;
+        one(t, &in[last], stolen.data());
+        times_x(t);
+        std::memcpy(padded.data(), &in[last + 16], partial);
+        std::memcpy(padded.data() + partial, stolen.data() + partial, 16 - partial);
+        std::memcpy(&out[last + 16], stolen.data(), partial);
+        one(t, padded.data(), &out[last]);
+    }
+    return out;
+}
+
+void check_xts(const raw::Xts& xts, const Input& in, const raw::Xts::Tweak& tweak,
+               std::span<const Byte> expected) {
+    std::vector<Byte> out(in.message.size(), 0x5a);
+    if (expected.empty()) {
+        require(!xts.encrypt(tweak, in.message, out) && !xts.decrypt(tweak, in.message, out));
+        require(std::all_of(out.begin(), out.end(), [](Byte x) { return x == 0x5a; }));
+        return;
+    }
+    require(xts.encrypt(tweak, in.message, out));
+    require(std::ranges::equal(out, expected));
+    require(xts.decrypt_in_place(tweak, out));
+    require(std::ranges::equal(out, in.message));
+}
+
 template <class Backend> bool available(std::span<const Backend> list, std::string_view wanted) {
     return std::ranges::any_of(list, [&](Backend candidate) {
         return backend::name(candidate) == wanted && backend::available(candidate);
@@ -307,5 +368,29 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     for (auto cipher : backend::ciphers())
         if (backend::available(cipher))
             check_ecb(*raw::Ecb::create(in.key, cipher), in, ecb_expected);
+
+    // XTS with the tweak key derived from the key and nonce, which equals
+    // the data key for a nonce of twelve 0x5c bytes.
+    raw::Xts::Key xts_key;
+    raw::Xts::Tweak tweak{};
+    for (unsigned i = 0; i < 32; ++i) {
+        xts_key[i] = in.key[i];
+        xts_key[32 + i] = static_cast<Byte>(in.key[i] ^ in.nonce[i % 12] ^ 0x5c);
+    }
+    std::memcpy(tweak.data(), in.nonce.data(), 12);
+    tweak[12] = static_cast<Byte>(in.forged_bit);
+    tweak[13] = static_cast<Byte>(in.forged_bit >> 8);
+    const bool equal_halves =
+        std::all_of(in.nonce.begin(), in.nonce.end(), [](Byte x) { return x == 0x5c; });
+    require(raw::Xts::create(xts_key).has_value() != equal_halves);
+    if (!equal_halves) {
+        const auto xts_expected = in.message.size() >= raw::Xts::min_data_unit
+                                      ? reference_xts(xts_key, tweak, in.message)
+                                      : std::vector<Byte>();
+        check_xts(*raw::Xts::create(xts_key), in, tweak, xts_expected);
+        for (auto cipher : backend::ciphers())
+            if (backend::available(cipher))
+                check_xts(*raw::Xts::create(xts_key, cipher), in, tweak, xts_expected);
+    }
     return 0;
 }

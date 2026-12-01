@@ -334,9 +334,15 @@ In order of expected value:
    (`ecb encrypt 1400 B` in `mkv_microbench`) takes 45,900 cycles to
    encrypt with `x86-avx2` (SSSE3 single blocks, 528 per block), 6.7 times
    CTR's 6,840 for 88 blocks, and 88,000 to decrypt with the portable
-   batch of four (1,010 per block). The SIMD CTR kernels need entry points
-   that take arbitrary input blocks, and every architecture an inverse
-   S-box and the inverse LFSR steps.
+   batch of four (1,010 per block). XTS of 1,400 bytes takes 49,700
+   cycles to encrypt and 95,800 to decrypt: 88 blocks with ciphertext
+   stealing and the tweak block, and about 30 cycles per block for the
+   tweaks, which XTS doubles on two 64-bit words (the byte-wise doubling
+   cost 60) and XORs in separate passes around batches of up to 64 blocks.
+   The SIMD CTR kernels need entry points that take arbitrary input
+   blocks, and every architecture an inverse S-box and the inverse LFSR
+   steps. With them, the tweak passes would be worth fusing into the
+   kernels' loads and stores.
 2. **A SIMD128 GHASH.** One with `i64x2.extmul_low_i32x4_u` (32-bit
    products, four bit classes) needs more instructions per block than
    `portable-mul` by estimate and was not tried.

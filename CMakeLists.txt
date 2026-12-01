@@ -44,7 +44,8 @@ add_library(mkv_crypto STATIC
   src/mkv128/key_schedule.cpp
   src/mkv128/portable.cpp
   src/raw/ctr.cpp
-  src/raw/ecb.cpp)
+  src/raw/ecb.cpp
+  src/raw/xts.cpp)
 add_library(mkv::crypto ALIAS mkv_crypto)
 target_include_directories(mkv_crypto PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")
@@ -174,6 +175,7 @@ if(mkv_build_tests)
     tests/gcm_aes_test.cpp
     tests/ctr_test.cpp
     tests/ecb_test.cpp
+    tests/xts_test.cpp
     tests/gcm_test.cpp
     tests/gmac_test.cpp
     tests/mkv128_test.cpp)
