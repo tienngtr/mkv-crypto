@@ -171,7 +171,7 @@ is:
 | AArch64 NEON with SHA3 | Armv9 phones whose cores include the cryptographic extension (Cortex-A510, A710, X2 and later), Apple M1 and later, AWS Graviton 3 and later | Main Arm tuning target; measured on Cortex-X925, X4 and A720 cores |
 | AArch64 NEON | Older 64-bit Arm phones (Cortex-A76 and A55 class), Graviton 2, Raspberry Pi 4 and 5 | Measured on Cortex-A76 class big and Cortex-A55 little cores; shares the SHA3 kernels' source |
 | WebAssembly SIMD128 | Every current browser and Node.js; chosen when building with Emscripten | The NEON kernels on swizzle; measured under V8 (Node.js 26) and SpiderMonkey (Firefox 160) on Zen 3+ |
-| Portable | Everything else: 64-bit RISC-V such as RV64IMAC, s390x, 32-bit Arm and x86, Windows on Arm64, WebAssembly built without SIMD128 | Tuned for 64-bit cores without SIMD; measured on a SiFive U74 (VisionFive 2) with RV64GC builds, whose integer code matches RV64IMAC |
+| Portable | Everything else: 64-bit RISC-V such as RV64IMAC, s390x, 32-bit Arm and x86, Windows on Arm64, WebAssembly built without SIMD128 | Tuned for 64-bit cores without SIMD; measured on a SiFive U74 (VisionFive 2) with RV64GC builds, whose integer code matches RV64IMAC. Building for Zba and Zbb (`-march=rv64gc_zba_zbb`), which the U74 has, takes ECB of 87 blocks from 140,800 to 129,600 ns to encrypt and from 143,100 to 128,300 to decrypt, and XTS of 4,096 bytes from 411,500 to 369,200 ns, with GCC and no code change: the rotations and and-not of the bitsliced S-box become single instructions |
 
 Make scheduling changes in [`prefix_planes.hpp`](../../src/arch/prefix_planes.hpp),
 which the AVX2, GFNI, VBMI and NEON kernels share, rather than in one
