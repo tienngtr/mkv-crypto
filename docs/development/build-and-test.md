@@ -52,8 +52,9 @@ build/mkv_tests --gtest_filter='Gcm.*'
 | File | Covers |
 |---|---|
 | `tests/mkv128_test.cpp` | MKV-128 key schedule and block function against TCVN 14263:2024 |
-| `tests/gcm_aes_test.cpp` | The GCM code with AES engines against NIST CAVP AES-GCM vectors |
+| `tests/gcm_aes_test.cpp` | The GCM and GMAC code with AES engines against NIST CAVP and Wycheproof AES-GCM vectors |
 | `tests/gcm_test.cpp` | MKV-128-GCM fixtures, rejection, argument checks and agreement with the portable implementation |
+| `tests/gmac_test.cpp` | MKV-128-GMAC agreement with GCM, verification and implementation selection |
 | `tests/backend_test.cpp` | Implementation lists, availability and selection |
 | `tests/arch/<arch>_test.cpp` | Architecture kernels, compiled only for that architecture |
 | `tests/support.hpp` | Shared helpers, including iteration over every available implementation |

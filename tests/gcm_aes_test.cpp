@@ -244,6 +244,36 @@ TEST(GcmAes, MatchesNistVectors) { expect_vectors(aes_gcm_vectors); }
 
 TEST(GcmAes, MatchesWycheproofVectors) { expect_vectors(wycheproof_aes_gcm_vectors); }
 
+// GMAC is GCM without plaintext, so the vectors with an empty plaintext are
+// GMAC vectors.
+void expect_gmac_vectors(std::span<const AesGcmVector> vectors) {
+    unsigned checked = 0;
+    for (const auto& vector : vectors) {
+        if (*vector.plaintext || !vector.valid)
+            continue;
+        std::array<Byte, 32> key_bytes;
+        static std::array<Byte, wycheproof_max_aad> aad;
+        const auto key = hex(vector.key, key_bytes);
+        const auto nonce = hex_array<12>(vector.iv);
+        const auto data = hex(vector.aad, aad);
+        const auto tag = hex_array<16>(vector.tag);
+        for_each_configuration([&](Layout layout, Ghash ghash, const char* label) {
+            const auto state = aes_state(key, layout, ghash);
+            ASSERT_TRUE(state.has_value()) << vector.name;
+            EXPECT_EQ(detail::gcm::gmac(*state, nonce, data), tag)
+                << vector.name << ", " << label << ": GMAC tag";
+        });
+        ++checked;
+    }
+    EXPECT_GT(checked, 0u) << "no vectors without plaintext";
+}
+
+TEST(GcmAes, GmacMatchesNistVectorsWithoutPlaintext) { expect_gmac_vectors(aes_gcm_vectors); }
+
+TEST(GcmAes, GmacMatchesWycheproofVectorsWithoutPlaintext) {
+    expect_gmac_vectors(wycheproof_aes_gcm_vectors);
+}
+
 // Longer records cross many batches of each width. Every layout must agree
 // with the block-only engine, which the vectors above check directly.
 TEST(GcmAes, BatchedEnginesMatchBlockEngineOnLongRecords) {

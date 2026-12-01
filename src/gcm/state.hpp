@@ -50,6 +50,10 @@ std::optional<Gcm::Tag> seal(const State&, const Iv96& nonce, std::span<const By
 bool open(const State&, const Iv96& nonce, std::span<const Byte> ciphertext,
           std::span<Byte> plaintext, const Gcm::Tag& tag, std::span<const Byte> aad) noexcept;
 
+// The GMAC tag of data, which is GCM's tag of an empty plaintext with data
+// as AAD.
+Block gmac(const State&, const Iv96& nonce, std::span<const Byte> data) noexcept;
+
 // Gcm::seal_many and Gcm::open_many.
 std::size_t seal_many(const State&, std::span<Gcm::SealRequest>) noexcept;
 std::size_t open_many(const State&, std::span<Gcm::OpenRequest>) noexcept;

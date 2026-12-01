@@ -9,8 +9,8 @@ of operation over time.
 
 ## Current status
 
-The first supported mode is GCM over MKV-128 with a 256-bit key, a 96-bit
-nonce and a 128-bit tag. Optimized implementations exist for x86-64 and
+The supported modes are GCM and GMAC over MKV-128 with a 256-bit key, a
+96-bit nonce and a 128-bit tag. Optimized implementations exist for x86-64 and
 AArch64, selected at runtime, and for WebAssembly with SIMD128, selected at
 build time. Other targets use portable C++ code.
 Other modes and optimized implementations for more architectures are planned
@@ -21,7 +21,7 @@ hardware requirements and implementation details.
 
 Use CMake 3.20 or later and a C++20 compiler. x86-64 Linux with GCC or Clang
 is the primary tested platform, and the AArch64 code is also tested on two
-Android phones. The GCM API is in `<mkv/gcm.hpp>`. Both
+Android phones. Each mode has a header: `<mkv/gcm.hpp>` and `<mkv/gmac.hpp>`. Both
 integration methods provide the `mkv::crypto` static library target, which
 can also be linked into a shared library.
 
@@ -95,9 +95,23 @@ for (std::size_t i = 0; i < requests.size(); ++i)
         drop(packets[i]);
 ```
 
+To authenticate data without encrypting it, use GMAC. Its tag equals the
+GCM tag of an empty plaintext with the data as AAD, and it needs a unique
+nonce per tag just like GCM.
+
+```cpp
+#include <mkv/gmac.hpp>
+
+const mkv::Gmac gmac(key);
+mkv::Gmac::Tag tag = gmac.compute(nonce, message);
+if (!gmac.verify(nonce, message, tag))
+    reject();
+```
+
 To select a specific implementation, for example in tests and benchmarks,
-include `<mkv/backend.hpp>` and call `mkv::Gcm::create(key, cipher, ghash)`.
-It returns `std::nullopt` when the requested implementation is unavailable.
+include `<mkv/backend.hpp>` and call the mode's `create`, such as
+`mkv::Gcm::create(key, cipher, ghash)`. It returns `std::nullopt` when the
+requested implementation is unavailable.
 
 This is experimental cryptographic software and has had no independent
 security audit.

@@ -38,6 +38,7 @@ add_library(mkv_crypto STATIC
   src/engine/setup.cpp
   src/gcm/gcm.cpp
   src/gcm/ghash_portable.cpp
+  src/gcm/gmac.cpp
   src/gcm/many.cpp
   src/gcm/seal_open.cpp
   src/mkv128/key_schedule.cpp
@@ -170,6 +171,7 @@ if(mkv_build_tests)
     tests/backend_test.cpp
     tests/gcm_aes_test.cpp
     tests/gcm_test.cpp
+    tests/gmac_test.cpp
     tests/mkv128_test.cpp)
   if(mkv_arch STREQUAL "x86")
     target_sources(mkv_tests PRIVATE tests/arch/x86_test.cpp)

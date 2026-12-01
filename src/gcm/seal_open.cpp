@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Sealing and opening one packet.
+// Sealing and opening one packet, and GMAC.
 #include "arch/dispatch.hpp"
 #include "common/bytes.hpp"
 #include "engine/ctr.hpp"
@@ -205,6 +205,10 @@ std::optional<Gcm::Tag> seal(const State& state, const Iv96& nonce, std::span<co
     Block mask;
     ctr(state.cipher, {nonce, payload_counter}, ciphertext, plaintext.data(), &mask);
     return xor_block(authenticate(state, aad, ciphertext), mask);
+}
+
+Block gmac(const State& state, const Iv96& nonce, std::span<const Byte> data) noexcept {
+    return xor_block(authenticate(state, data, {}), tag_mask(state, nonce));
 }
 
 bool open(const State& state, const Iv96& nonce, std::span<const Byte> ciphertext,
