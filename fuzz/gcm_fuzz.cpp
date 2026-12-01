@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: MIT
-// Differential fuzzer for GCM. Every available implementation must produce
-// the portable ciphertext and tag, open its own output, and reject a forgery
-// without writing plaintext. The message is also split into packets for
-// seal_many and open_many, which must match separate calls.
+// Differential fuzzer for GCM, GMAC and raw CTR. Every available
+// implementation must produce the portable ciphertext and tag, open its own
+// output, and reject a forgery without writing plaintext. The message is
+// also split into packets for seal_many and open_many, which must match
+// separate calls. GMAC of the message must match GCM's tag with the message
+// as AAD, and CTR from a start counter chosen by the input must match the
+// portable keystream, or be rejected exactly when it would pass counter
+// 2^32 - 1.
 //
 // Input layout: 32-byte key, 12-byte nonce, then bytes choosing the AAD
 // length, the message length (up to 4,200), the buffer alignment and the
@@ -16,6 +20,8 @@
 
 #include <mkv/backend.hpp>
 #include <mkv/gcm.hpp>
+#include <mkv/gmac.hpp>
+#include <mkv/raw/ctr.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -140,6 +146,51 @@ void check(const Gcm& gcm, const Input& in, std::span<const Byte> expected,
     }
 }
 
+void check_gmac(const Gmac& gmac, const Input& in, const Gmac::Tag& expected) {
+    require(gmac.compute(in.nonce, in.message) == expected);
+    require(gmac.verify(in.nonce, in.message, expected));
+    auto forged = expected;
+    forged[in.forged_bit / 8 % 16] ^= static_cast<Byte>(1u << (in.forged_bit % 8));
+    require(!gmac.verify(in.nonce, in.message, forged));
+}
+
+// The CTR start counter: for odd forged bits, within 32 blocks either side
+// of the last start that keeps the message below 2^32, so that half of
+// those runs are rejected; otherwise the key's last four bytes.
+std::uint32_t ctr_counter(const Input& in) {
+    const std::uint64_t blocks = (in.message.size() + 15) / 16;
+    if (in.forged_bit & 1)
+        return static_cast<std::uint32_t>((std::uint64_t{1} << 32) - blocks + 32 - in.key[0] % 64);
+    return static_cast<std::uint32_t>(in.key[28] << 24 | in.key[29] << 16 | in.key[30] << 8 |
+                                      in.key[31]);
+}
+
+// expected is the portable keystream applied to the message from counter,
+// or empty if the run would pass counter 2^32 - 1.
+void check_ctr(const raw::Ctr& ctr, const Input& in, std::uint32_t counter,
+               std::span<const Byte> expected, bool valid) {
+    const auto size = in.message.size();
+    std::vector<Byte> out(size, 0x5a);
+    require(ctr.apply_keystream(in.nonce, counter, in.message, out) == valid);
+    if (!valid) {
+        require(std::all_of(out.begin(), out.end(), [](Byte x) { return x == 0x5a; }));
+        return;
+    }
+    require(std::ranges::equal(out, expected));
+
+    // In place, and as two calls split on a block boundary.
+    std::vector<Byte> buffer(in.message.begin(), in.message.end());
+    require(ctr.apply_keystream_in_place(in.nonce, counter, buffer));
+    require(std::ranges::equal(buffer, expected));
+    const auto split = std::min(size, 16 * std::size_t(in.forged_bit % 300));
+    std::fill(out.begin(), out.end(), 0x5a);
+    require(ctr.apply_keystream(in.nonce, counter, in.message.first(split),
+                                std::span(out).first(split)));
+    require(ctr.apply_keystream(in.nonce, static_cast<std::uint32_t>(counter + split / 16),
+                                in.message.subspan(split), std::span(out).subspan(split)));
+    require(std::ranges::equal(out, expected));
+}
+
 template <class Backend> bool available(std::span<const Backend> list, std::string_view wanted) {
     return std::ranges::any_of(list, [&](Backend candidate) {
         return backend::name(candidate) == wanted && backend::available(candidate);
@@ -190,5 +241,32 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             if (backend::available(cipher) && backend::available(ghash) &&
                 (cipher != backend::Cipher::portable || ghash == backend::Ghash::portable))
                 check(*Gcm::create(in.key, cipher, ghash), in, expected, *expected_tag);
+
+    // GMAC against GCM's tag of no plaintext, with the same pairs.
+    const auto expected_gmac = portable->seal(in.nonce, {}, {}, in.message);
+    require(expected_gmac.has_value());
+    check_gmac(Gmac(in.key), in, *expected_gmac);
+    for (auto cipher : backend::ciphers())
+        for (auto ghash : backend::ghashes())
+            if (backend::available(cipher) && backend::available(ghash) &&
+                (cipher != backend::Cipher::portable || ghash == backend::Ghash::portable))
+                check_gmac(*Gmac::create(in.key, cipher, ghash), in, *expected_gmac);
+
+    // CTR: GCM's payload is CTR from counter 2, which fixes the portable
+    // keystream; every cipher must match it from the chosen counter.
+    const auto reference = raw::Ctr::create(in.key, backend::Cipher::portable);
+    require(reference.has_value());
+    std::vector<Byte> keystream(in.message.size());
+    require(reference->apply_keystream(in.nonce, 2, in.message, keystream));
+    require(keystream == expected);
+    const auto counter = ctr_counter(in);
+    const auto blocks = (std::uint64_t{in.message.size()} + 15) / 16;
+    const bool valid = blocks <= (std::uint64_t{1} << 32) - counter;
+    if (valid)
+        require(reference->apply_keystream(in.nonce, counter, in.message, keystream));
+    check_ctr(raw::Ctr(in.key), in, counter, keystream, valid);
+    for (auto cipher : backend::ciphers())
+        if (backend::available(cipher))
+            check_ctr(*raw::Ctr::create(in.key, cipher), in, counter, keystream, valid);
     return 0;
 }

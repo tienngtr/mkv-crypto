@@ -160,9 +160,14 @@ implementation available on the machine, it checks that sealing matches
 the portable implementation, that opening recovers the message, that a
 single flipped bit in the tag or ciphertext is rejected without writing
 output, that in-place calls match, and that `seal_many` and `open_many`
-match separate calls. The input chooses the key, nonce, AAD, message
-length up to 4,200 bytes and buffer alignment, so SIMD batch and tail sizes
-are reached early. Building it requires Clang, and it also instruments the
+match separate calls. It also checks that GMAC of the message matches
+GCM's tag with the message as AAD and rejects a flipped tag bit, and that
+raw CTR matches the portable keystream from a start counter chosen by the
+input, in place and split across two calls. Half of those counters lie
+within 32 blocks of the last valid start, so CTR must also reject exactly
+the runs that would pass counter 2^32 - 1. The input chooses the key,
+nonce, AAD, message length up to 4,200 bytes and buffer alignment, so SIMD
+batch and tail sizes are reached early. Building it requires Clang, and it also instruments the
 library with AddressSanitizer and UndefinedBehaviorSanitizer.
 
 ```sh
@@ -178,8 +183,7 @@ seed corpus. With `-fork`, set
 `LSAN_OPTIONS=suppressions=fuzz/lsan_suppressions.txt` to ignore a leak in
 libFuzzer's fork mode itself. Set `MKV_FUZZ_REQUIRE` to backend names separated by spaces,
 such as `"arm64-neon-sha3 arm64-pmull"`, to fail when one of them is
-unavailable instead of skipping it. Run it under Intel SDE to cover GFNI
-and AVX-512 VBMI on machines without them. A failing input is saved as
+unavailable instead of skipping it. A failing input is saved as
 `crash-*` and can be replayed by passing the file to the fuzzer.
 
 The unit test builds replay the seed corpus without libFuzzer as the
@@ -190,6 +194,12 @@ merge a longer run into it, which keeps only the inputs that add coverage:
 ```sh
 build-fuzz/mkv_fuzz_gcm -merge=1 fuzz/corpus/gcm corpus
 ```
+
+To cover GFNI and AVX-512 VBMI on machines without them, replay the
+corpus under Intel SDE by passing its directories with `-runs=0`. Fuzzing
+under SDE manages only about one input per second, so do it only when a
+SIMD kernel changes; for changes in mode code, fuzz natively until
+coverage stops growing and replay under SDE.
 
 CI fuzzes on x86-64 and AArch64 runners and keeps each architecture's
 corpus in the Actions cache, so coverage builds up across runs.
