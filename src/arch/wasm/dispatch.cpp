@@ -66,7 +66,9 @@ bool supported(Ghash) noexcept { return false; }
 
 Cipher best_cipher() noexcept { return Cipher::wasm_simd128; }
 
-Ghash best_ghash() noexcept { return Ghash::portable; }
+// Engines compile i64.mul to the host's multiplication, which takes the same
+// time for every operand on the 64-bit x86 and Arm cores that run them.
+Ghash best_ghash() noexcept { return Ghash::portable_mul; }
 
 void setup_cipher(Cipher, const Key256& key, CipherState& cipher) noexcept {
     expand(key, cipher.keys, simd128_twice);

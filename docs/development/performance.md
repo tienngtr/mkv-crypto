@@ -261,6 +261,7 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | SIMD128 single-block byte masks loaded like the tables | Single block from 220 to 163 ns; the fast open tail threshold rose from 3 to 4 blocks | Zen 3+ (V8) |
 | Relaxed SIMD as a build option (`MKV_WASM_RELAXED_SIMD`): the three log and two exp lookups, whose indices are below 16 or at least 0x80, use `i8x16.relaxed_swizzle`, which V8 compiles to PSHUFB without the saturating add that keeps indices past 15 at zero | 16-block batch 15–20% faster under V8; 1,200-byte seal 7.2 to 6.5 µs in Node.js and 7.8 to 7.2 µs in Firefox | Zen 3+ |
 | `portable-mul` in WebAssembly builds: SIMD128 for the byte swaps and bit reversals, which WebAssembly has no scalar instruction for, and no auto-vectorization, whose `i64x2.mul` V8 expands into several instructions on x86-64 | Per block 47 ns auto-vectorized and 38 ns scalar, to 34 ns; a single block from 55 to 47 ns. GCC and Clang code for x86-64 and RISC-V stayed within 1% in size | Zen 3+ (V8) |
+| `portable-mul` as the automatic GHASH in every WebAssembly build, since engines compile `i64.mul` to the host's multiplication | 1,200-byte seals with `wasm-simd128` 14.7 to 7.2 µs (V8 on Zen 3+), 34.4 to 24.2 µs (Chrome on a Pixel 5a); with the portable cipher 24.7 to 17.4 µs and 52.0 to 39.9 µs | Zen 3+ (V8), Pixel 5a (Chrome) |
 
 ## Tried and dropped
 
@@ -307,16 +308,9 @@ Gains are per 1,400-byte packet unless stated otherwise.
 
 In order of expected value:
 
-1. **GHASH in WebAssembly.** Without carryless multiplication, the default
-   bit-serial GHASH takes about two thirds of a SIMD128 packet, and
-   `portable-mul` is four times faster on x86-64 and twice as fast on the
-   Pixel 5a. Engines compile `i64.mul` to the host's multiply instruction,
-   which is constant-time on 64-bit x86 and Arm hosts, so choosing
-   `portable-mul` automatically in WebAssembly builds would make 1,200-byte
-   packets 2.0 times faster on x86-64 and 1.4 times faster on the Pixel.
-   A SIMD128 GHASH with `i64x2.extmul_low_i32x4_u` (32-bit products, four
-   bit classes) needs more instructions per block by estimate and was not
-   tried.
+1. **A SIMD128 GHASH.** One with `i64x2.extmul_low_i32x4_u` (32-bit
+   products, four bit classes) needs more instructions per block than
+   `portable-mul` by estimate and was not tried.
 2. **WebAssembly on Arm hosts and in Safari.** The SIMD128 plan costs come
    from V8 on x86-64. On AArch64 hosts, V8 compiles swizzle to one TBL, so
    the batches may cost relatively less; the Pixel 5a packet times above

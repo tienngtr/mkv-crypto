@@ -56,7 +56,7 @@ block layout needs its own kernel entry points in each architecture.
 | Implementation | Minimum hardware | Details |
 |---|---|---|
 | `Cipher::portable`, `Ghash::portable` | Any target | Bitsliced GF(16) S-box arithmetic on 32-bit words, with a two-block CTR batch on 64-bit words and a four-block batch that keeps 64 bytes in byte planes for every round, and two-limb bit-serial GHASH |
-| `Ghash::portable_mul` | Any target; opt-in | GHASH with 64-bit integer multiplications on operands split into every fourth bit (after BearSSL's `ghash_ctmul64`): six multiplications of 16 products per block, bit reversal for the high halves, and one reduction per four blocks with H^1..H^4 in the key. Never chosen automatically, because it is constant-time only where MUL takes the same time for every operand |
+| `Ghash::portable_mul` | Any target; automatic in WebAssembly builds | GHASH with 64-bit integer multiplications on operands split into every fourth bit (after BearSSL's `ghash_ctmul64`): six multiplications of 16 products per block, bit reversal for the high halves, and one reduction per four blocks with H^1..H^4 in the key. Native builds never choose it automatically, because it is constant-time only where MUL takes the same time for every operand |
 | `Cipher::x86_ssse3` | SSSE3 | Single-block and 16-block cached CTR kernels with register shuffles |
 | `Cipher::x86_avx2` | SSSE3, AVX2, OS support for YMM state | 32-block cached CTR kernel, with 4- and 6-block kernels for short runs and SSSE3 single blocks for tails |
 | `Cipher::x86_gfni` | SSSE3, AVX2, GFNI, OS support for YMM state | 32-block cached CTR using GFNI for the S-box and the LFSR step |
@@ -113,9 +113,14 @@ Emscripten builds use `src/arch/wasm/` with SIMD128 unless
 `MKV_WASM_SIMD128=OFF`. WebAssembly has no runtime feature detection: an
 engine rejects the whole module if any function uses an instruction it
 lacks, so the build decides, and every file of the library is compiled with
-SIMD128. The portable GHASH uses it only for byte swaps and bit reversals,
-which WebAssembly has no scalar instructions for. Auto-vectorization is off,
-because V8 expands the 64-bit vector multiplications it produced.
+SIMD128. `Ghash::portable_mul` uses it only for byte swaps and bit
+reversals, which WebAssembly has no scalar instructions for.
+Auto-vectorization is off, because V8 expands the 64-bit vector
+multiplications it produced. Every WebAssembly build, including those
+without SIMD128, uses `Ghash::portable_mul` by default (see
+[timing properties](#timing-properties)): 1,200-byte packets are 2.0 times
+faster than with the bit-serial GHASH under V8 on x86-64 and 1.4 times
+faster on a Pixel 5a.
 `MKV_WASM_RELAXED_SIMD=ON` adds relaxed SIMD: the S-box lookups whose
 indices are below 16 or at least 0x80 use `i8x16.relaxed_swizzle`, which
 V8 compiles to a single PSHUFB on x86-64 instead of a saturating add and a
@@ -155,9 +160,11 @@ uses fixed-work masks or carryless multiplication. Tag verification checks
 all 16 bytes before branching on authentication success.
 `Ghash::portable_mul` assumes that 64-bit integer multiplication takes the
 same time for all operands. That holds on mainstream x86-64 and AArch64 cores
-and on RISC-V cores with Zkt, but not on every core, so only callers who
-know their target select it. In WebAssembly, `i64.mul` becomes the host's
-multiplication instruction, so the same holds for engines on those cores.
+and on RISC-V cores with Zkt, but not on every core, so native builds use it
+only when the caller selects it. WebAssembly builds choose it automatically:
+engines compile `i64.mul` to the host's multiplication instruction, and
+browsers and Node.js run mainly on x86-64 and AArch64 cores. Callers that
+target engines on other hosts select `Ghash::portable`.
 The WebAssembly swizzle compiles to PSHUFB on x86-64 and TBL on AArch64, so
 its secret indices select bytes within registers there too. The portable
 cipher uses only AND, OR, XOR, subtraction and shifts or rotations by

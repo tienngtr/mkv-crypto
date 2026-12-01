@@ -31,6 +31,18 @@ TEST(Backend, AutomaticResolvesToAvailableImplementations) {
     EXPECT_TRUE(backend::available(gcm.ghash()));
 }
 
+TEST(Backend, AutomaticGhashUsesMultiplicationsOnlyInWebAssembly) {
+#ifdef __wasm__
+    constexpr auto portable = Ghash::portable_mul;
+#else
+    constexpr auto portable = Ghash::portable;
+#endif
+    const Gcm gcm(Key256{});
+    if (gcm.ghash() == Ghash::portable || gcm.ghash() == Ghash::portable_mul)
+        EXPECT_EQ(gcm.ghash(), portable)
+            << "automatic dispatch picked the wrong portable GHASH for this target";
+}
+
 TEST(Backend, CreateSucceedsExactlyForAvailableCiphers) {
     for (unsigned value = 0; value <= unsigned(Cipher::wasm_simd128); ++value) {
         const auto cipher = static_cast<Cipher>(value);
