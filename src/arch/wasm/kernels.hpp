@@ -17,6 +17,8 @@ namespace mkv::detail {
 // schedule.
 void simd128_twice(const Block*, Block*) noexcept;
 Block simd128_block(const Block*, Block) noexcept;
+// The inverse cipher on one block, with the same schedule.
+Block simd128_inverse_block(const Block*, Block) noexcept;
 Block simd128_prepare_prefix(const Block*, const Iv96&) noexcept;
 // simd128_prepare_prefix for count nonces, three at a time.
 void simd128_prepare_prefixes(const Block*, const Iv96*, Block*, std::size_t) noexcept;

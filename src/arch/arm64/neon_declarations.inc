@@ -6,6 +6,8 @@
 // keys adjusted by fold_box_constant, except neon_twice for the key schedule.
 void neon_twice(const Block*, Block*) noexcept;
 Block neon_block(const Block*, Block) noexcept;
+// The inverse cipher on one block, with the same schedule.
+Block neon_inverse_block(const Block*, Block) noexcept;
 Block neon_prepare_prefix(const Block*, const Iv96&) noexcept;
 // neon_prepare_prefix for count nonces, three at a time.
 void neon_prepare_prefixes(const Block*, const Iv96*, Block*, std::size_t) noexcept;

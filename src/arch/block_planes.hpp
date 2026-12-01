@@ -180,15 +180,20 @@ MKV_INLINE void blocks_in_planes(const Block* keys, const Byte* in, Byte* out, s
 }
 
 // The InverseBlocksFunction for a backend, over the same schedule as the
-// forward batches. Final runs shorter than MinTail use the portable inverse
-// cipher with its own schedule.
-template <PlaneOps Ops, unsigned MinTail>
-MKV_INLINE void inverse_blocks_in_planes(const Block* keys, const Block* inverse_keys,
-                                         const Byte* in, Byte* out, std::size_t count) {
-    batches_in_planes<Ops, MinTail, true>(
-        keys, in, out, count, [inverse_keys](const Byte* from, Byte* to, std::size_t n) {
-            portable_inverse_blocks(inverse_keys, from, to, n);
-        });
+// forward batches. Final runs shorter than MinTail use Single, the
+// backend's inverse block function.
+template <PlaneOps Ops, unsigned MinTail, BlockFunction Single>
+MKV_INLINE void inverse_blocks_in_planes(const Block* keys, const Byte* in, Byte* out,
+                                         std::size_t count) {
+    batches_in_planes<Ops, MinTail, true>(keys, in, out, count,
+                                          [keys](const Byte* from, Byte* to, std::size_t n) {
+                                              for (; n; --n, from += 16, to += 16) {
+                                                  Block block;
+                                                  std::memcpy(block.data(), from, 16);
+                                                  block = Single(keys, block);
+                                                  std::memcpy(to, block.data(), 16);
+                                              }
+                                          });
 }
 
 } // namespace mkv::detail

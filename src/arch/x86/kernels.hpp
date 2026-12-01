@@ -13,6 +13,8 @@ void ssse3_twice(const Block*, Block*) noexcept;
 // The same for both derivations at once in one 256-bit register.
 void avx2_twice(const Block*, Block*) noexcept;
 Block ssse3_block(const Block*, Block) noexcept;
+// The inverse cipher on one block, with the same schedule.
+Block ssse3_inverse_block(const Block*, Block) noexcept;
 
 // Prefix shared by the cached counter kernels. The counter kernels store
 // keystream if the input is null, or XOR a full tile directly with the input.

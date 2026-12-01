@@ -128,6 +128,32 @@ template <bool Canonical = false> __m128i layer(__m128i x, __m128i first, __m128
     return x ^ sum;
 }
 
+// The inverse of layer with the same keys: MixWords, which undoes itself,
+// then local backwards: the LFSR steps run backwards (the dropped first
+// element is next ^ b ^ c ^ xtime(a ^ c) for the new a, b and c) and the
+// byte rotation reverses.
+__m128i inverse_layer(__m128i x, __m128i first, __m128i second, const InverseBox<Sse>& t) {
+    auto sum = x ^ _mm_shuffle_epi32(x, 0x4e);
+    sum ^= _mm_shuffle_epi32(sum, 0xb1);
+    x = inverse_sbox<Sse>(x ^ sum, t) ^ second;
+    const auto a_index = _mm_setr_epi8(0, 0, 0, 0, 4, 4, 4, 4, 8, 8, 8, 8, 12, 12, 12, 12);
+    auto a = Sse::shuffle(x, a_index);
+    auto b = Sse::shuffle(x, Sse::add(a_index, Sse::byte(1)));
+    auto c = Sse::shuffle(x, Sse::add(a_index, Sse::byte(2)));
+    auto d = Sse::shuffle(x, Sse::add(a_index, Sse::byte(3)));
+    for (unsigned step = 0; step < 4; ++step) {
+        const auto dropped = d ^ b ^ c ^ Sse::xtime(a ^ c);
+        d = c;
+        c = b;
+        b = a;
+        a = dropped;
+    }
+    x = (a & _mm_set1_epi32(0xff)) | (b & _mm_set1_epi32(0xff00)) | (c & _mm_set1_epi32(0xff0000)) |
+        (d & _mm_set1_epi32(-16777216));
+    x = _mm_shuffle_epi8(x, _mm_setr_epi8(0, 1, 2, 3, 7, 4, 5, 6, 10, 11, 8, 9, 13, 14, 15, 12));
+    return inverse_sbox<Sse>(x, t) ^ first;
+}
+
 Block save(__m128i x) {
     Block result;
     _mm_storeu_si128(reinterpret_cast<__m128i*>(result.data()), x);
@@ -163,6 +189,14 @@ Block ssse3_block(const Block* schedule, Block state) noexcept {
     return save(x ^ load(schedule[18]));
 }
 
+Block ssse3_inverse_block(const Block* schedule, Block state) noexcept {
+    const auto t = load_inverse_box<Sse>();
+    auto x = load(state) ^ load(schedule[18]);
+    for (unsigned round = 18; round > 0; round -= 2)
+        x = inverse_layer(x, load(schedule[round - 2]), load(schedule[round - 1]), t);
+    return save(x);
+}
+
 void ssse3_prefix_ctr16(const Block* keys, const Iv96&, const Block& prefix, std::uint32_t counter,
                         Byte* out, const Byte* in) noexcept {
     prefix_ctr_from_keys<Sse>(keys, prefix, counter, out, in);
@@ -188,12 +222,11 @@ void ssse3_blocks16(const Block* keys, const Byte* in, Byte* out, std::size_t co
     blocks_in_planes<Sse, 6, ssse3_block>(keys, in, out, count);
 }
 
-// Final runs of two blocks or more take a padded inverse batch: on Zen 3+,
-// it took about 670 ns with AVX2 or 710 with SSSE3, against 830 for two
-// blocks in the portable inverse cipher.
-void ssse3_inverse_blocks16(const Block* keys, const Block* inverse_keys, const Byte* in, Byte* out,
+// Final runs of six blocks or more take a padded inverse batch: on Zen 3+,
+// it took about 3,100 cycles against 579 per single block.
+void ssse3_inverse_blocks16(const Block* keys, const Block*, const Byte* in, Byte* out,
                             std::size_t count) noexcept {
-    inverse_blocks_in_planes<SseInverse, 2>(keys, inverse_keys, in, out, count);
+    inverse_blocks_in_planes<SseInverse, 6, ssse3_inverse_block>(keys, in, out, count);
 }
 
 } // namespace mkv::detail

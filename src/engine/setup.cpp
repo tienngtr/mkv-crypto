@@ -14,9 +14,9 @@ void setup_cipher(backend::Cipher cipher, const Key256& key, CipherState& state)
 void setup_block_cipher(backend::Cipher cipher, const Key256& key,
                         BlockCipherState& state) noexcept {
     setup_cipher(cipher, key, state.cipher);
-    setup_portable_inverse(key, state.inverse);
     if (cipher == backend::Cipher::portable) {
         state.blocks = portable_blocks;
+        setup_portable_inverse(key, state.inverse);
         return;
     }
     const auto batches = arch::block_batches(cipher);

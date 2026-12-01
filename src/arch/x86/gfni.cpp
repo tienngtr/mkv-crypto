@@ -148,10 +148,10 @@ void gfni_blocks32(const Block* keys, const Byte* in, Byte* out, std::size_t cou
     blocks_in_planes<Gfni, 4, ssse3_block>(keys, in, out, count);
 }
 
-// Two blocks or more take a padded inverse batch, as with AVX2.
-void gfni_inverse_blocks32(const Block* keys, const Block* inverse_keys, const Byte* in, Byte* out,
+// Final runs pad from four blocks, as for encryption.
+void gfni_inverse_blocks32(const Block* keys, const Block*, const Byte* in, Byte* out,
                            std::size_t count) noexcept {
-    inverse_blocks_in_planes<GfniInverse, 2>(keys, inverse_keys, in, out, count);
+    inverse_blocks_in_planes<GfniInverse, 4, ssse3_inverse_block>(keys, in, out, count);
 }
 
 } // namespace mkv::detail

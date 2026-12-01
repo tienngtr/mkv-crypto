@@ -176,9 +176,9 @@ struct CipherState {
 using InverseBlocksFunction = void (*)(const Block* keys, const Block* inverse_keys, const Byte* in,
                                        Byte* out, std::size_t count) noexcept;
 
-// The inverse cipher: the portable inverse cipher's schedule, which the
-// SIMD inverse batches use for runs too short for a batch, and the function
-// that decrypts.
+// The inverse cipher: its own schedule, if it needs one (the portable
+// inverse cipher does; the SIMD ones take the forward schedule), and the
+// function that decrypts.
 struct InverseCipherState {
     alignas(16) Schedule keys;
     InverseBlocksFunction blocks = nullptr;
@@ -209,9 +209,7 @@ void portable_inverse_blocks(const Block* inverse_keys, const Byte* in, Byte* ou
 // than `automatic`, the portable one or one of the architecture's.
 void setup_cipher(backend::Cipher cipher, const Key256& key, CipherState& state) noexcept;
 
-// The same with block batches and the inverse cipher. The SIMD inverse
-// batches take the forward schedule and, for short runs, the portable
-// inverse cipher's.
+// The same with block batches and the inverse cipher.
 void setup_block_cipher(backend::Cipher cipher, const Key256& key,
                         BlockCipherState& state) noexcept;
 

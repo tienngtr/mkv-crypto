@@ -256,6 +256,32 @@ MKV_INLINE Vector layer(Vector x, Vector first, Vector second, const Box& t) {
     return e ^ wasm_i32x4_shuffle(f, f, 1, 0, 3, 2);
 }
 
+// The inverse of layer with the same keys: MixWords, which undoes itself,
+// then local backwards.
+MKV_INLINE Vector inverse_layer(Vector x, Vector first, Vector second, const Box& t,
+                                const InverseBox<WasmTableOps>& inverse) {
+    const auto e = wasm_i64x2_shuffle(x, x, 1, 0);
+    const auto f = x ^ e;
+    x = e ^ wasm_i32x4_shuffle(f, f, 1, 0, 3, 2);
+    x = inverse_sbox<WasmTableOps>(x, inverse) ^ second;
+    auto a = wasm_i8x16_shuffle(x, x, 0, 0, 0, 0, 4, 4, 4, 4, 8, 8, 8, 8, 12, 12, 12, 12);
+    auto b = wasm_i8x16_shuffle(x, x, 1, 1, 1, 1, 5, 5, 5, 5, 9, 9, 9, 9, 13, 13, 13, 13);
+    auto c = wasm_i8x16_shuffle(x, x, 2, 2, 2, 2, 6, 6, 6, 6, 10, 10, 10, 10, 14, 14, 14, 14);
+    auto d = wasm_i8x16_shuffle(x, x, 3, 3, 3, 3, 7, 7, 7, 7, 11, 11, 11, 11, 15, 15, 15, 15);
+    for (unsigned step = 0; step < 4; ++step) {
+        const auto dropped = d ^ b ^ c ^ lfsr_xtime(a ^ c, t);
+        d = c;
+        c = b;
+        b = a;
+        a = dropped;
+    }
+    x = wasm_v128_bitselect(
+        a, wasm_v128_bitselect(b, wasm_v128_bitselect(c, d, t.word_bytes[2]), t.word_bytes[1]),
+        t.word_bytes[0]);
+    x = wasm_i8x16_shuffle(x, x, 0, 1, 2, 3, 7, 4, 5, 6, 10, 11, 8, 9, 13, 14, 15, 12);
+    return inverse_sbox<WasmTableOps>(x, inverse) ^ first;
+}
+
 Block save(Vector x) {
     Block result;
     wasm_v128_store(result.data(), x);
@@ -351,6 +377,24 @@ Block simd128_block(const Block* schedule, Block state) noexcept {
     return save(x ^ load(schedule[18]));
 }
 
+Block simd128_inverse_block(const Block* schedule, Block state) noexcept {
+    const Box t;
+    const auto* tables = opaque(&inverse_box_tables);
+    const InverseBox<WasmTableOps> inverse{
+        load(tables->log1),
+        load(tables->log2),
+        load(tables->log4),
+        load(tables->inverse),
+        load(tables->exp7),
+        t.fifteen,
+        t.zero
+    };
+    auto x = load(state) ^ load(schedule[18]);
+    for (unsigned round = 18; round > 0; round -= 2)
+        x = inverse_layer(x, load(schedule[round - 2]), load(schedule[round - 1]), t, inverse);
+    return save(x);
+}
+
 void simd128_prefix_ctr16(const Block* keys, const Iv96&, const Block& prefix,
                           std::uint32_t counter, Byte* out, const Byte* in) noexcept {
     prefix_ctr_from_keys<Simd128>(keys, prefix, counter, out, in);
@@ -372,12 +416,11 @@ void simd128_blocks16(const Block* keys, const Byte* in, Byte* out, std::size_t 
     blocks_in_planes<Simd128, 7, simd128_block>(keys, in, out, count);
 }
 
-// Final runs of three blocks or more take a padded inverse batch: under V8
-// on Zen 3+, it took 1,170 ns, against 830 for two blocks and 1,280 for
-// three in the portable inverse cipher.
-void simd128_inverse_blocks16(const Block* keys, const Block* inverse_keys, const Byte* in,
-                              Byte* out, std::size_t count) noexcept {
-    inverse_blocks_in_planes<Simd128Inverse, 3>(keys, inverse_keys, in, out, count);
+// Final runs of eight blocks or more take a padded inverse batch: under V8
+// on Zen 3+, it took 1,130 ns against 146 per single block.
+void simd128_inverse_blocks16(const Block* keys, const Block*, const Byte* in, Byte* out,
+                              std::size_t count) noexcept {
+    inverse_blocks_in_planes<Simd128Inverse, 8, simd128_inverse_block>(keys, in, out, count);
 }
 
 void simd128_wide_ctr16(const WideKey* wide, const Block& prefix, std::uint32_t counter, Byte* out,

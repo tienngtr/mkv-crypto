@@ -61,8 +61,8 @@ from any counter. Modes of independent blocks, such as ECB and XTS, use
 instead. Their `BlockCipherState` holds a batch function for independent
 blocks and the inverse cipher besides the engine; it is separate so that
 the key contexts of GCM and CTR keep their sizes. The SIMD inverse batches
-use the forward schedule, and the portable inverse cipher's schedule for
-runs too short for a batch. Keep the key context in the public class's fixed storage
+and inverse single blocks use the forward schedule; the portable inverse
+cipher keeps its own. Keep the key context in the public class's fixed storage
 with `src/common/storage.hpp`. The SIMD CTR kernels take a 96-bit IV and a 32-bit
 big-endian counter (the GCM `inc32` layout). A mode with another counter or
 block layout needs its own kernel entry points in each architecture.

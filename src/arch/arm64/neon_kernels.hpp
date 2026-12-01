@@ -249,6 +249,8 @@ template <bool Canonical> MKV_INLINE Vector substitute(Vector x, const Box& t) {
 }
 
 alignas(16) constexpr Byte rotation[16] = {0, 1, 2, 3, 5, 6, 7, 4, 10, 11, 8, 9, 15, 12, 13, 14};
+alignas(16) constexpr Byte inverse_rotation[16] = {0,  1,  2, 3, 7,  4,  5,  6,
+                                                   10, 11, 8, 9, 13, 14, 15, 12};
 alignas(16) constexpr Byte first_byte[16] = {0, 0, 0, 0, 4, 4, 4, 4, 8, 8, 8, 8, 12, 12, 12, 12};
 alignas(16) constexpr std::uint32_t byte_masks[3][4] = {
     {0xff, 0xff, 0xff, 0xff},
@@ -286,6 +288,32 @@ MKV_INLINE Vector layer(Vector x, Vector first, Vector second, const Box& t) {
     x = local<Canonical>(x, first, second, t);
     const auto e = vextq_u8(x, x, 8);
     return e ^ vreinterpretq_u8_u32(vrev64q_u32(vreinterpretq_u32_u8(x ^ e)));
+}
+
+// The inverse of layer with the same keys: MixWords, which undoes itself,
+// then local backwards.
+MKV_INLINE Vector inverse_layer(Vector x, Vector first, Vector second, const Box& t,
+                                const NeonInverseBox& inverse) {
+    const auto e = vextq_u8(x, x, 8);
+    x = e ^ vreinterpretq_u8_u32(vrev64q_u32(vreinterpretq_u32_u8(x ^ e)));
+    x = inverse_sbox(x, inverse, t) ^ second;
+    const auto index = vld1q_u8(first_byte);
+    const auto one = vdupq_n_u8(1);
+    auto a = vqtbl1q_u8(x, index);
+    auto b = vqtbl1q_u8(x, vaddq_u8(index, one));
+    auto c = vqtbl1q_u8(x, vaddq_u8(index, vaddq_u8(one, one)));
+    auto d = vqtbl1q_u8(x, vaddq_u8(index, vdupq_n_u8(3)));
+    for (unsigned step = 0; step < 4; ++step) {
+        const auto dropped = xtime_xor(a ^ c, xor3(d, b, c), t);
+        d = c;
+        c = b;
+        b = a;
+        a = dropped;
+    }
+    const auto mask = [](unsigned i) { return vreinterpretq_u8_u32(vld1q_u32(byte_masks[i])); };
+    x = vbslq_u8(mask(0), a, vbslq_u8(mask(1), b, vbslq_u8(mask(2), c, d)));
+    x = vqtbl1q_u8(x, vld1q_u8(inverse_rotation));
+    return inverse_sbox(x, inverse, t) ^ first;
 }
 
 Block save(Vector x) {
@@ -408,6 +436,15 @@ Block neon_block(const Block* schedule, Block state) noexcept {
     return save(x ^ load(schedule[18]));
 }
 
+Block neon_inverse_block(const Block* schedule, Block state) noexcept {
+    const Box t;
+    const NeonInverseBox inverse;
+    auto x = load(state) ^ load(schedule[18]);
+    for (unsigned round = 18; round > 0; round -= 2)
+        x = inverse_layer(x, load(schedule[round - 2]), load(schedule[round - 1]), t, inverse);
+    return save(x);
+}
+
 void neon_prefix_ctr16(const Block* keys, const Iv96&, const Block& prefix, std::uint32_t counter,
                        Byte* out, const Byte* in) noexcept {
     prefix_ctr_from_keys<Neon>(keys, prefix, counter, out, in);
@@ -442,12 +479,11 @@ void neon_blocks16(const Block* keys, const Byte* in, Byte* out, std::size_t cou
     blocks_in_planes<Neon, neon_min_tail, neon_block>(keys, in, out, count);
 }
 
-// Final runs of three blocks or more take a padded inverse batch: on a
-// Cortex-A76, it took 3,530 cycles, against 2,450 for two blocks and 4,270
-// for three in the portable inverse cipher.
-void neon_inverse_blocks16(const Block* keys, const Block* inverse_keys, const Byte* in, Byte* out,
+// Final runs pad as for encryption: on a Cortex-A76, a padded inverse batch
+// took 3,540 cycles against 780 per single block.
+void neon_inverse_blocks16(const Block* keys, const Block*, const Byte* in, Byte* out,
                            std::size_t count) noexcept {
-    inverse_blocks_in_planes<NeonInverse, 3>(keys, inverse_keys, in, out, count);
+    inverse_blocks_in_planes<NeonInverse, neon_min_tail, neon_inverse_block>(keys, in, out, count);
 }
 
 // Exhaustive check of the NEON S-box against the reference definition.

@@ -151,10 +151,10 @@ void vbmi_blocks64(const Block* keys, const Byte* in, Byte* out, std::size_t cou
     blocks_in_planes<Vbmi, 3, ssse3_block>(keys, in, out, count);
 }
 
-// Two blocks or more take a padded inverse batch, as with AVX2.
-void vbmi_inverse_blocks64(const Block* keys, const Block* inverse_keys, const Byte* in, Byte* out,
+// Final runs pad from three blocks, as for encryption.
+void vbmi_inverse_blocks64(const Block* keys, const Block*, const Byte* in, Byte* out,
                            std::size_t count) noexcept {
-    inverse_blocks_in_planes<VbmiInverse, 2>(keys, inverse_keys, in, out, count);
+    inverse_blocks_in_planes<VbmiInverse, 3, ssse3_inverse_block>(keys, in, out, count);
 }
 
 } // namespace mkv::detail
