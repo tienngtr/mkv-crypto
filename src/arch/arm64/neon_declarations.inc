@@ -31,7 +31,7 @@ void neon_lanes_ctr16(const std::uint32_t*, const Block*, const std::uint32_t*, 
 void neon_blocks16(const Block*, const Byte*, Byte*, std::size_t, const UnitTweaks*) noexcept;
 // The inverse batch, over the same schedule.
 void neon_inverse_blocks16(const Block*, const Block*, const Byte*, Byte*, std::size_t,
-                const UnitTweaks*) noexcept;
+                           const UnitTweaks*) noexcept;
 bool neon_sbox_selftest() noexcept;
 
 // The kernels above, for code that takes one instruction set's kernels as a
