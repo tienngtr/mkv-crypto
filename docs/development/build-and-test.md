@@ -54,11 +54,13 @@ build/mkv_tests --gtest_filter='Gcm.*'
 | `tests/mkv128_test.cpp` | MKV-128 key schedule and block function against TCVN 14263:2024 |
 | `tests/gcm_aes_test.cpp` | The GCM and GMAC code with AES engines against NIST CAVP and Wycheproof AES-GCM vectors |
 | `tests/gcm_test.cpp` | MKV-128-GCM fixtures, rejection, argument checks and agreement with the portable implementation |
+| `tests/ctr_test.cpp` | The CTR code with AES engines against NIST SP 800-38A, and `mkv::raw::Ctr`: GCM fixtures, start counters across byte carries and up to 2^32 - 1, rejection and agreement with the portable implementation |
 | `tests/gmac_test.cpp` | MKV-128-GMAC agreement with GCM, verification and implementation selection |
 | `tests/backend_test.cpp` | Implementation lists, availability and selection |
 | `tests/arch/<arch>_test.cpp` | Architecture kernels, compiled only for that architecture |
 | `tests/support.hpp` | Shared helpers, including iteration over every available implementation |
 | `tests/aes.cpp` | A portable AES used only by the tests |
+| `tests/aes_engines.hpp` | Cipher engines over that AES with every batch layout the mode code handles |
 | `tests/tcvn_vectors.hpp`, `tests/aes_gcm_vectors.hpp` | The TCVN and NIST test vectors |
 
 Tests must stay portable to other test runners, such as Zephyr's Ztest and

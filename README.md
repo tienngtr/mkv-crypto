@@ -10,7 +10,8 @@ of operation over time.
 ## Current status
 
 The supported modes are GCM and GMAC over MKV-128 with a 256-bit key, a
-96-bit nonce and a 128-bit tag. Optimized implementations exist for x86-64 and
+96-bit nonce and a 128-bit tag, and unauthenticated CTR with the same
+counter blocks as GCM. Optimized implementations exist for x86-64 and
 AArch64, selected at runtime, and for WebAssembly with SIMD128, selected at
 build time. Other targets use portable C++ code.
 Other modes and optimized implementations for more architectures are planned
@@ -21,9 +22,9 @@ hardware requirements and implementation details.
 
 Use CMake 3.20 or later and a C++20 compiler. x86-64 Linux with GCC or Clang
 is the primary tested platform, and the AArch64 code is also tested on two
-Android phones. Each mode has a header: `<mkv/gcm.hpp>` and `<mkv/gmac.hpp>`. Both
-integration methods provide the `mkv::crypto` static library target, which
-can also be linked into a shared library.
+Android phones. Each mode has a header: `<mkv/gcm.hpp>`, `<mkv/gmac.hpp>`
+and `<mkv/raw/ctr.hpp>`. Both integration methods provide the `mkv::crypto`
+static library target, which can also be linked into a shared library.
 
 `add_subdirectory` compiles the sources as part of your project. For example,
 put the checkout in `third_party/mkv-crypto` and link your existing target.
@@ -106,6 +107,20 @@ const mkv::Gmac gmac(key);
 mkv::Gmac::Tag tag = gmac.compute(nonce, message);
 if (!gmac.verify(nonce, message, tag))
     reject();
+```
+
+Unauthenticated modes are in `mkv::raw`, for protocols that authenticate
+separately. CTR XORs the keystream of a 96-bit nonce and a 32-bit block
+counter into the data. It rejects data that would need a counter past
+2^32 - 1 instead of wrapping. A call can continue a message on a block
+boundary by advancing the counter.
+
+```cpp
+#include <mkv/raw/ctr.hpp>
+
+const mkv::raw::Ctr ctr(key);
+if (!ctr.apply_keystream_in_place(nonce, counter, data))
+    fail();
 ```
 
 To select a specific implementation, for example in tests and benchmarks,
