@@ -65,9 +65,15 @@ inline constexpr backend::Ghash fallback_ghash =
 // architecture-specific cipher.
 void setup_cipher(backend::Cipher, const Key256& key, CipherState& cipher) noexcept;
 
-// The batch function for independent blocks of an available
-// architecture-specific cipher, over the key schedule setup_cipher fills.
-BlocksFunction blocks_function(backend::Cipher) noexcept;
+// The batch functions for independent blocks of an available
+// architecture-specific cipher, over the key schedule setup_cipher fills;
+// decrypt also takes the portable inverse cipher's schedule for short runs.
+struct BlockBatches {
+    BlocksFunction encrypt;
+    InverseBlocksFunction decrypt;
+};
+
+BlockBatches block_batches(backend::Cipher) noexcept;
 
 // Fills the powers of H after powers[0], which holds H, for an available
 // architecture-specific GHASH, and returns its function.

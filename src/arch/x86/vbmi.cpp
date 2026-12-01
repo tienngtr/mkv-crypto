@@ -20,6 +20,16 @@ constexpr std::array<Byte, 256> make_boxes() {
 
 alignas(64) constexpr auto boxes = make_boxes();
 
+// The inverse of the same S-box without its offset.
+constexpr std::array<Byte, 256> make_inverse_boxes() {
+    std::array<Byte, 256> result{};
+    for (unsigned i = 0; i < result.size(); ++i)
+        result[i] = inverse_box(static_cast<Byte>(i ^ 1));
+    return result;
+}
+
+alignas(64) constexpr auto inverse_boxes = make_inverse_boxes();
+
 struct Vbmi {
     using Vector = __m512i;
     static constexpr unsigned width = 64;
@@ -48,9 +58,9 @@ struct Vbmi {
     // no inline assembly and goes without.
     Vector box0, box1, box2, box3, xtime_matrix_;
 
-    MKV_INLINE Vbmi()
-        : box0(load_lanes(boxes.data())), box1(load_lanes(boxes.data() + 64)),
-          box2(load_lanes(boxes.data() + 128)), box3(load_lanes(boxes.data() + 192)),
+    MKV_INLINE explicit Vbmi(const Byte* table = boxes.data())
+        : box0(load_lanes(table)), box1(load_lanes(table + 64)), box2(load_lanes(table + 128)),
+          box3(load_lanes(table + 192)),
           xtime_matrix_(_mm512_set1_epi64(static_cast<long long>(xtime_matrix))) {
 #ifdef MKV_GNU_COMPATIBLE
         asm("" : "+v"(box0), "+v"(box1), "+v"(box2), "+v"(box3), "+v"(xtime_matrix_));
@@ -111,6 +121,13 @@ struct Vbmi {
     }
 };
 
+// The Ops of the inverse batch: the same permutes on the inverse table.
+struct VbmiInverse : Vbmi {
+    MKV_INLINE VbmiInverse() : Vbmi(inverse_boxes.data()) {}
+
+    MKV_INLINE Vector inverse_substitute(Vector y) const { return substitute(y); }
+};
+
 } // namespace
 
 void vbmi_prefix_ctr64(const Block* keys, const Iv96&, const Block& prefix, std::uint32_t counter,
@@ -132,6 +149,12 @@ void vbmi_wide_ctr64(const std::uint32_t* wide, const Block& prefix, std::uint32
 // 725 per single block in llvm-mca's Granite Rapids model).
 void vbmi_blocks64(const Block* keys, const Byte* in, Byte* out, std::size_t count) noexcept {
     blocks_in_planes<Vbmi, 3, ssse3_block>(keys, in, out, count);
+}
+
+// Two blocks or more take a padded inverse batch, as with AVX2.
+void vbmi_inverse_blocks64(const Block* keys, const Block* inverse_keys, const Byte* in, Byte* out,
+                           std::size_t count) noexcept {
+    inverse_blocks_in_planes<VbmiInverse, 2>(keys, inverse_keys, in, out, count);
 }
 
 } // namespace mkv::detail

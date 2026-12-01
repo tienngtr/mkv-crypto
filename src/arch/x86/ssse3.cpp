@@ -5,6 +5,7 @@
 // shared). GCC is unaffected.
 #define MKV_NO_UNROLL
 #include "arch/block_planes.hpp"
+#include "arch/inverse_box.hpp"
 #include "arch/prefix_planes.hpp"
 #include "arch/x86/shuffle_box.hpp"
 #include "arch/x86/spread_key.hpp"
@@ -84,6 +85,13 @@ struct Sse {
         const auto source = _mm_loadu_si128(reinterpret_cast<const __m128i*>(in));
         store_row(out, source ^ x);
     }
+};
+
+// The Ops of the inverse batch.
+struct SseInverse : Sse {
+    InverseBox<Sse> tables = load_inverse_box<Sse>();
+
+    MKV_INLINE Vector inverse_substitute(Vector y) const { return inverse_sbox<Sse>(y, tables); }
 };
 
 __m128i load(const Block& block) {
@@ -178,6 +186,14 @@ void ssse3_lanes_ctr16(const std::uint32_t* wide, const Block* prefixes,
 // its key replication took 3,080 cycles against 528 per single block.
 void ssse3_blocks16(const Block* keys, const Byte* in, Byte* out, std::size_t count) noexcept {
     blocks_in_planes<Sse, 6, ssse3_block>(keys, in, out, count);
+}
+
+// Final runs of two blocks or more take a padded inverse batch: on Zen 3+,
+// it took about 670 ns with AVX2 or 710 with SSSE3, against 830 for two
+// blocks in the portable inverse cipher.
+void ssse3_inverse_blocks16(const Block* keys, const Block* inverse_keys, const Byte* in, Byte* out,
+                            std::size_t count) noexcept {
+    inverse_blocks_in_planes<SseInverse, 2>(keys, inverse_keys, in, out, count);
 }
 
 } // namespace mkv::detail

@@ -126,8 +126,7 @@ if (!ctr.apply_keystream_in_place(nonce, counter, data))
 ECB applies the block cipher to each 16-byte block on its own, so equal
 plaintext blocks give equal ciphertext. It is a building block for other
 constructions, not a way to encrypt data. It rejects sizes that are not a
-multiple of 16 bytes. Encryption uses the selected implementation;
-decryption uses the portable inverse cipher on every machine so far.
+multiple of 16 bytes.
 
 ```cpp
 #include <mkv/raw/ecb.hpp>

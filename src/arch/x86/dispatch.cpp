@@ -316,16 +316,16 @@ void setup_cipher(Cipher id, const Key256& key, CipherState& cipher) noexcept {
     }
 }
 
-BlocksFunction blocks_function(Cipher id) noexcept {
+BlockBatches block_batches(Cipher id) noexcept {
     switch (id) {
     case Cipher::x86_avx2:
-        return skylake_core() ? skylake_blocks32 : avx2_blocks32;
+        return {skylake_core() ? skylake_blocks32 : avx2_blocks32, avx2_inverse_blocks32};
     case Cipher::x86_gfni:
-        return gfni_blocks32;
+        return {gfni_blocks32, gfni_inverse_blocks32};
     case Cipher::x86_avx512_vbmi:
-        return vbmi_blocks64;
+        return {vbmi_blocks64, vbmi_inverse_blocks64};
     default:
-        return ssse3_blocks16;
+        return {ssse3_blocks16, ssse3_inverse_blocks16};
     }
 }
 

@@ -2,6 +2,7 @@
 // The WebAssembly SIMD128 kernels, after the NEON ones: i8x16.swizzle
 // returns zero for any index past its 16-byte table, like TBL.
 #include "arch/block_planes.hpp"
+#include "arch/inverse_box.hpp"
 #include "arch/prefix_planes.hpp"
 #include "arch/wasm/kernels.hpp"
 #include "common/compiler.hpp"
@@ -176,6 +177,42 @@ struct Simd128 {
     MKV_INLINE Vector xtime(Vector f) const { return lfsr_xtime(f, box); }
 };
 
+// The vector operations of inverse_sbox. The shifts work on 16-bit lanes,
+// which V8 compiles to one instruction; the masks remove the stray bits.
+struct WasmTableOps {
+    using Vector = v128_t;
+
+    static Vector shr4(Vector x) { return wasm_u16x8_shr(x, 4); }
+
+    static Vector shl4(Vector x) { return wasm_i16x8_shl(x, 4); }
+
+    static Vector equal(Vector a, Vector b) { return wasm_i8x16_eq(a, b); }
+
+    static Vector adds(Vector a, Vector b) { return wasm_u8x16_add_sat(a, b); }
+
+    static Vector sub(Vector a, Vector b) { return wasm_i8x16_sub(a, b); }
+
+    static Vector min(Vector a, Vector b) { return wasm_u8x16_min(a, b); }
+
+    static Vector shuffle(Vector table, Vector index) { return lookup(table, index); }
+};
+
+// The Ops of the inverse batch, with the LFSR step of the forward one. The
+// tables come through a pointer the compiler cannot see through, like Box.
+struct Simd128Inverse : Simd128 {
+    InverseBox<WasmTableOps> tables;
+
+    MKV_INLINE Simd128Inverse() {
+        const auto* t = opaque(&inverse_box_tables);
+        tables = {load(t->log1), load(t->log2), load(t->log4), load(t->inverse),
+                  load(t->exp7), box.fifteen,   box.zero};
+    }
+
+    MKV_INLINE Vector inverse_substitute(Vector y) const {
+        return inverse_sbox<WasmTableOps>(y, tables);
+    }
+};
+
 // One block: the four words of a round side by side in one register.
 template <bool Canonical> MKV_INLINE Vector substitute(Vector x, const Box& t) {
     const auto y = sbox(x, t);
@@ -333,6 +370,14 @@ void simd128_lanes_ctr16(const WideKey* wide, const Block* prefixes, const std::
 // block.
 void simd128_blocks16(const Block* keys, const Byte* in, Byte* out, std::size_t count) noexcept {
     blocks_in_planes<Simd128, 7, simd128_block>(keys, in, out, count);
+}
+
+// Final runs of three blocks or more take a padded inverse batch: under V8
+// on Zen 3+, it took 1,170 ns, against 830 for two blocks and 1,280 for
+// three in the portable inverse cipher.
+void simd128_inverse_blocks16(const Block* keys, const Block* inverse_keys, const Byte* in,
+                              Byte* out, std::size_t count) noexcept {
+    inverse_blocks_in_planes<Simd128Inverse, 3>(keys, inverse_keys, in, out, count);
 }
 
 void simd128_wide_ctr16(const WideKey* wide, const Block& prefix, std::uint32_t counter, Byte* out,

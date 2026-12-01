@@ -4,6 +4,7 @@
 // FEAT_SHA3, into namespace sha3. With SHA3, three-way XORs use EOR3.
 #include "arch/arm64/kernels.hpp"
 #include "arch/block_planes.hpp"
+#include "arch/inverse_box.hpp"
 #include "arch/prefix_planes.hpp"
 #include "common/compiler.hpp"
 #include "mkv128/box_tables.hpp"
@@ -177,6 +178,66 @@ struct Neon {
         return MKV_NEON_ISA::xtime_xor(f, s, box);
     }
 #endif
+};
+
+// The inverse S-box tables, laid out like NeonTables: logs with markers
+// for zero, exp7 over two periods, and the outputs of the zero cases.
+struct NeonInverseTables {
+    Block log1{}, log2{}, log4{};
+    Byte exp7[32]{}, zero[32]{};
+
+    constexpr NeonInverseTables() {
+        log1 = inverse_box_tables.log1;
+        log1[0] = 0xe5;
+        log2 = inverse_box_tables.log2;
+        log4 = inverse_box_tables.log4;
+        log4[0] = 0xd5;
+        for (unsigned i = 0; i < 32; ++i)
+            exp7[i] = inverse_box_tables.exp7[i % 15];
+        for (unsigned i = 0; i < 15; ++i) {
+            zero[i] = static_cast<Byte>(box_tables.inverse[box_tables.exp1[i]] << 4);
+            // 4 = 1 / 4 mod 15.
+            zero[16 + i] = box_tables.inverse[box_tables.exp1[(4 * i) % 15]];
+        }
+    }
+};
+
+alignas(16) constexpr NeonInverseTables neon_inverse_tables{};
+
+// The inverse S-box without the 0x01 offset in 13 instructions, with the
+// tricks of sbox: for output nibbles H and L, h = log L + 4 log H and
+// l = 2 log L + log H index exp7 over two periods, and their joined
+// product is the input. log 0 is 0xe5 in the log 1 table, 0xd5 in the
+// log 4 table and 0xc0 in the log 2 table, so h and l are at least 0x80 in
+// the zero cases, and h + 0x2b is log L (H zero), 16 + 4 log H (L zero) or
+// past the table (both). One TBX then replaces the zero product with the
+// input from a 32-byte table: L^14 << 4 or H^14.
+struct NeonInverseBox {
+    Vector log1, log2, log4;
+    uint8x16x2_t exp7, zero;
+
+    MKV_INLINE NeonInverseBox()
+        : log1(load(neon_inverse_tables.log1)), log2(load(neon_inverse_tables.log2)),
+          log4(load(neon_inverse_tables.log4)), exp7(vld1q_u8_x2(neon_inverse_tables.exp7)),
+          zero(vld1q_u8_x2(neon_inverse_tables.zero)) {}
+};
+
+MKV_INLINE Vector inverse_sbox(Vector y, const NeonInverseBox& t, const Box& box) {
+    const auto low = vandq_u8(y, box.mask);
+    const auto high = vshrq_n_u8(y, 4);
+    const auto h = vaddq_u8(vqtbl1q_u8(t.log1, low), vqtbl1q_u8(t.log4, high));
+    const auto l = vaddq_u8(vqtbl1q_u8(t.log2, low), vqtbl1q_u8(t.log1, high));
+    const auto product = vsliq_n_u8(vqtbl2q_u8(t.exp7, l), vqtbl2q_u8(t.exp7, h), 4);
+    return vqtbx2q_u8(product, t.zero, vaddq_u8(h, box.reduction));
+}
+
+// The Ops of the inverse batch, with the LFSR step of the forward one.
+struct NeonInverse : Neon {
+    NeonInverseBox inverse;
+
+    MKV_INLINE Vector inverse_substitute(Vector y) const {
+        return MKV_NEON_ISA::inverse_sbox(y, inverse, box);
+    }
 };
 
 // One block: the four words of a round side by side in one register.
@@ -379,6 +440,14 @@ constexpr unsigned neon_min_tail = 5;
 
 void neon_blocks16(const Block* keys, const Byte* in, Byte* out, std::size_t count) noexcept {
     blocks_in_planes<Neon, neon_min_tail, neon_block>(keys, in, out, count);
+}
+
+// Final runs of three blocks or more take a padded inverse batch: on a
+// Cortex-A76, it took 3,530 cycles, against 2,450 for two blocks and 4,270
+// for three in the portable inverse cipher.
+void neon_inverse_blocks16(const Block* keys, const Block* inverse_keys, const Byte* in, Byte* out,
+                           std::size_t count) noexcept {
+    inverse_blocks_in_planes<NeonInverse, 3>(keys, inverse_keys, in, out, count);
 }
 
 // Exhaustive check of the NEON S-box against the reference definition.

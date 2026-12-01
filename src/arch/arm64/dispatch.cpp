@@ -154,8 +154,10 @@ void setup_cipher(Cipher id, const Key256& key, CipherState& cipher) noexcept {
     cipher.engine = eor3 ? sha3_engine : armv8_engine;
 }
 
-BlocksFunction blocks_function(Cipher id) noexcept {
-    return id == Cipher::arm64_neon_sha3 ? sha3::neon_blocks16 : armv8::neon_blocks16;
+BlockBatches block_batches(Cipher id) noexcept {
+    if (id == Cipher::arm64_neon_sha3)
+        return {sha3::neon_blocks16, sha3::neon_inverse_blocks16};
+    return {armv8::neon_blocks16, armv8::neon_inverse_blocks16};
 }
 
 GhashFunction setup_ghash(Ghash, GhashPowers& powers) noexcept {

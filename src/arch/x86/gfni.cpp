@@ -40,6 +40,10 @@ constexpr auto encode_high = gfni_matrix([](Byte x) { return embed(x >> 4); });
 constexpr auto encode_low = gfni_matrix([](Byte x) { return embed(x & 15); });
 constexpr auto encode_high_eighth = gfni_matrix([](Byte x) { return embed(power4(x >> 4, 8)); });
 constexpr auto frobenius_fourth = gfni_matrix(fourth_power);
+constexpr auto frobenius_square = gfni_matrix([](Byte x) { return aes_field_multiply(x, x); });
+constexpr auto frobenius_eighth =
+    gfni_matrix([](Byte x) { return aes_field_multiply(fourth_power(x), fourth_power(x)); });
+constexpr auto identity = gfni_matrix([](Byte x) { return x; });
 
 // Find four dual basis rows. The map is used only on subfield elements,
 // so any full-byte linear extension with these outputs is equivalent.
@@ -94,6 +98,29 @@ struct Gfni : Avx2 {
     }
 };
 
+// The Ops of the inverse batch. For output nibbles H and L, the input's high
+// nibble is L^7 H^13 = (L^-1)^8 (H^-1)^2, or L^14 = L^-1 if H is 0, and its
+// low nibble L^14 H^7 = L^-1 (H^-1)^8, or H^-1 if L is 0: GFNI inversions
+// of the embedded nibbles followed by squarings, which are linear.
+struct GfniInverse : Gfni {
+    static Vector inverse_substitute(Vector y) {
+        const auto zero = _mm256_setzero_si256();
+        const auto high = _mm256_gf2p8affine_epi64_epi8(y, matrix(encode_high), 0);
+        const auto low = _mm256_gf2p8affine_epi64_epi8(y, matrix(encode_low), 0);
+        const auto low_inverse = _mm256_gf2p8affineinv_epi64_epi8(low, matrix(identity), 0);
+        const auto high_inverse = _mm256_gf2p8affineinv_epi64_epi8(high, matrix(identity), 0);
+        const auto low7 = _mm256_gf2p8affineinv_epi64_epi8(low, matrix(frobenius_eighth), 0);
+        const auto high7 = _mm256_gf2p8affineinv_epi64_epi8(high, matrix(frobenius_eighth), 0);
+        const auto high13 = _mm256_gf2p8affineinv_epi64_epi8(high, matrix(frobenius_square), 0);
+        const auto high_out =
+            _mm256_gf2p8mul_epi8(low7, high13) | (low_inverse & equal(high, zero));
+        const auto low_out =
+            _mm256_gf2p8mul_epi8(low_inverse, high7) | (high_inverse & equal(low, zero));
+        return _mm256_gf2p8affine_epi64_epi8(low_out, matrix(decode_low), 0) |
+               _mm256_gf2p8affine_epi64_epi8(high_out, matrix(decode_high), 0);
+    }
+};
+
 } // namespace
 
 void gfni_prefix_ctr32(const Block* keys, const Iv96&, const Block& prefix, std::uint32_t counter,
@@ -119,6 +146,12 @@ void gfni_wide_ctr32(const std::uint32_t* wide, const Block& prefix, std::uint32
 // 725 per single block in llvm-mca's Granite Rapids model).
 void gfni_blocks32(const Block* keys, const Byte* in, Byte* out, std::size_t count) noexcept {
     blocks_in_planes<Gfni, 4, ssse3_block>(keys, in, out, count);
+}
+
+// Two blocks or more take a padded inverse batch, as with AVX2.
+void gfni_inverse_blocks32(const Block* keys, const Block* inverse_keys, const Byte* in, Byte* out,
+                           std::size_t count) noexcept {
+    inverse_blocks_in_planes<GfniInverse, 2>(keys, inverse_keys, in, out, count);
 }
 
 } // namespace mkv::detail

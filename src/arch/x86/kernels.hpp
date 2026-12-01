@@ -69,6 +69,12 @@ void avx2_blocks32(const Block*, const Byte*, Byte*, std::size_t) noexcept;
 void skylake_blocks32(const Block*, const Byte*, Byte*, std::size_t) noexcept;
 void gfni_blocks32(const Block*, const Byte*, Byte*, std::size_t) noexcept;
 void vbmi_blocks64(const Block*, const Byte*, Byte*, std::size_t) noexcept;
+// The inverse batches, over the same schedule, with the portable inverse
+// cipher for short runs.
+void ssse3_inverse_blocks16(const Block*, const Block*, const Byte*, Byte*, std::size_t) noexcept;
+void avx2_inverse_blocks32(const Block*, const Block*, const Byte*, Byte*, std::size_t) noexcept;
+void gfni_inverse_blocks32(const Block*, const Block*, const Byte*, Byte*, std::size_t) noexcept;
+void vbmi_inverse_blocks64(const Block*, const Block*, const Byte*, Byte*, std::size_t) noexcept;
 void pclmul_hash(Block&, const Block*, const Byte*, std::size_t) noexcept;
 void vpclmul_hash(Block&, const Block*, const Byte*, std::size_t) noexcept;
 void pclmul_powers(Block*) noexcept;

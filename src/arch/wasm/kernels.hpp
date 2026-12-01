@@ -35,6 +35,8 @@ void simd128_wide_ctr16(const WideKey*, const Block&, std::uint32_t, Byte*, cons
 void simd128_lanes_ctr16(const WideKey*, const Block*, const std::uint32_t*, Byte*) noexcept;
 // Independent blocks (BlocksFunction) in batches of 16.
 void simd128_blocks16(const Block*, const Byte*, Byte*, std::size_t) noexcept;
+// The inverse batch, over the same schedule.
+void simd128_inverse_blocks16(const Block*, const Block*, const Byte*, Byte*, std::size_t) noexcept;
 bool simd128_sbox_selftest() noexcept;
 
 } // namespace mkv::detail

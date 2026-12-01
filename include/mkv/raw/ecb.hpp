@@ -43,8 +43,7 @@ class Ecb {
     [[nodiscard]] bool encrypt_in_place(std::span<Byte> data) const noexcept;
     [[nodiscard]] bool decrypt_in_place(std::span<Byte> data) const noexcept;
 
-    // The implementation in use for encryption. See <mkv/backend.hpp>.
-    // Decryption uses the portable implementation for now.
+    // The implementation in use. See <mkv/backend.hpp>.
     [[nodiscard]] backend::Cipher cipher() const noexcept;
 
   private:

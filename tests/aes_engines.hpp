@@ -170,7 +170,8 @@ inline std::optional<detail::CipherState> aes_cipher(std::span<const Byte> key, 
 }
 
 template <unsigned Rounds>
-void aes_inverse_blocks(const Block* keys, const Byte* in, Byte* out, std::size_t count) noexcept {
+void aes_inverse_blocks(const Block*, const Block* keys, const Byte* in, Byte* out,
+                        std::size_t count) noexcept {
     aes::Schedule schedule;
     schedule.rounds = Rounds;
     std::copy_n(keys, Rounds + 1, schedule.keys.begin());

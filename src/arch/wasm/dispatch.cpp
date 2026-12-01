@@ -74,7 +74,7 @@ void setup_cipher(Cipher, const Key256& key, CipherState& cipher) noexcept {
     cipher.engine = simd128_engine;
 }
 
-BlocksFunction blocks_function(Cipher) noexcept { return simd128_blocks16; }
+BlockBatches block_batches(Cipher) noexcept { return {simd128_blocks16, simd128_inverse_blocks16}; }
 
 // Unreachable: no GHASH besides the portable ones is available.
 GhashFunction setup_ghash(Ghash, GhashPowers&) noexcept { return portable_ghash; }

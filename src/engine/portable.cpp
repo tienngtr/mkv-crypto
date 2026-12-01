@@ -7,6 +7,7 @@
 #include "common/compiler.hpp"
 #include "engine/engine.hpp"
 
+#include <algorithm>
 #include <cstring>
 
 namespace mkv::detail {
@@ -56,34 +57,6 @@ void portable_ctr4(const Block* keys, const Iv96& nonce, const Block&, std::uint
     portable_quad_keys(keys, wide.data());
     portable_wide_ctr4(wide.data(), counter_block(nonce, 0), counter, out, in);
     secure_zero(wide.data(), sizeof(wide));
-}
-
-// Like portable_blocks, with the inverse cipher.
-void portable_inverse_blocks(const Block* keys, const Byte* in, Byte* out,
-                             std::size_t count) noexcept {
-    Block blocks[4];
-    if (count >= 4) {
-        alignas(64) WideKeys wide;
-        portable_quad_keys(keys, wide.data());
-        for (; count >= 4; count -= 4, in += 64, out += 64) {
-            std::memcpy(blocks, in, 64);
-            portable_inverse_quad(wide.data(), blocks, blocks);
-            std::memcpy(out, blocks, 64);
-        }
-        secure_zero(wide.data(), sizeof(wide));
-    }
-    if (count >= 2) {
-        std::memcpy(blocks, in, 32);
-        portable_inverse_pair(keys, blocks, blocks);
-        std::memcpy(out, blocks, 32);
-        count -= 2, in += 32, out += 32;
-    }
-    if (count) {
-        std::memcpy(blocks, in, 16);
-        blocks[0] = portable_inverse_block(keys, blocks[0]);
-        std::memcpy(out, blocks, 16);
-    }
-    secure_zero(blocks, sizeof(blocks));
 }
 
 // Relative costs, a single block at 100: a pair takes 1.6 to 1.8 single
@@ -158,11 +131,42 @@ void portable_blocks(const Block* keys, const Byte* in, Byte* out, std::size_t c
     secure_zero(blocks, sizeof(blocks));
 }
 
+// Like portable_blocks, with the inverse cipher.
+void portable_inverse_blocks(const Block* keys, const Byte* in, Byte* out,
+                             std::size_t count) noexcept {
+    Block blocks[4];
+    if (count >= 4) {
+        alignas(64) WideKeys wide;
+        portable_quad_keys(keys, wide.data());
+        for (; count >= 4; count -= 4, in += 64, out += 64) {
+            std::memcpy(blocks, in, 64);
+            portable_inverse_quad(wide.data(), blocks, blocks);
+            std::memcpy(out, blocks, 64);
+        }
+        secure_zero(wide.data(), sizeof(wide));
+    }
+    if (count >= 2) {
+        std::memcpy(blocks, in, 32);
+        portable_inverse_pair(keys, blocks, blocks);
+        std::memcpy(out, blocks, 32);
+        count -= 2, in += 32, out += 32;
+    }
+    if (count) {
+        std::memcpy(blocks, in, 16);
+        blocks[0] = portable_inverse_block(keys, blocks[0]);
+        std::memcpy(out, blocks, 16);
+    }
+    secure_zero(blocks, sizeof(blocks));
+}
+
 // The inverse cipher takes the same schedule as the forward one.
 void setup_portable_inverse(const Key256& key, InverseCipherState& state) noexcept {
     expand(key, state.keys, portable_twice);
     portable_prepare(state.keys);
-    state.blocks = portable_inverse_blocks;
+    state.blocks = [](const Block*, const Block* inverse_keys, const Byte* in, Byte* out,
+                      std::size_t count) noexcept {
+        portable_inverse_blocks(inverse_keys, in, out, count);
+    };
 }
 
 } // namespace mkv::detail

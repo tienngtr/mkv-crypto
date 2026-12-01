@@ -170,11 +170,18 @@ struct CipherState {
     CipherEngine engine;
 };
 
-// The inverse cipher: a key schedule in its layout and the function that
-// decrypts with it.
+// Decrypts count independent blocks from in to out, which is in itself or
+// disjoint from it, with the forward cipher's schedule keys or the inverse
+// cipher's schedule inverse_keys, or both.
+using InverseBlocksFunction = void (*)(const Block* keys, const Block* inverse_keys, const Byte* in,
+                                       Byte* out, std::size_t count) noexcept;
+
+// The inverse cipher: the portable inverse cipher's schedule, which the
+// SIMD inverse batches use for runs too short for a batch, and the function
+// that decrypts.
 struct InverseCipherState {
     alignas(16) Schedule keys;
-    BlocksFunction blocks = nullptr;
+    InverseBlocksFunction blocks = nullptr;
 };
 
 // The cipher of the modes of independent blocks, such as ECB: the engine,
@@ -193,13 +200,18 @@ void setup_portable(const Key256& key, CipherState& state) noexcept;
 void setup_portable_inverse(const Key256& key, InverseCipherState& state) noexcept;
 // The portable cipher's batches of independent blocks.
 void portable_blocks(const Block* keys, const Byte* in, Byte* out, std::size_t count) noexcept;
+// The portable inverse cipher's batches over its schedule from
+// setup_portable_inverse.
+void portable_inverse_blocks(const Block* inverse_keys, const Byte* in, Byte* out,
+                             std::size_t count) noexcept;
 
 // Expands the key and sets up the engine for an available cipher other
 // than `automatic`, the portable one or one of the architecture's.
 void setup_cipher(backend::Cipher cipher, const Key256& key, CipherState& state) noexcept;
 
-// The same with block batches and the inverse cipher. Every implementation
-// decrypts with the portable inverse cipher so far.
+// The same with block batches and the inverse cipher. The SIMD inverse
+// batches take the forward schedule and, for short runs, the portable
+// inverse cipher's.
 void setup_block_cipher(backend::Cipher cipher, const Key256& key,
                         BlockCipherState& state) noexcept;
 
@@ -221,7 +233,7 @@ inline void encrypt_blocks(const BlockCipherState& state, const Byte* in, Byte* 
 
 inline void decrypt_blocks(const BlockCipherState& state, const Byte* in, Byte* out,
                            std::size_t count) noexcept {
-    state.inverse.blocks(state.inverse.keys.data(), in, out, count);
+    state.inverse.blocks(state.cipher.keys.data(), state.inverse.keys.data(), in, out, count);
 }
 
 } // namespace mkv::detail
