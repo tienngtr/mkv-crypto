@@ -51,15 +51,16 @@ build/mkv_tests --gtest_filter='Gcm.*'
 
 | File | Covers |
 |---|---|
-| `tests/mkv128_test.cpp` | MKV-128 key schedule and block function against TCVN 14263:2024 |
+| `tests/mkv128_test.cpp` | MKV-128 key schedule, block function and inverse cipher against TCVN 14263:2024, and the portable batches |
 | `tests/gcm_aes_test.cpp` | The GCM and GMAC code with AES engines against NIST CAVP and Wycheproof AES-GCM vectors |
 | `tests/gcm_test.cpp` | MKV-128-GCM fixtures, rejection, argument checks and agreement with the portable implementation |
 | `tests/ctr_test.cpp` | The CTR code with AES engines against NIST SP 800-38A, and `mkv::raw::Ctr`: GCM fixtures, start counters across byte carries and up to 2^32 - 1, rejection and agreement with the portable implementation |
 | `tests/gmac_test.cpp` | MKV-128-GMAC agreement with GCM, verification and implementation selection |
+| `tests/ecb_test.cpp` | The block batches and inverse cipher with AES engines against NIST SP 800-38A, and `mkv::raw::Ecb`: TCVN vector, every block count up to 70 against single blocks, rejection and implementation selection |
 | `tests/backend_test.cpp` | Implementation lists, availability and selection |
 | `tests/arch/<arch>_test.cpp` | Architecture kernels, compiled only for that architecture |
 | `tests/support.hpp` | Shared helpers, including iteration over every available implementation |
-| `tests/aes.cpp` | A portable AES used only by the tests |
+| `tests/aes.cpp` | A portable AES and its inverse, used only by the tests |
 | `tests/aes_engines.hpp` | Cipher engines over that AES with every batch layout the mode code handles |
 | `tests/tcvn_vectors.hpp`, `tests/aes_gcm_vectors.hpp` | The TCVN and NIST test vectors |
 
@@ -165,7 +166,10 @@ GCM's tag with the message as AAD and rejects a flipped tag bit, and that
 raw CTR matches the portable keystream from a start counter chosen by the
 input, in place and split across two calls. Half of those counters lie
 within 32 blocks of the last valid start, so CTR must also reject exactly
-the runs that would pass counter 2^32 - 1. The input chooses the key,
+the runs that would pass counter 2^32 - 1. ECB of the message's whole
+blocks must match the portable cipher and decrypt back, and partial blocks
+must be rejected without writing; portable ECB of GCM's first counter
+blocks must give GCM's keystream. The input chooses the key,
 nonce, AAD, message length up to 4,200 bytes and buffer alignment, so SIMD
 batch and tail sizes are reached early. Building it requires Clang, and it also instruments the
 library with AddressSanitizer and UndefinedBehaviorSanitizer.

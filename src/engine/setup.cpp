@@ -11,4 +11,11 @@ void setup_cipher(backend::Cipher cipher, const Key256& key, CipherState& state)
         arch::setup_cipher(cipher, key, state);
 }
 
+void setup_block_cipher(backend::Cipher cipher, const Key256& key,
+                        BlockCipherState& state) noexcept {
+    setup_cipher(cipher, key, state.cipher);
+    state.blocks = cipher == backend::Cipher::portable ? portable_blocks : nullptr;
+    setup_portable_inverse(key, state.inverse);
+}
+
 } // namespace mkv::detail

@@ -14,6 +14,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 namespace mkv::detail {
 
@@ -135,6 +136,11 @@ struct LaneBatch {
     LanesFunction run;
 };
 
+// Encrypts, or for an inverse cipher decrypts, count independent blocks
+// from in to out, which is in itself or disjoint from it.
+using BlocksFunction = void (*)(const Block* keys, const Byte* in, Byte* out,
+                                std::size_t count) noexcept;
+
 struct CipherEngine {
     BlockFunction block = nullptr;
     // Batches, unused entries empty, and how to use them; without a plan
@@ -164,12 +170,60 @@ struct CipherState {
     CipherEngine engine;
 };
 
+// The inverse cipher: a key schedule in its layout and the function that
+// decrypts with it.
+struct InverseCipherState {
+    alignas(16) Schedule keys;
+    BlocksFunction blocks = nullptr;
+};
+
+// The cipher of the modes of independent blocks, such as ECB: the engine,
+// a batch function over its key schedule, and the inverse cipher. It is
+// separate from CipherState so that the key contexts of GCM and CTR, which
+// never use the batches, keep their fixed sizes.
+struct BlockCipherState {
+    CipherState cipher;
+    // May be null, in which case the engine's block function runs per block.
+    BlocksFunction blocks = nullptr;
+    InverseCipherState inverse;
+};
+
 // The portable cipher's engine, which every build has.
 void setup_portable(const Key256& key, CipherState& state) noexcept;
+void setup_portable_inverse(const Key256& key, InverseCipherState& state) noexcept;
+// The portable cipher's batches of independent blocks.
+void portable_blocks(const Block* keys, const Byte* in, Byte* out, std::size_t count) noexcept;
 
 // Expands the key and sets up the engine for an available cipher other
 // than `automatic`, the portable one or one of the architecture's.
 void setup_cipher(backend::Cipher cipher, const Key256& key, CipherState& state) noexcept;
+
+// The same with block batches and the inverse cipher. Only the portable
+// cipher has batches so far, and every implementation decrypts with the
+// portable inverse cipher.
+void setup_block_cipher(backend::Cipher cipher, const Key256& key,
+                        BlockCipherState& state) noexcept;
+
+// Encrypts count blocks from in to out, which is in itself or disjoint.
+inline void encrypt_blocks(const BlockCipherState& state, const Byte* in, Byte* out,
+                           std::size_t count) noexcept {
+    const auto* keys = state.cipher.keys.data();
+    if (state.blocks) {
+        state.blocks(keys, in, out, count);
+        return;
+    }
+    for (std::size_t i = 0; i < count; ++i) {
+        Block block;
+        std::memcpy(block.data(), in + 16 * i, 16);
+        block = state.cipher.engine.block(keys, block);
+        std::memcpy(out + 16 * i, block.data(), 16);
+    }
+}
+
+inline void decrypt_blocks(const BlockCipherState& state, const Byte* in, Byte* out,
+                           std::size_t count) noexcept {
+    state.inverse.blocks(state.inverse.keys.data(), in, out, count);
+}
 
 } // namespace mkv::detail
 

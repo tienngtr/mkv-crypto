@@ -11,7 +11,7 @@ of operation over time.
 
 The supported modes are GCM and GMAC over MKV-128 with a 256-bit key, a
 96-bit nonce and a 128-bit tag, and unauthenticated CTR with the same
-counter blocks as GCM. Optimized implementations exist for x86-64 and
+counter blocks as GCM and ECB. Optimized implementations exist for x86-64 and
 AArch64, selected at runtime, and for WebAssembly with SIMD128, selected at
 build time. Other targets use portable C++ code.
 Other modes and optimized implementations for more architectures are planned
@@ -22,8 +22,8 @@ hardware requirements and implementation details.
 
 Use CMake 3.20 or later and a C++20 compiler. x86-64 Linux with GCC or Clang
 is the primary tested platform, and the AArch64 code is also tested on two
-Android phones. Each mode has a header: `<mkv/gcm.hpp>`, `<mkv/gmac.hpp>`
-and `<mkv/raw/ctr.hpp>`. Both integration methods provide the `mkv::crypto`
+Android phones. Each mode has a header: `<mkv/gcm.hpp>`, `<mkv/gmac.hpp>`,
+`<mkv/raw/ctr.hpp>` and `<mkv/raw/ecb.hpp>`. Both integration methods provide the `mkv::crypto`
 static library target, which can also be linked into a shared library.
 
 `add_subdirectory` compiles the sources as part of your project. For example,
@@ -120,6 +120,20 @@ boundary by advancing the counter.
 
 const mkv::raw::Ctr ctr(key);
 if (!ctr.apply_keystream_in_place(nonce, counter, data))
+    fail();
+```
+
+ECB applies the block cipher to each 16-byte block on its own, so equal
+plaintext blocks give equal ciphertext. It is a building block for other
+constructions, not a way to encrypt data. It rejects sizes that are not a
+multiple of 16 bytes. Encryption uses the selected implementation;
+decryption uses the portable inverse cipher on every machine so far.
+
+```cpp
+#include <mkv/raw/ecb.hpp>
+
+const mkv::raw::Ecb ecb(key);
+if (!ecb.encrypt_in_place(blocks) || !ecb.decrypt_in_place(blocks))
     fail();
 ```
 

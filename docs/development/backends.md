@@ -5,10 +5,10 @@
 | Directory | Contents |
 |---|---|
 | `include/mkv/` | Public headers: shared types, one header per mode, and `backend.hpp` for choosing implementations explicitly |
-| `src/mkv128/` | MKV-128 S-box arithmetic, key schedule and portable block functions shared by every mode |
-| `src/engine/` | The interface between the modes and the kernels (`engine.hpp`: CTR batches and their plan, wide-key and lane batches), key setup for any cipher implementation (`setup.cpp`), CTR over an engine from any counter, packing several nonces into lane batches, and the portable cipher's engine (`portable.cpp`) |
+| `src/mkv128/` | MKV-128 S-box arithmetic, key schedule and portable block functions shared by every mode, and the portable inverse cipher |
+| `src/engine/` | The interface between the modes and the kernels (`engine.hpp`: CTR batches and their plan, wide-key and lane batches, and for modes of independent blocks the block batches and the inverse cipher), key setup for any cipher implementation (`setup.cpp`), CTR over an engine from any counter, packing several nonces into lane batches, and the portable cipher's engine (`portable.cpp`) |
 | `src/gcm/` | The GCM mode: the public class (`gcm.cpp`), its key context (`state.hpp`), single packets (`seal_open.cpp`), several packets (`many.cpp`) and portable GHASH, and GMAC (`gmac.cpp`), which shares the key context |
-| `src/raw/` | Unauthenticated modes (`mkv::raw`): CTR over the engine |
+| `src/raw/` | Unauthenticated modes (`mkv::raw`): CTR and ECB over the engine |
 | `src/arch/dispatch.hpp` | The interface each architecture implements: available implementations, runtime detection, and filling a key schedule and engine or GHASH powers |
 | `src/arch/prefix_planes.hpp` | The cached-prefix CTR kernel, shared by the SIMD backends of every architecture through an Ops object per backend |
 | `src/arch/portable/` | Dispatch for builds without architecture-specific code |
@@ -51,7 +51,14 @@ Add a public header under `include/mkv/` and the mode under `src/<mode>/`,
 built on the engine: `detail::setup_cipher` expands the key for the chosen
 cipher, `detail::arch::choose` resolves `automatic` and checks
 availability for the mode's `create`, and `detail::ctr` computes keystream
-from any counter. Keep the key context in the public class's fixed storage
+from any counter. Modes of independent blocks, such as ECB, use
+`detail::setup_block_cipher` and `encrypt_blocks` and `decrypt_blocks`
+instead. Their `BlockCipherState` holds a batch function for independent
+blocks and the inverse cipher besides the engine; it is separate so that
+the key contexts of GCM and CTR keep their sizes. Only the portable cipher
+has block batches so far, so the SIMD ciphers encrypt one block per call,
+and every cipher decrypts with the portable inverse cipher, until each
+architecture adds batch and inverse kernels. Keep the key context in the public class's fixed storage
 with `src/common/storage.hpp`. The SIMD CTR kernels take a 96-bit IV and a 32-bit
 big-endian counter (the GCM `inc32` layout). A mode with another counter or
 block layout needs its own kernel entry points in each architecture.
@@ -178,8 +185,8 @@ when the caller selects it, and callers that target engines on other hosts
 select `Ghash::portable`.
 The WebAssembly swizzle compiles to PSHUFB on x86-64 and TBL on AArch64, so
 its secret indices select bytes within registers there too. The portable
-cipher uses only AND, OR, XOR, subtraction and shifts or rotations by
-constants, with no comparisons. The portable GHASH
+cipher, including its inverse, uses only AND, OR, XOR, subtraction and
+shifts or rotations by constants, with no comparisons. The portable GHASH
 relies on `value_barrier` in `src/common/compiler.hpp` to keep compilers from
 turning masks back into branches. Its fallback for compilers without GNU
 inline assembly uses a volatile copy, so check the generated code when

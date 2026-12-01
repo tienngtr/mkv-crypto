@@ -327,53 +327,64 @@ Gains are per 1,400-byte packet unless stated otherwise.
 
 In order of expected value:
 
-1. **A SIMD128 GHASH.** One with `i64x2.extmul_low_i32x4_u` (32-bit
+1. **Block batches and inverse kernels for ECB and XTS.** Only the
+   portable cipher has batches of independent blocks, and every cipher
+   decrypts with the portable inverse cipher in pairs. On Zen 3+, ECB of
+   87 blocks (`ecb encrypt 1400 B` in `mkv_microbench`) takes 45,900 cycles
+   to encrypt with `x86-avx2` (SSSE3 single blocks, 528 per block), 6.7
+   times CTR's 6,840 for 88 blocks, and 153,000 to decrypt (1,760 per
+   block). The portable cipher encrypts them in 78,400 cycles
+   with its batch of four. The SIMD CTR kernels need entry points that take
+   arbitrary input blocks, and every architecture an inverse S-box and the
+   inverse LFSR steps; a portable inverse batch of four would already
+   bring decryption near portable encryption.
+2. **A SIMD128 GHASH.** One with `i64x2.extmul_low_i32x4_u` (32-bit
    products, four bit classes) needs more instructions per block than
    `portable-mul` by estimate and was not tried.
-2. **WebAssembly in Safari.** The SIMD128 plan costs come from V8 on
+3. **WebAssembly in Safari.** The SIMD128 plan costs come from V8 on
    x86-64. On the Pixel 5a the kernels cost about the same relative to a
    single block, so the plan differs only for runs of exactly 7 blocks
    (two 3-block kernels and a block, about 10% slower there than the
    16-block batch). Safari (JavaScriptCore) needs a Mac or an iPhone.
-3. **The NEON plans across core types.** The `arm64-neon` plan uses
+4. **The NEON plans across core types.** The `arm64-neon` plan uses
    Cortex-A76 costs. On a Cortex-A55 the 3- and 4-block kernels gain
    nothing per block, so a 2-block run costs about 30% more there than two
    single blocks. The `arm64-neon-sha3` plan is a measured compromise for
    the X925, X4 and A720 (see above); a wide core such as the X925 would
    prefer the 16-block batch from 5 blocks on. Threads move between core
    types, so any choice per core type needs a compromise.
-4. **Per-packet overhead of `seal_many` and `open_many`.** After batching
+5. **Per-packet overhead of `seal_many` and `open_many`.** After batching
    the prefixes, a 16-byte packet still spends about a quarter of its 415
    cycles on Zen 3+ outside keystream and GHASH, in copying requests into
    lanes and the per-packet GHASH setup.
-5. **AVX-512 VBMI on 256-bit registers** for Ice Lake and Tiger Lake, which
+6. **AVX-512 VBMI on 256-bit registers** for Ice Lake and Tiger Lake, which
    now use AVX2 to avoid their 512-bit clock penalty, and probably Zen 4: a
    32-lane kernel with 256-bit VPERMI2B (4 permutes per S-box instead of
    AVX2's 19 micro-ops) and VPTERNLOGD for the three-way XORs. Needs that
    hardware to measure; SDE and llvm-mca can check and estimate it.
-6. **Check the automatic VBMI choice on Zen 4.** VBMI is now selected
+7. **Check the automatic VBMI choice on Zen 4.** VBMI is now selected
    automatically except on the Intel CPUs that Linux excludes for
    downclocking. Zen 4 runs 512-bit instructions as two 256-bit halves, so
    whether it beats AVX2 prefix there is unmeasured.
-7. **Measure GHASH's share** of a VBMI packet on the runner. On Zen 3+,
+8. **Measure GHASH's share** of a VBMI packet on the runner. On Zen 3+,
    `vpclmul` now takes about 400 of the 9,000 cycles of an AVX2 packet, and
    the VBMI cipher is 1.8 times faster than AVX2, so GHASH is likely under
    10% of a VBMI packet. Stitching can at best hide that share.
-8. **A 512-bit VPCLMULQDQ GHASH** with 16 blocks per reduction would need
+9. **A 512-bit VPCLMULQDQ GHASH** with 16 blocks per reduction would need
    16 stored powers (256 more bytes of key context) and AVX-512. A packet
-   has only 88 blocks, so measure step 5 first.
-9. **Stitch GHASH into the VBMI kernel**, only if step 5 shows a large share.
+   has only 88 blocks, so measure step 6 first.
+10. **Stitch GHASH into the VBMI kernel**, only if step 6 shows a large share.
    The Skylake result above came from the AVX2 kernel, where GHASH's share
    is smaller, so measure again rather than rely on it.
-10. **Copy-free VBMI S-box** on real Ice Lake hardware, where the model
+11. **Copy-free VBMI S-box** on real Ice Lake hardware, where the model
    predicts a gain.
-11. **Register copies and spills on NEON.** With the current S-box, Clang
+12. **Register copies and spills on NEON.** With the current S-box, Clang
    18's `sha3-wide` round loop still has about 47 register copies and 50
    stack loads and stores per round pair of 705 instructions. With EOR3,
    Clang's kernel takes 7–9% fewer cycles than GCC 16's on the X4 and A720;
    without it, GCC is 2% faster on the A76. Hand-scheduled assembly is the
    remaining option.
-12. **SVE2.** The Find X8 has SVE2, but its vector length is probably 128
+13. **SVE2.** The Find X8 has SVE2, but its vector length is probably 128
    bits (not readable from the shell), the same as NEON. SVE2's TBL with
    two registers and BCAX add nothing over the NEON forms used here, so
    SVE2 only helps on cores with longer vectors, such as Neoverse V1 (256

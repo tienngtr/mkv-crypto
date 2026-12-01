@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Microbenchmarks of single operations with nanobench: key setup, seal, open
-// and rejection per packet size, seal_many and open_many per packet, and GMAC
-// and raw CTR over the same cipher per message size. On
+// and rejection per packet size, seal_many and open_many per packet, and GMAC,
+// raw CTR and ECB over the same cipher per message size. On
 // Linux, nanobench also reports cycles and instructions per operation where
 // perf events are allowed. --json FILE writes the results for
 // bench/compare_micro.py, which compares two builds.
@@ -9,6 +9,7 @@
 #include <mkv/gcm.hpp>
 #include <mkv/gmac.hpp>
 #include <mkv/raw/ctr.hpp>
+#include <mkv/raw/ecb.hpp>
 
 #include <nanobench.h>
 
@@ -101,6 +102,7 @@ void run_other_modes(nb::Bench& bench, const Key256& key, const Gcm& gcm, std::s
     std::vector<Byte> input(size, 7), output(size);
     const auto gmac = *Gmac::create(key, gcm.cipher(), gcm.ghash());
     const auto ctr = *raw::Ctr::create(key, gcm.cipher());
+    const auto ecb = *raw::Ecb::create(key, gcm.cipher());
     Gmac::Nonce nonce{};
     std::uint32_t count = 0;
     use_unit(bench, "message", 1);
@@ -112,6 +114,11 @@ void run_other_modes(nb::Bench& bench, const Key256& key, const Gcm& gcm, std::s
         std::copy_n(reinterpret_cast<const Byte*>(&++count), 4, nonce.data());
         nb::doNotOptimizeAway(ctr.apply_keystream(nonce, 1, input, output));
     });
+    // ECB of the whole blocks.
+    const auto blocks = std::span(input).first(size / 16 * 16);
+    const auto out = std::span(output).first(blocks.size());
+    bench.run(label("ecb encrypt", size), [&] { nb::doNotOptimizeAway(ecb.encrypt(blocks, out)); });
+    bench.run(label("ecb decrypt", size), [&] { nb::doNotOptimizeAway(ecb.decrypt(blocks, out)); });
 }
 
 } // namespace

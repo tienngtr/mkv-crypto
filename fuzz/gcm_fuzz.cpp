@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
-// Differential fuzzer for GCM, GMAC and raw CTR. Every available
+// Differential fuzzer for GCM, GMAC, raw CTR and ECB. Every available
 // implementation must produce the portable ciphertext and tag, open its own
 // output, and reject a forgery without writing plaintext. The message is
 // also split into packets for seal_many and open_many, which must match
 // separate calls. GMAC of the message must match GCM's tag with the message
 // as AAD, and CTR from a start counter chosen by the input must match the
 // portable keystream, or be rejected exactly when it would pass counter
-// 2^32 - 1.
+// 2^32 - 1. ECB of the message's whole blocks must match the portable
+// cipher and decrypt back, and portable ECB of GCM's counter blocks must
+// give GCM's keystream.
 //
 // Input layout: 32-byte key, 12-byte nonce, then bytes choosing the AAD
 // length, the message length (up to 4,200), the buffer alignment and the
@@ -22,6 +24,7 @@
 #include <mkv/gcm.hpp>
 #include <mkv/gmac.hpp>
 #include <mkv/raw/ctr.hpp>
+#include <mkv/raw/ecb.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -191,6 +194,22 @@ void check_ctr(const raw::Ctr& ctr, const Input& in, std::uint32_t counter,
     require(std::ranges::equal(out, expected));
 }
 
+// expected is the portable ECB encryption of the message's whole blocks.
+void check_ecb(const raw::Ecb& ecb, const Input& in, std::span<const Byte> expected) {
+    const auto whole = in.message.first(expected.size());
+    std::vector<Byte> out(whole.size());
+    require(ecb.encrypt(whole, out));
+    require(std::ranges::equal(out, expected));
+    require(ecb.decrypt_in_place(out));
+    require(std::ranges::equal(out, whole));
+    if (whole.size() != in.message.size()) {
+        std::vector<Byte> partial(in.message.size(), 0x5a);
+        require(!ecb.encrypt(in.message, partial));
+        require(!ecb.decrypt(in.message, partial));
+        require(std::all_of(partial.begin(), partial.end(), [](Byte x) { return x == 0x5a; }));
+    }
+}
+
 template <class Backend> bool available(std::span<const Backend> list, std::string_view wanted) {
     return std::ranges::any_of(list, [&](Backend candidate) {
         return backend::name(candidate) == wanted && backend::available(candidate);
@@ -268,5 +287,25 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     for (auto cipher : backend::ciphers())
         if (backend::available(cipher))
             check_ctr(*raw::Ctr::create(in.key, cipher), in, counter, keystream, valid);
+
+    // ECB: the portable encryption of GCM's counter blocks from 2 is GCM's
+    // keystream, which ties it to the GCM ciphertext.
+    const auto portable_ecb = raw::Ecb::create(in.key, backend::Cipher::portable);
+    require(portable_ecb.has_value());
+    const auto counter_blocks = std::min<std::size_t>(in.message.size() / 16, 8);
+    std::vector<Byte> counters(16 * counter_blocks);
+    for (std::size_t b = 0; b < counter_blocks; ++b) {
+        std::memcpy(&counters[16 * b], in.nonce.data(), 12);
+        counters[16 * b + 15] = static_cast<Byte>(2 + b);
+    }
+    require(portable_ecb->encrypt_in_place(counters));
+    for (std::size_t i = 0; i < counters.size(); ++i)
+        require((counters[i] ^ in.message[i]) == expected[i]);
+    std::vector<Byte> ecb_expected(in.message.size() / 16 * 16);
+    require(portable_ecb->encrypt(in.message.first(ecb_expected.size()), ecb_expected));
+    check_ecb(raw::Ecb(in.key), in, ecb_expected);
+    for (auto cipher : backend::ciphers())
+        if (backend::available(cipher))
+            check_ecb(*raw::Ecb::create(in.key, cipher), in, ecb_expected);
     return 0;
 }

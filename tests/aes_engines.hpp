@@ -169,6 +169,35 @@ inline std::optional<detail::CipherState> aes_cipher(std::span<const Byte> key, 
     return cipher;
 }
 
+template <unsigned Rounds>
+void aes_inverse_blocks(const Block* keys, const Byte* in, Byte* out, std::size_t count) noexcept {
+    aes::Schedule schedule;
+    schedule.rounds = Rounds;
+    std::copy_n(keys, Rounds + 1, schedule.keys.begin());
+    for (std::size_t i = 0; i < count; ++i) {
+        Block block;
+        std::copy_n(in + 16 * i, 16, block.begin());
+        block = aes::decrypt(schedule, block);
+        std::copy_n(block.begin(), 16, out + 16 * i);
+    }
+}
+
+// AES for the modes of independent blocks, encrypting block by block, or
+// nothing for a key size AES does not have.
+inline std::optional<detail::BlockCipherState> aes_block_cipher(std::span<const Byte> key) {
+    const auto cipher = aes_cipher(key, Layout::block_only);
+    if (!cipher)
+        return std::nullopt;
+    detail::BlockCipherState state{};
+    state.cipher = *cipher;
+    state.inverse.keys = cipher->keys;
+    const auto rounds = key.size() / 4 + 6;
+    state.inverse.blocks = rounds == 10   ? aes_inverse_blocks<10>
+                           : rounds == 12 ? aes_inverse_blocks<12>
+                                          : aes_inverse_blocks<14>;
+    return state;
+}
+
 } // namespace mkv::test
 
 #endif // INCLUDED_AES_ENGINES_HPP_D1bg0I

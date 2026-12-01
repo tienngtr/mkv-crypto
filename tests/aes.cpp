@@ -28,6 +28,23 @@ constexpr std::array<Byte, 256> make_sbox() {
 
 constexpr auto sbox = make_sbox();
 
+constexpr std::array<Byte, 256> make_inverse_sbox() {
+    std::array<Byte, 256> inverse{};
+    for (unsigned v = 0; v < 256; ++v)
+        inverse[sbox[v]] = static_cast<Byte>(v);
+    return inverse;
+}
+
+constexpr auto inverse_sbox = make_inverse_sbox();
+
+constexpr Byte multiply(Byte a, Byte b) {
+    Byte product = 0;
+    for (; b; b >>= 1, a = xtime(a))
+        if (b & 1)
+            product ^= a;
+    return product;
+}
+
 } // namespace
 
 bool expand(std::span<const Byte> key, Schedule& schedule) {
@@ -83,6 +100,29 @@ Block encrypt(const Schedule& schedule, Block state) {
         }
         for (unsigned j = 0; j < 16; ++j)
             state[j] ^= schedule.keys[round][j];
+    }
+    return state;
+}
+
+Block decrypt(const Schedule& schedule, Block state) {
+    for (unsigned j = 0; j < 16; ++j)
+        state[j] ^= schedule.keys[schedule.rounds][j];
+    for (unsigned round = schedule.rounds; round-- > 0;) {
+        // InvShiftRows and InvSubBytes, then the round key and InvMixColumns.
+        Block shifted;
+        for (unsigned j = 0; j < 16; ++j)
+            shifted[(j + 4 * (j % 4)) % 16] = inverse_sbox[state[j]];
+        for (unsigned j = 0; j < 16; ++j)
+            shifted[j] ^= schedule.keys[round][j];
+        if (round == 0)
+            return shifted;
+        for (unsigned c = 0; c < 4; ++c) {
+            const Byte* a = &shifted[4 * c];
+            for (unsigned r = 0; r < 4; ++r)
+                state[4 * c + r] =
+                    static_cast<Byte>(multiply(a[r], 14) ^ multiply(a[(r + 1) % 4], 11) ^
+                                      multiply(a[(r + 2) % 4], 13) ^ multiply(a[(r + 3) % 4], 9));
+        }
     }
     return state;
 }
