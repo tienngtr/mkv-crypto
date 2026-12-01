@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Microbenchmarks of single operations with nanobench: key setup, seal, open
-// and rejection per packet size, and seal_many and open_many per packet. On
+// and rejection per packet size, seal_many and open_many per packet, and GMAC
+// and raw CTR over the same cipher per message size. On
 // Linux, nanobench also reports cycles and instructions per operation where
 // perf events are allowed. --json FILE writes the results for
 // bench/compare_micro.py, which compares two builds.
 #include <mkv/backend.hpp>
 #include <mkv/gcm.hpp>
+#include <mkv/gmac.hpp>
+#include <mkv/raw/ctr.hpp>
 
 #include <nanobench.h>
 
@@ -81,6 +84,24 @@ void run_many(nb::Bench& bench, const Gcm& gcm, std::size_t size) {
     bench.run(label("open_many", size), [&] { nb::doNotOptimizeAway(gcm.open_many(opens)); });
 }
 
+// GMAC of the message and raw CTR over it, with the cipher and GHASH of gcm.
+void run_other_modes(nb::Bench& bench, const Key256& key, const Gcm& gcm, std::size_t size) {
+    std::vector<Byte> input(size, 7), output(size);
+    const auto gmac = *Gmac::create(key, gcm.cipher(), gcm.ghash());
+    const auto ctr = *raw::Ctr::create(key, gcm.cipher());
+    Gmac::Nonce nonce{};
+    std::uint32_t count = 0;
+    bench.unit("message").batch(1);
+    bench.run(label("gmac", size), [&] {
+        std::copy_n(reinterpret_cast<const Byte*>(&++count), 4, nonce.data());
+        nb::doNotOptimizeAway(gmac.compute(nonce, input));
+    });
+    bench.run(label("ctr", size), [&] {
+        std::copy_n(reinterpret_cast<const Byte*>(&++count), 4, nonce.data());
+        nb::doNotOptimizeAway(ctr.apply_keystream(nonce, 1, input, output));
+    });
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -130,6 +151,8 @@ int main(int argc, char** argv) {
         run_single(bench, gcm, size);
     for (auto size : many_sizes)
         run_many(bench, gcm, size);
+    for (auto size : sizes)
+        run_other_modes(bench, key, gcm, size);
     if (json) {
         std::ofstream out(json);
         nb::render(nb::templates::json(), bench, out);
