@@ -15,6 +15,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <type_traits>
 
 namespace mkv::detail::gcm {
 
@@ -35,8 +36,9 @@ void initialize(State&, const Key256&, backend::Cipher, backend::Ghash) noexcept
 void setup_ghash(State&) noexcept;
 
 // The counter of the first payload block. Counter 1 gives the tag mask
-// E(J0).
-inline constexpr std::uint32_t payload_counter = 2;
+// E(J0). ctr takes it as a type, which costs no argument register.
+using PayloadCounter = std::integral_constant<std::uint32_t, 2>;
+inline constexpr std::uint32_t payload_counter = PayloadCounter::value;
 
 // The GCM limits: 2^32 - 2 blocks of data and 2^64 - 1 bits of AAD.
 inline bool lengths_valid(std::uint64_t aad_size, std::uint64_t size) noexcept {

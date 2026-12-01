@@ -13,26 +13,26 @@
 
 namespace mkv::detail {
 
-// The first counter block of a keystream.
-struct CtrStart {
-    Iv96 nonce;
-    std::uint32_t counter;
-};
-
-// out = in ^ keystream E(nonce || counter) from start.counter on, with the
-// 32-bit counter wrapping; in holds out.size() bytes and is out itself or
-// disjoint from it. If preceding is not null, it receives the block before
-// the keystream, E(nonce || start.counter - 1), such as GCM's tag mask, from
-// a spare lane of the last batch when that does not add a batch. Six
-// arguments keep the call in registers on x86-64, and its lambdas are forced
-// inline: Clang outlined the per-batch one, which cost 20 instructions per
-// batch on AArch64.
-inline void ctr(const CipherState& cipher, const CtrStart& start, std::span<Byte> out,
+// out = in ^ keystream E(nonce || counter) from first on, with the 32-bit
+// counter wrapping; in holds out.size() bytes and is out itself or disjoint
+// from it. If preceding is not null, it receives the block before the
+// keystream, E(nonce || first - 1), such as GCM's tag mask, from a spare
+// lane of the last batch when that does not add a batch.
+//
+// First is std::uint32_t, or a std::integral_constant for a fixed first
+// counter such as GCM's, which takes no register: six register arguments
+// keep the call free of stack arguments on x86-64. A runtime counter as a
+// seventh argument cost GCM opens of 16 bytes 1% on Zen 3+, and passing it
+// with the nonce in a struct built on the stack cost seals of 16 bytes 2%
+// and opens of 256 bytes 2%. The lambdas are forced inline: Clang outlined
+// the per-batch one, which cost 20 instructions per batch on AArch64.
+template <class First>
+inline void ctr(const CipherState& cipher, const Iv96& nonce, First first, std::span<Byte> out,
                 const Byte* in, Block* preceding) noexcept {
-    const auto& nonce = start.nonce;
     const auto& engine = cipher.engine;
     const auto* keys = cipher.keys.data();
-    std::uint32_t counter = start.counter;
+    const std::uint32_t start = first;
+    std::uint32_t counter = start;
     if (const auto* plan = engine.plan) {
         // Batches as wide as the wide batch take its wide keys. They and the
         // prefix are prepared on first use, once per call instead of in every
@@ -101,7 +101,7 @@ inline void ctr(const CipherState& cipher, const CtrStart& start, std::span<Byte
         secure_zero(stream.data(), 16 * std::size_t(period));
     }
     if (preceding)
-        *preceding = engine.block(keys, counter_block(nonce, start.counter - 1));
+        *preceding = engine.block(keys, counter_block(nonce, start - 1));
     while (!out.empty()) {
         const auto stream = engine.block(keys, counter_block(nonce, counter++));
         const auto chunk = std::min(out.size(), stream.size());

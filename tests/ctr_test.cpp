@@ -56,7 +56,7 @@ TEST(CtrAes, MatchesSp80038aVectors) {
             // Every prefix of the message, to end in each block and batch.
             for (std::size_t size = 0; size <= plaintext.size(); ++size) {
                 std::array<Byte, 64> out{};
-                detail::ctr(*cipher, {nonce, 0xfcfdfeff}, std::span(out).first(size),
+                detail::ctr(*cipher, nonce, 0xfcfdfeff, std::span(out).first(size),
                             plaintext.data(), nullptr);
                 EXPECT_TRUE(std::equal(out.begin(), out.begin() + size, expected.begin()))
                     << "AES-" << 8 * key.size() << ", " << name(layout) << ", size " << size;
@@ -84,12 +84,12 @@ TEST(CtrAes, BatchedEnginesMatchBlockEngineFromAnyCounter) {
             if ((size + 15) / 16 > std::uint64_t{1} + (0xffffffff - start))
                 continue;
             const auto want = std::span(expected).first(size);
-            detail::ctr(*reference, {nonce, start}, want, input.data(), nullptr);
+            detail::ctr(*reference, nonce, start, want, input.data(), nullptr);
             for (auto layout : layouts) {
                 const auto cipher = aes_cipher(key, layout);
                 ASSERT_TRUE(cipher.has_value());
                 const auto got = std::span(output).first(size);
-                detail::ctr(*cipher, {nonce, start}, got, input.data(), nullptr);
+                detail::ctr(*cipher, nonce, start, got, input.data(), nullptr);
                 EXPECT_TRUE(std::ranges::equal(got, want))
                     << name(layout) << ", counter " << start << ", size " << size;
             }

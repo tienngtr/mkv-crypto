@@ -108,7 +108,7 @@ MKV_INLINE OpenResult short_open(const State& state, const Iv96& nonce, std::spa
     static constexpr std::array<Byte, short_open_bytes> zero{};
     alignas(64) std::array<Byte, short_open_bytes> stream;
     Block mask;
-    ctr(state.cipher, {nonce, payload_counter}, std::span(stream).first(size), zero.data(), &mask);
+    ctr(state.cipher, nonce, PayloadCounter{}, std::span(stream).first(size), zero.data(), &mask);
     const bool good = tags_equal(xor_block(authenticate(state, aad, ciphertext), mask), tag);
     if (good)
         xor_bytes(plaintext.data(), ciphertext.data(), stream.data(), size);
@@ -203,7 +203,7 @@ std::optional<Gcm::Tag> seal(const State& state, const Iv96& nonce, std::span<co
     if (!arguments_valid(plaintext, ciphertext, aad))
         return std::nullopt;
     Block mask;
-    ctr(state.cipher, {nonce, payload_counter}, ciphertext, plaintext.data(), &mask);
+    ctr(state.cipher, nonce, PayloadCounter{}, ciphertext, plaintext.data(), &mask);
     return xor_block(authenticate(state, aad, ciphertext), mask);
 }
 
@@ -225,7 +225,7 @@ bool open(const State& state, const Iv96& nonce, std::span<const Byte> ciphertex
 #endif
     if (!tags_equal(xor_block(authenticate(state, aad, ciphertext), tag_mask(state, nonce)), tag))
         return false;
-    ctr(state.cipher, {nonce, payload_counter}, plaintext, ciphertext.data(), nullptr);
+    ctr(state.cipher, nonce, PayloadCounter{}, plaintext, ciphertext.data(), nullptr);
     return true;
 }
 

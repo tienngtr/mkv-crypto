@@ -67,7 +67,7 @@ bool Ctr::apply_keystream(const Nonce& nonce, std::uint32_t counter, std::span<c
     if (out.size() != in.size() || !detail::same_or_disjoint(in, out) ||
         !counters_suffice(counter, in.size()))
         return false;
-    detail::ctr(state_of<CtrState>(storage_).cipher, {nonce, counter}, out, in.data(), nullptr);
+    detail::ctr(state_of<CtrState>(storage_).cipher, nonce, counter, out, in.data(), nullptr);
     return true;
 }
 
