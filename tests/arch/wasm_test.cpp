@@ -158,5 +158,16 @@ TEST(Wasm, Simd128GhashMatchesPortable) {
                                   detail::simd128_ghash);
 }
 
+// The dot-product GHASH is slower than portable-mul on some phone cores,
+// which a module cannot detect, so only callers select it.
+TEST(Wasm, AutomaticGhashIsPortableMul) {
+    EXPECT_EQ(Gcm(Key256{}).ghash(), backend::Ghash::portable_mul)
+        << "the automatic GHASH must stay portable-mul in every WebAssembly build";
+    const auto selected =
+        Gcm::create(Key256{}, backend::Cipher::automatic, backend::Ghash::wasm_simd128);
+    ASSERT_TRUE(selected.has_value()) << "wasm-simd128 GHASH must stay selectable";
+    EXPECT_EQ(selected->ghash(), backend::Ghash::wasm_simd128);
+}
+
 } // namespace
 } // namespace mkv::test

@@ -74,7 +74,7 @@ block layout needs its own kernel entry points in each architecture.
 | Implementation | Minimum hardware | Details |
 |---|---|---|
 | `Cipher::portable`, `Ghash::portable` | Any target | Bitsliced GF(16) S-box arithmetic on 32-bit words, with a two-block CTR batch on 64-bit words and a four-block batch that keeps 64 bytes in byte planes for every round, and two-limb bit-serial GHASH |
-| `Ghash::portable_mul` | Any target; automatic without carryless multiplication on x86-64 and AArch64, and in WebAssembly builds without SIMD128 | GHASH with 64-bit integer multiplications on operands split into every fourth bit (after BearSSL's `ghash_ctmul64`): six multiplications of 16 products per block, bit reversal for the high halves, and one reduction per four blocks with H^1..H^4 in the key. Other targets never choose it automatically, because it is constant-time only where MUL takes the same time for every operand |
+| `Ghash::portable_mul` | Any target; automatic without carryless multiplication on x86-64 and AArch64, and in every WebAssembly build | GHASH with 64-bit integer multiplications on operands split into every fourth bit (after BearSSL's `ghash_ctmul64`): six multiplications of 16 products per block, bit reversal for the high halves, and one reduction per four blocks with H^1..H^4 in the key. Other targets never choose it automatically, because it is constant-time only where MUL takes the same time for every operand |
 | `Cipher::x86_ssse3` | SSSE3 | Single-block and 16-block cached CTR kernels with register shuffles |
 | `Cipher::x86_avx2` | SSSE3, AVX2, OS support for YMM state | 32-block cached CTR kernel, with 4- and 6-block kernels for short runs and SSSE3 single blocks for tails |
 | `Cipher::x86_gfni` | SSSE3, AVX2, GFNI, OS support for YMM state | 32-block cached CTR using GFNI for the S-box and the LFSR step |
@@ -126,7 +126,7 @@ portable implementations.
 | Implementation | Minimum hardware | Details |
 |---|---|---|
 | `Cipher::wasm_simd128` | An engine with SIMD128, chosen at build time (`MKV_WASM_SIMD128`, on by default) | The NEON kernels on `i8x16.swizzle`, which returns zero past its 16-byte table like TBL. The exp tables span one period with an unsigned minimum as the reduction mod 15, since a 32-byte table takes two swizzles, and the zero cases take two swizzles of 16-byte tables. Single blocks, 2- and 3-block kernels in the single-block layout for short runs, and the 16-block cached CTR kernel |
-| `Ghash::wasm_simd128` | The same | The integer products of `portable_mul` on 16-bit pieces with `i32x4.dot_i16x8_s` (PMADDWD on x86-64): groups of eight blocks with one 16-bit lane per block and its power of H, three Karatsuba levels (27 products of 16-bit pieces, each 16 dot products of the four sets of every fourth bit), and one reduction per group, with H^1..H^8 in the key. Final runs of five to seven blocks take a group padded with zero blocks, and runs of up to four blocks `portable_mul` |
+| `Ghash::wasm_simd128` | The same; only when the caller selects it | The integer products of `portable_mul` on 16-bit pieces with `i32x4.dot_i16x8_s` (PMADDWD on x86-64): groups of eight blocks with one 16-bit lane per block and its power of H, three Karatsuba levels (27 products of 16-bit pieces, each 16 dot products of the four sets of every fourth bit), and one reduction per group, with H^1..H^8 in the key. Final runs of five to seven blocks take a group padded with zero blocks, and runs of up to four blocks `portable_mul` |
 
 Emscripten builds use `src/arch/wasm/` with SIMD128 unless
 `MKV_WASM_SIMD128=OFF`. WebAssembly has no runtime feature detection: an
@@ -135,10 +135,13 @@ lacks, so the build decides, and every file of the library is compiled with
 SIMD128. `Ghash::portable_mul` uses it only for byte swaps and bit
 reversals, which WebAssembly has no scalar instructions for.
 Auto-vectorization is off, because V8 expands the 64-bit vector
-multiplications it produced. SIMD128 builds use `Ghash::wasm_simd128` by
-default, 2.4 times faster per block than `Ghash::portable_mul` on long
-runs under V8 on x86-64, and builds without SIMD128 use
-`Ghash::portable_mul` (see [timing properties](#timing-properties)). With
+multiplications it produced. Every WebAssembly build uses
+`Ghash::portable_mul` by default (see
+[timing properties](#timing-properties)). `Ghash::wasm_simd128` is 2.4
+times faster per block on long runs under V8 and SpiderMonkey on x86-64,
+but on phones it ranged from 15% faster to 50–100% slower depending on the
+core, which a module cannot detect; select it with `Gcm::create` for code
+that runs on desktops. With
 the SIMD128 cipher, `Ghash::portable_mul` made 1,200-byte packets 2.0 times
 faster than the bit-serial GHASH under V8 on x86-64 and 1.4 times faster on
 a Pixel 5a.
@@ -187,8 +190,8 @@ RISC-V cores with Zkt, but not on every core. Builds for x86-64 and AArch64
 therefore use it automatically when the CPU has no carryless
 multiplication: x86-64 without PCLMULQDQ, AArch64 without PMULL (such as
 the Cortex-A72 of a Raspberry Pi 4), MSVC builds for ARM64, and
-portable-only builds. WebAssembly builds without SIMD128 use it too, and
-SIMD128 builds for runs of up to four blocks: engines compile `i64.mul` to
+portable-only builds. WebAssembly builds use it too, and
+`Ghash::wasm_simd128` for runs of up to four blocks: engines compile `i64.mul` to
 the host's multiplication instruction, and browsers and Node.js run mainly
 on x86-64 and AArch64 cores. `Ghash::wasm_simd128` makes the same
 assumption of `i32x4.dot_i16x8_s`, which V8 compiles to PMADDWD on x86-64

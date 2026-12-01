@@ -66,7 +66,12 @@ bool supported(Ghash ghash) noexcept { return ghash == Ghash::wasm_simd128; }
 
 Cipher best_cipher() noexcept { return Cipher::wasm_simd128; }
 
-Ghash best_ghash() noexcept { return Ghash::wasm_simd128; }
+// The dot-product GHASH is 2.4 times faster than portable-mul per block
+// under V8 and SpiderMonkey on x86-64, but on phones it ranged from 15%
+// faster (Cortex-A76) to 50-100% slower (probably Cortex-A720), and a
+// module cannot tell which core it runs on. Callers that target desktops
+// can select it.
+Ghash best_ghash() noexcept { return fallback_ghash; }
 
 void setup_cipher(Cipher, const Key256& key, CipherState& cipher) noexcept {
     expand(key, cipher.keys, simd128_twice);
