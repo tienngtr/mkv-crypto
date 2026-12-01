@@ -43,7 +43,9 @@ inline assembly or compiler builtins except through `src/common/compiler.hpp`.
 3. Select the sources and per-file compiler flags for the target in
    `CMakeLists.txt`, falling back to `src/arch/portable/` otherwise.
 4. Add `tests/arch/<arch>_test.cpp` for direct kernel checks, compiled only
-   for that architecture, and add a CI job that runs the tests on it.
+   for that architecture (`tests/CMakeLists.txt`), and add a CI job that
+   runs the tests on it, with a preset in `CMakePresets.json` if it needs
+   a toolchain or emulator.
 
 The modes reach the cipher only through the engine, so the architecture
 code holds no mode logic and does not depend on any mode's key context. The tests run the same GCM code with AES engines

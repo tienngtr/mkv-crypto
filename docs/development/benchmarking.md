@@ -18,9 +18,9 @@ The OpenSSL benchmark uses EVP's usual streaming decrypt API and discards the
 output buffer if verification fails.
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMKV_BUILD_BENCHMARK=ON
-cmake --build build --parallel
-build/mkv_bench 14263 > results.csv
+cmake --preset bench
+cmake --build --preset bench --parallel
+build-bench/mkv_bench 14263 > results.csv
 ```
 
 ## Packet benchmarks
@@ -36,11 +36,10 @@ same seed and CPU for the default and fast-reject builds. The individual
 trials use elapsed time.
 
 ```sh
-cmake -S . -B build-fast -DCMAKE_BUILD_TYPE=Release -DMKV_BUILD_BENCHMARK=ON \
-  -DMKV_GCM_FAST_REJECT=ON
-cmake --build build-fast --parallel
-taskset -c 3 build/mkv_bench --packet 14263 > packet-default.csv
-taskset -c 3 build-fast/mkv_bench --packet 14263 > packet-fast-reject.csv
+cmake --preset bench -B build-bench-fast -DMKV_GCM_FAST_REJECT=ON
+cmake --build build-bench-fast --parallel
+taskset -c 3 build-bench/mkv_bench --packet 14263 > packet-default.csv
+taskset -c 3 build-bench-fast/mkv_bench --packet 14263 > packet-fast-reject.csv
 ```
 
 Repeat `--cipher` to interleave several backends in one run. Use `--hash`
@@ -48,7 +47,7 @@ to hold the GHASH backend fixed. Explicit selections must be available on
 the CPU. Run timing comparisons natively on a host with the requested features.
 
 ```sh
-taskset -c 3 build/mkv_bench --packet \
+taskset -c 3 build-bench/mkv_bench --packet \
   --cipher x86-avx2 --cipher x86-gfni --cipher x86-avx512-vbmi \
   --hash x86-pclmul 14263 > packet-ciphers.csv
 ```
@@ -69,9 +68,9 @@ cycles and instructions per operation where perf events are allowed
 (`perf_event_paranoid` of 2 or less); elsewhere it reports time only.
 
 ```sh
-taskset -c 3 build/mkv_microbench --json before.json
+taskset -c 3 build-bench/mkv_microbench --json before.json
 # rebuild with the change
-taskset -c 3 build/mkv_microbench --json after.json
+taskset -c 3 build-bench/mkv_microbench --json after.json
 bench/compare_micro.py before.json after.json
 ```
 
@@ -92,8 +91,8 @@ removes the control flow and runs the dynamic instruction stream through
 `mkv_kernel_cycles` driver it traces.
 
 ```sh
-cmake --build build --target mkv_kernel_cycles
-SDE=/opt/intel-sde/sde64 bench/kernel_cycles.py build/mkv_kernel_cycles \
+cmake --build --preset bench --target mkv_kernel_cycles
+SDE=/opt/intel-sde/sde64 bench/kernel_cycles.py build-bench/mkv_kernel_cycles \
   --cpu graniterapids --cpu znver4 --kernel avx2-prefix --kernel vbmi
 ```
 
@@ -106,7 +105,7 @@ them to rank variants and to find the bottleneck (`llvm-mca
 hardware. For kernels the host supports, count cycles directly:
 
 ```sh
-perf stat -e cycles:u build/mkv_kernel_cycles avx2-prefix 300000
+perf stat -e cycles:u build-bench/mkv_kernel_cycles avx2-prefix 300000
 ```
 
 Divide by the call count and the block count that the driver prints. The
@@ -121,7 +120,7 @@ with `-DMKV_BUILD_BENCHMARK=ON`, Android's `simpleperf` counts their cycles
 on a phone, here pinned to CPU 7:
 
 ```sh
-adb push build-android/mkv_kernel_cycles /data/local/tmp/
+adb push build-android-arm64/mkv_kernel_cycles /data/local/tmp/
 adb shell taskset 80 simpleperf stat -e cpu-cycles:u \
   /data/local/tmp/mkv_kernel_cycles neon-wide 100000
 ```

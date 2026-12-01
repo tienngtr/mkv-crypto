@@ -1,16 +1,20 @@
 # Building and testing
 
-Use CMake 3.20 or later and a C++20 compiler. Local development mainly uses
+Use CMake 3.21 or later and a C++20 compiler. Local development mainly uses
 GCC or Clang on x86-64 Linux. Run these commands from the repository root.
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-cmake --build build --parallel
-ctest --test-dir build --output-on-failure
+cmake --preset release
+cmake --build --preset release --parallel
+ctest --preset release
 ```
 
-Set `CXX=g++` or `CXX=clang++` when configuring a fresh build directory to
-select a compiler. The [CI workflow](../../.github/workflows/ci.yml) runs
+Each preset in [CMakePresets.json](../../CMakePresets.json) builds in
+`build-<preset>`; `cmake --list-presets=all` lists them. Set `CXX=g++` or
+`CXX=clang++` when configuring a fresh build directory to select a
+compiler, and pass `-B DIR` to configure a preset into another directory,
+for example one per compiler. Without presets, the usual
+`cmake -S . -B build -DCMAKE_BUILD_TYPE=Release` works too. The [CI workflow](../../.github/workflows/ci.yml) runs
 both compilers and also checks vendored source and installed-package
 integration. It also runs the tests on these targets:
 
@@ -46,7 +50,7 @@ CTest lists each test case separately. Run a subset directly with
 GoogleTest's filter, which helps under slow emulators.
 
 ```sh
-build/mkv_tests --gtest_filter='Gcm.*'
+build-release/mkv_tests --gtest_filter='Gcm.*'
 ```
 
 | File | Covers |
@@ -75,18 +79,18 @@ iostreams in test code.
 
 ## Build variants
 
-Use separate build directories for the portable-only and fast-reject
-variants tested in CI. The portable-only build leaves out the
+The `portable`, `fast-reject` and `sanitize` presets build the variants
+tested in CI; `sanitize` runs the tests under AddressSanitizer and
+UndefinedBehaviorSanitizer with GCC or Clang. The portable-only build leaves out the
 architecture-specific code, as on other architectures. Automatic dispatch
 selects the portable cipher and GHASH (`portable-mul` on x86-64, AArch64
 and WebAssembly), and `mkv::backend::available` reports the other
 implementations as unavailable.
 
 ```sh
-cmake -S . -B build-portable -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
-  -DMKV_PORTABLE_ONLY=ON
-cmake --build build-portable --parallel
-ctest --test-dir build-portable --output-on-failure
+cmake --preset portable
+cmake --build --preset portable --parallel
+ctest --preset portable
 ```
 
 The fast-reject build computes the tag mask separately and waits for
@@ -97,26 +101,23 @@ requires the AVX2 prefix cipher. Run it on a host with SSSE3, AVX2, and OS
 support for YMM state, and under Intel SDE for the other two.
 
 ```sh
-cmake -S . -B build-fast -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
-  -DMKV_GCM_FAST_REJECT=ON
-cmake --build build-fast --parallel
-build-fast/mkv_tests --require-cipher x86-avx2
+cmake --preset fast-reject
+cmake --build --preset fast-reject --parallel
+build-fast-reject/mkv_tests --require-cipher x86-avx2
 ```
 
 ### Testing other targets locally
 
 Static test binaries for other architectures run under QEMU user emulation
 (`qemu-aarch64`, `qemu-arm`). For Android, configure with the NDK toolchain
-file and let CTest use the emulator.
+file and let CTest use the emulator. The `android-arm64` preset does that
+with the NDK in `$ANDROID_NDK`; for the other ABIs, override `ANDROID_ABI`
+and the emulator, as the `android` CI job does.
 
 ```sh
-cmake -S . -B build-android -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK/build/cmake/android.toolchain.cmake" \
-  -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=24 \
-  -DCMAKE_EXE_LINKER_FLAGS=-static \
-  -DCMAKE_CROSSCOMPILING_EMULATOR=qemu-aarch64
-cmake --build build-android --parallel
-ctest --test-dir build-android --output-on-failure
+ANDROID_NDK=/path/to/ndk cmake --preset android-arm64
+cmake --build --preset android-arm64 --parallel
+ctest --preset android-arm64
 ```
 
 To run the same static arm64-v8a binaries on an attached Android device,
@@ -124,7 +125,7 @@ push them with `adb`. `taskset` pins the run to one CPU; CPU numbering and
 core types differ between phones.
 
 ```sh
-adb push build-android/mkv_tests /data/local/tmp/mkv_tests
+adb push build-android-arm64/mkv_tests /data/local/tmp/mkv_tests
 adb shell /data/local/tmp/mkv_tests --require-cipher arm64-neon \
   --require-ghash arm64-pmull
 ```
@@ -136,13 +137,14 @@ A static build from a Linux AArch64 GCC cross compiler, as in the
 `cross` CI job, also runs on Android this way, which measures GCC's code
 on the phone.
 
-For WebAssembly, configure through `emcmake`. CTest runs the tests with
-Node.js.
+For WebAssembly, configure through `emcmake`, which adds Emscripten's
+toolchain file. CTest runs the tests with Node.js. The `wasm-relaxed` and
+`wasm-scalar` presets build the other two variants below.
 
 ```sh
-emcmake cmake -S . -B build-wasm -DCMAKE_BUILD_TYPE=Release
-cmake --build build-wasm --parallel
-ctest --test-dir build-wasm --output-on-failure
+emcmake cmake --preset wasm
+cmake --build --preset wasm --parallel
+ctest --preset wasm
 ```
 
 WebAssembly has no runtime feature detection: a module that uses an
@@ -193,9 +195,8 @@ mode on every CPU, and keeps new inputs in `build-fuzz/fuzz-corpus` and
 failing ones in `build-fuzz/fuzz-artifacts`:
 
 ```sh
-CXX=clang++ cmake -S . -B build-fuzz -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-  -DBUILD_TESTING=OFF -DMKV_BUILD_FUZZERS=ON
-cmake --build build-fuzz --parallel
+cmake --preset fuzz
+cmake --build --preset fuzz --parallel
 fuzz/run.sh -t 300 build-fuzz            # both targets, 5 minutes each
 fuzz/run.sh -t 300 build-fuzz blocks     # one target
 fuzz/run.sh --replay build-fuzz          # the seed and working corpora once
@@ -217,7 +218,15 @@ with every compiler and emulator in CI, checks them in seconds. With
 `-DMKV_SDE=/path/to/sde64` on x86-64, `ctest -L '^sde$'` also runs the
 unit tests under SDE (about 20 seconds), and `ctest -L sde-corpus` the
 corpus replays (about a minute); `-L` takes a regular expression, so a
-plain `-L sde` runs both.
+plain `-L sde` runs both. The `release` preset takes the path from `SDE`
+when configuring, leaves both out of `ctest --preset release`, and
+`ctest --preset sde` runs the unit tests under SDE:
+
+```sh
+SDE=/opt/intel-sde/sde64 cmake --preset release
+cmake --build --preset release --parallel
+ctest --preset sde
+```
 
 How much to fuzz:
 
@@ -266,7 +275,7 @@ unavailable. For example, use an accelerated Release build to test both
 GFNI and AVX-512 VBMI under Intel SDE.
 
 ```sh
-sde64 -icx -- build/mkv_tests --require-cipher x86-gfni \
+sde64 -icx -- build-release/mkv_tests --require-cipher x86-gfni \
   --require-cipher x86-avx512-vbmi
 ```
 
@@ -281,9 +290,9 @@ from the default build above. Static linking lets Valgrind run on Linux
 systems with stripped loader symbols.
 
 ```sh
-c++ -O2 -static -std=c++20 -Iinclude tests/taint.cpp build/libmkv_crypto.a \
-  -o build/mkv_taint
-valgrind --error-exitcode=1 build/mkv_taint
+c++ -O2 -static -std=c++20 -Iinclude tests/taint.cpp build-release/libmkv_crypto.a \
+  -o build-release/mkv_taint
+valgrind --error-exitcode=1 build-release/mkv_taint
 ```
 
 The probe checks the instructions exercised on the tested compiler builds.

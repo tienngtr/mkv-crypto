@@ -1,0 +1,246 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 21,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "binaryDir": "${sourceDir}/build-${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "release",
+      "inherits": "base",
+      "displayName": "Release",
+      "cacheVariables": {
+        "MKV_SDE": "$env{SDE}"
+      },
+      "description": "Release build with tests; CXX selects the compiler, and SDE (the path of sde64) adds the tests under Intel SDE"
+    },
+    {
+      "name": "debug",
+      "inherits": "base",
+      "displayName": "Debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      },
+      "description": "Debug build with tests"
+    },
+    {
+      "name": "portable",
+      "inherits": "base",
+      "displayName": "Portable only",
+      "cacheVariables": {
+        "MKV_PORTABLE_ONLY": "ON"
+      },
+      "description": "Portable implementations only"
+    },
+    {
+      "name": "fast-reject",
+      "inherits": "base",
+      "displayName": "Fast reject",
+      "cacheVariables": {
+        "MKV_GCM_FAST_REJECT": "ON"
+      },
+      "description": "Tags verified before the payload keystream"
+    },
+    {
+      "name": "sanitize",
+      "inherits": "base",
+      "displayName": "Sanitizers",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined"
+      },
+      "description": "AddressSanitizer and UndefinedBehaviorSanitizer"
+    },
+    {
+      "name": "bench",
+      "inherits": "base",
+      "displayName": "Benchmarks",
+      "cacheVariables": {
+        "MKV_BUILD_BENCHMARK": "ON"
+      },
+      "description": "Release build with the tests and the benchmarks"
+    },
+    {
+      "name": "fuzz",
+      "inherits": "base",
+      "displayName": "Fuzzers",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "BUILD_TESTING": "OFF",
+        "MKV_BUILD_FUZZERS": "ON"
+      },
+      "description": "libFuzzer targets with sanitizers (Clang), for fuzz/run.sh"
+    },
+    {
+      "name": "android-arm64",
+      "inherits": "base",
+      "displayName": "Android arm64-v8a",
+      "cacheVariables": {
+        "CMAKE_TOOLCHAIN_FILE": "$env{ANDROID_NDK}/build/cmake/android.toolchain.cmake",
+        "ANDROID_ABI": "arm64-v8a",
+        "ANDROID_PLATFORM": "24",
+        "CMAKE_EXE_LINKER_FLAGS": "-static",
+        "CMAKE_CROSSCOMPILING_EMULATOR": "qemu-aarch64"
+      },
+      "description": "Static Android arm64-v8a binaries from $ANDROID_NDK, tested under qemu-aarch64"
+    },
+    {
+      "name": "wasm",
+      "inherits": "base",
+      "displayName": "WebAssembly SIMD128",
+      "description": "WebAssembly with SIMD128 (configure through emcmake)"
+    },
+    {
+      "name": "wasm-relaxed",
+      "inherits": "base",
+      "displayName": "WebAssembly relaxed SIMD",
+      "cacheVariables": {
+        "MKV_WASM_RELAXED_SIMD": "ON"
+      },
+      "description": "WebAssembly with relaxed SIMD (configure through emcmake)"
+    },
+    {
+      "name": "wasm-scalar",
+      "inherits": "base",
+      "displayName": "WebAssembly scalar",
+      "cacheVariables": {
+        "MKV_WASM_SIMD128": "OFF"
+      },
+      "description": "WebAssembly without SIMD (configure through emcmake)"
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "release",
+      "configurePreset": "release"
+    },
+    {
+      "name": "debug",
+      "configurePreset": "debug"
+    },
+    {
+      "name": "portable",
+      "configurePreset": "portable"
+    },
+    {
+      "name": "fast-reject",
+      "configurePreset": "fast-reject"
+    },
+    {
+      "name": "sanitize",
+      "configurePreset": "sanitize"
+    },
+    {
+      "name": "bench",
+      "configurePreset": "bench"
+    },
+    {
+      "name": "fuzz",
+      "configurePreset": "fuzz"
+    },
+    {
+      "name": "android-arm64",
+      "configurePreset": "android-arm64"
+    },
+    {
+      "name": "wasm",
+      "configurePreset": "wasm"
+    },
+    {
+      "name": "wasm-relaxed",
+      "configurePreset": "wasm-relaxed"
+    },
+    {
+      "name": "wasm-scalar",
+      "configurePreset": "wasm-scalar"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "release",
+      "inherits": "base",
+      "configurePreset": "release",
+      "description": "Every test except those under Intel SDE",
+      "filter": {
+        "exclude": {
+          "label": "sde"
+        }
+      }
+    },
+    {
+      "name": "debug",
+      "inherits": "base",
+      "configurePreset": "debug"
+    },
+    {
+      "name": "portable",
+      "inherits": "base",
+      "configurePreset": "portable"
+    },
+    {
+      "name": "fast-reject",
+      "inherits": "base",
+      "configurePreset": "fast-reject"
+    },
+    {
+      "name": "sanitize",
+      "inherits": "base",
+      "configurePreset": "sanitize"
+    },
+    {
+      "name": "bench",
+      "inherits": "base",
+      "configurePreset": "bench"
+    },
+    {
+      "name": "android-arm64",
+      "inherits": "base",
+      "configurePreset": "android-arm64"
+    },
+    {
+      "name": "wasm",
+      "inherits": "base",
+      "configurePreset": "wasm"
+    },
+    {
+      "name": "wasm-relaxed",
+      "inherits": "base",
+      "configurePreset": "wasm-relaxed"
+    },
+    {
+      "name": "wasm-scalar",
+      "inherits": "base",
+      "configurePreset": "wasm-scalar"
+    },
+    {
+      "name": "sde",
+      "inherits": "base",
+      "configurePreset": "release",
+      "filter": {
+        "include": {
+          "label": "^sde$"
+        }
+      },
+      "description": "Unit tests under Intel SDE (configure release with SDE set)",
+      "displayName": "Intel SDE"
+    }
+  ]
+}

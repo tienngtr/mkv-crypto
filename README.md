@@ -20,7 +20,7 @@ hardware requirements and implementation details.
 
 ## Use as a library
 
-Use CMake 3.20 or later and a C++20 compiler. x86-64 Linux with GCC or Clang
+Use CMake 3.21 or later and a C++20 compiler. x86-64 Linux with GCC or Clang
 is the primary tested platform, and the AArch64 code is also tested on two
 Android phones. Each mode has a header: `<mkv/gcm.hpp>`, `<mkv/gmac.hpp>`,
 `<mkv/raw/ctr.hpp>`, `<mkv/raw/ecb.hpp>` and `<mkv/raw/xts.hpp>`. Both

@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: MIT
-cmake_minimum_required(VERSION 3.20)
+# Newer policies where available; CMP0128 (3.22) makes CXX_EXTENSIONS apply
+# even when the compiler's default standard is new enough.
+cmake_minimum_required(VERSION 3.21...3.31)
 project(mkv_crypto VERSION 0.1.0 LANGUAGES CXX)
 
 option(MKV_PORTABLE_ONLY "Build only the portable implementations" OFF)
@@ -7,9 +9,20 @@ option(MKV_WASM_SIMD128 "Use SIMD128 in WebAssembly builds, which then need an e
 option(MKV_WASM_RELAXED_SIMD
   "Also use relaxed SIMD in WebAssembly builds, which then need an engine with it" OFF)
 option(MKV_GCM_FAST_REJECT "Verify tags before generating payload keystream" OFF)
+option(MKV_INSTALL "Install the MKV Crypto library and CMake package" "${PROJECT_IS_TOP_LEVEL}")
+option(MKV_BUILD_TESTS "Build the tests when another project adds MKV Crypto (BUILD_TESTING otherwise)" OFF)
+option(MKV_SYSTEM_GTEST "Use an installed GoogleTest instead of downloading it" OFF)
+set(MKV_SDE "" CACHE FILEPATH "Intel SDE (sde64) for the sde-labelled tests")
+option(MKV_BUILD_FUZZERS "Build the libFuzzer targets (Clang only)" OFF)
+option(MKV_BUILD_BENCHMARK "Build the benchmark, with the OpenSSL comparison if found" OFF)
+
+# Standard C++20, without GNU extensions, for every target of this project.
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Pick the architecture-specific implementations for the target. Anything
 # without them, or with a compiler they do not support, uses the portable code.
+# That includes macOS universal builds (several CMAKE_OSX_ARCHITECTURES),
+# whose files are compiled once for every architecture.
 set(mkv_arch portable)
 if(NOT MKV_PORTABLE_ONLY)
   list(LENGTH CMAKE_OSX_ARCHITECTURES mkv_osx_arch_count)
@@ -32,6 +45,8 @@ if(NOT MKV_PORTABLE_ONLY)
 endif()
 message(STATUS "MKV Crypto: using ${mkv_arch} implementations")
 
+# Static only: the library exports no symbols from a shared object, and
+# consumers link it into their own libraries (it is position-independent).
 add_library(mkv_crypto STATIC
   src/backend.cpp
   src/engine/portable.cpp
@@ -138,106 +153,30 @@ if(MKV_GCM_FAST_REJECT)
   target_compile_definitions(mkv_crypto PRIVATE MKV_GCM_FAST_REJECT)
 endif()
 
-if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
-  set(mkv_standalone ON)
+if(PROJECT_IS_TOP_LEVEL)
   include(CTest)
   set(mkv_build_tests "${BUILD_TESTING}")
 else()
-  set(mkv_standalone OFF)
-  option(MKV_BUILD_TESTS "Build MKV Crypto tests in the parent project" OFF)
   set(mkv_build_tests "${MKV_BUILD_TESTS}")
 endif()
 
-# The fuzz targets, fuzz/<name>_fuzz.cpp with the seed corpus
-# fuzz/corpus/<name>: GCM and GMAC, and the modes of the raw cipher.
-set(mkv_fuzz_targets gcm blocks)
+# Keep the test, fuzz and benchmark programs at the top of the build
+# directory, where the scripts, CI and documentation run them.
+if(NOT CMAKE_RUNTIME_OUTPUT_DIRECTORY)
+  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+endif()
 
 if(mkv_build_tests)
   enable_testing()
-  option(MKV_SYSTEM_GTEST "Use an installed GoogleTest instead of downloading it" OFF)
-  if(MKV_SYSTEM_GTEST)
-    find_package(GTest 1.14 CONFIG REQUIRED)
-  else()
-    include(FetchContent)
-    set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
-    set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
-    # Match the runtime library CMake selects for MSVC targets.
-    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
-    if(EMSCRIPTEN)
-      set(gtest_disable_pthreads ON CACHE BOOL "" FORCE)
-    endif()
-    FetchContent_Declare(googletest
-      URL https://github.com/google/googletest/archive/refs/tags/v1.18.0.tar.gz
-      URL_HASH SHA256=6e3191c1455468b3fc35a417fb565c1c5071aee1b7e7f85e30cf48a98d37d8b5
-      DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
-    FetchContent_MakeAvailable(googletest)
-  endif()
-
-  add_executable(mkv_tests
-    tests/main.cpp
-    tests/aes.cpp
-    tests/backend_test.cpp
-    tests/gcm_aes_test.cpp
-    tests/ctr_test.cpp
-    tests/ecb_test.cpp
-    tests/xts_test.cpp
-    tests/gcm_test.cpp
-    tests/gmac_test.cpp
-    tests/mkv128_test.cpp)
-  if(mkv_arch STREQUAL "x86")
-    target_sources(mkv_tests PRIVATE tests/arch/x86_test.cpp)
-  elseif(mkv_arch STREQUAL "arm64")
-    target_sources(mkv_tests PRIVATE tests/arch/arm64_test.cpp)
-  elseif(mkv_arch STREQUAL "wasm")
-    target_sources(mkv_tests PRIVATE tests/arch/wasm_test.cpp)
-  endif()
-  target_include_directories(mkv_tests PRIVATE src tests)
-  target_link_libraries(mkv_tests PRIVATE mkv::crypto GTest::gtest)
-  include(GoogleTest)
-  # Discover the test cases when CTest runs, which also works for
-  # cross-compiled tests through CMAKE_CROSSCOMPILING_EMULATOR.
-  gtest_discover_tests(mkv_tests DISCOVERY_MODE PRE_TEST)
-
-  # Replay the fuzzers' seed corpora without libFuzzer, with every compiler.
-  # A libFuzzer build replays them when fuzzing instead.
-  if(NOT MKV_BUILD_FUZZERS)
-    foreach(target IN LISTS mkv_fuzz_targets)
-      add_executable(mkv_fuzz_${target}_replay fuzz/${target}_fuzz.cpp fuzz/replay.cpp)
-      target_link_libraries(mkv_fuzz_${target}_replay PRIVATE mkv::crypto)
-      if(EMSCRIPTEN)
-        # Read the corpus from the host file system under Node.js.
-        target_link_options(mkv_fuzz_${target}_replay PRIVATE -sNODERAWFS=1)
-      endif()
-      add_test(NAME fuzz_${target}_corpus
-        COMMAND mkv_fuzz_${target}_replay "${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus/${target}")
-    endforeach()
-  endif()
-
-  # The x86 SIMD kernels this machine lacks, under Intel SDE's Sapphire
-  # Rapids model (GFNI, AVX-512 VBMI, VPCLMULQDQ): the unit tests with the
-  # label sde (about 20 seconds; select them with ctest -L '^sde$') and the
-  # fuzz corpus replays with the label sde-corpus (about a minute).
-  set(MKV_SDE "" CACHE FILEPATH "Intel SDE (sde64) for the sde-labelled tests")
-  if(MKV_SDE AND mkv_arch STREQUAL "x86")
-    set(mkv_sde_backends x86-gfni x86-avx512-vbmi x86-vpclmul)
-    add_test(NAME mkv_tests_sde
-      COMMAND "${MKV_SDE}" -spr -- $<TARGET_FILE:mkv_tests> --require-cipher x86-gfni
-        --require-cipher x86-avx512-vbmi --require-ghash x86-vpclmul)
-    set_tests_properties(mkv_tests_sde PROPERTIES LABELS sde)
-    if(NOT MKV_BUILD_FUZZERS)
-      foreach(target IN LISTS mkv_fuzz_targets)
-        add_test(NAME fuzz_${target}_corpus_sde
-          COMMAND "${MKV_SDE}" -spr -- $<TARGET_FILE:mkv_fuzz_${target}_replay>
-            "${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus/${target}")
-        string(REPLACE ";" " " mkv_sde_require "${mkv_sde_backends}")
-        set_tests_properties(fuzz_${target}_corpus_sde PROPERTIES LABELS sde-corpus
-          ENVIRONMENT "MKV_FUZZ_REQUIRE=${mkv_sde_require}")
-      endforeach()
-    endif()
-  endif()
+  add_subdirectory(tests)
+endif()
+if(mkv_build_tests OR MKV_BUILD_FUZZERS)
+  add_subdirectory(fuzz)
+endif()
+if(MKV_BUILD_BENCHMARK)
+  add_subdirectory(bench)
 endif()
 
-option(MKV_INSTALL "Install the MKV Crypto library and CMake package" "${mkv_standalone}")
 if(MKV_INSTALL)
   include(GNUInstallDirs)
   include(CMakePackageConfigHelpers)
@@ -259,51 +198,4 @@ if(MKV_INSTALL)
     "${CMAKE_CURRENT_BINARY_DIR}/mkv_cryptoConfig.cmake"
     "${CMAKE_CURRENT_BINARY_DIR}/mkv_cryptoConfigVersion.cmake"
     DESTINATION "${mkv_package_dir}")
-endif()
-
-option(MKV_BUILD_FUZZERS "Build the libFuzzer targets (Clang only)" OFF)
-if(MKV_BUILD_FUZZERS)
-  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    message(FATAL_ERROR "MKV_BUILD_FUZZERS requires Clang with libFuzzer")
-  endif()
-  # Instrument the library for coverage and check it with sanitizers too.
-  set(mkv_fuzz_sanitizers address,undefined)
-  target_compile_options(mkv_crypto PRIVATE
-    -fsanitize=fuzzer-no-link,${mkv_fuzz_sanitizers} -fno-omit-frame-pointer
-    "-fsanitize-coverage-ignorelist=${CMAKE_CURRENT_SOURCE_DIR}/fuzz/coverage_ignorelist.txt")
-  foreach(target IN LISTS mkv_fuzz_targets)
-    add_executable(mkv_fuzz_${target} fuzz/${target}_fuzz.cpp)
-    target_link_libraries(mkv_fuzz_${target} PRIVATE mkv::crypto)
-    target_compile_options(mkv_fuzz_${target} PRIVATE -fsanitize=fuzzer,${mkv_fuzz_sanitizers})
-    target_link_options(mkv_fuzz_${target} PRIVATE -fsanitize=fuzzer,${mkv_fuzz_sanitizers})
-  endforeach()
-endif()
-
-option(MKV_BUILD_BENCHMARK "Build the benchmark, with the OpenSSL comparison if found" OFF)
-if(MKV_BUILD_BENCHMARK)
-  find_package(OpenSSL COMPONENTS Crypto)
-  add_executable(mkv_bench bench/bench.cpp)
-  target_link_libraries(mkv_bench PRIVATE mkv::crypto)
-  if(OpenSSL_FOUND)
-    target_link_libraries(mkv_bench PRIVATE OpenSSL::Crypto)
-    target_compile_definitions(mkv_bench PRIVATE MKV_BENCH_OPENSSL)
-  else()
-    message(STATUS "MKV Crypto: OpenSSL not found, benchmarking without the AES comparison")
-  endif()
-  # Single-operation microbenchmarks with nanobench (MIT), fetched for
-  # benchmark builds only.
-  include(FetchContent)
-  FetchContent_Declare(nanobench
-    URL https://github.com/martinus/nanobench/archive/refs/tags/v4.6.0.tar.gz
-    URL_HASH SHA256=80fe0835e85da6acc57285354d86b17d5d1dc7182432a5eaea3b2098a17d4c26
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
-  FetchContent_MakeAvailable(nanobench)
-  add_executable(mkv_microbench bench/microbench.cpp)
-  target_link_libraries(mkv_microbench PRIVATE mkv::crypto nanobench::nanobench)
-  if(mkv_arch STREQUAL "x86" OR mkv_arch STREQUAL "arm64")
-    # Runs single kernels for bench/kernel_cycles.py and perf stat.
-    add_executable(mkv_kernel_cycles bench/kernel_cycles.cpp)
-    target_include_directories(mkv_kernel_cycles PRIVATE src)
-    target_link_libraries(mkv_kernel_cycles PRIVATE mkv::crypto)
-  endif()
 endif()
