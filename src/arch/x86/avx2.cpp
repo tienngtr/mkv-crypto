@@ -287,8 +287,9 @@ void avx2_ctr8(const Block* keys, const Iv96& nonce, const Block&, std::uint32_t
 // Runs of at least this many nonces take a batch of 32 in byte planes,
 // padded if needed; shorter ones go four at a time in two registers. On
 // Zen 3+ a batch took about 135 ns for any count, four nonces 60 ns and
-// five to eight about 130.
-constexpr std::size_t prefixes_min_planes = 8;
+// five to eight about 130; on the P-cores of a Core i9-14900 a batch took 92
+// ns, four nonces 38 and five to eight 75.
+constexpr std::size_t prefixes_min_planes = 9;
 
 void avx2_prepare_prefixes(const Block* keys, const Iv96* nonces, Block* prefixes,
                            std::size_t count) noexcept {
