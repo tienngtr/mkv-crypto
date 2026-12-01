@@ -46,11 +46,15 @@ inline bool equal_in_constant_time(std::span<const Byte> a, std::span<const Byte
     return value_barrier(difference) == 0;
 }
 
-// Compares two tags in constant time.
+// Compares two tags in constant time, eight bytes at a time.
 inline bool tags_equal(const Block& expected, const Block& received) noexcept {
-    unsigned difference = 0;
-    for (std::size_t i = 0; i < expected.size(); ++i)
-        difference |= expected[i] ^ received[i];
+    std::uint64_t difference = 0;
+    for (std::size_t i = 0; i < expected.size(); i += 8) {
+        std::uint64_t a, b;
+        std::memcpy(&a, expected.data() + i, 8);
+        std::memcpy(&b, received.data() + i, 8);
+        difference |= a ^ b;
+    }
     // Require the complete reduction before using the authentication result.
     return value_barrier(difference) == 0;
 }
