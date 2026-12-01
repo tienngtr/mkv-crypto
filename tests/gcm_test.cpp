@@ -294,5 +294,61 @@ TEST(Gcm, ManyMatchesSingleCalls) {
     });
 }
 
+// More short packets with long AAD than one chunk of seal_many and
+// open_many, whose GHASH inputs take more than one buffer of the chunk:
+// AAD and data of up to 161 bytes together, around the limit of a single
+// GHASH call. Every fifth opened packet is forged.
+TEST(Gcm, ManyMatchesSingleCallsWithLongAad) {
+    constexpr unsigned count = 70;
+    std::array<Byte, 161> aad;
+    for (unsigned i = 0; i < aad.size(); ++i)
+        aad[i] = static_cast<Byte>(5 * i + 2);
+    std::array<Byte, 64> message;
+    for (unsigned i = 0; i < message.size(); ++i)
+        message[i] = static_cast<Byte>(9 * i + 4);
+    Key256 key{};
+    for (unsigned i = 0; i < key.size(); ++i)
+        key[i] = static_cast<Byte>(7 * i + 3);
+    for_each_backend(key, [&](Cipher cipher, Ghash ghash, const Gcm& gcm) {
+        const Label label(cipher, ghash);
+        static std::array<std::array<Byte, 64>, count> sealed, expected, opened;
+        std::array<Gcm::SealRequest, count> seals;
+        std::array<Gcm::Tag, count> tags;
+        for (unsigned j = 0; j < count; ++j) {
+            const auto size = j % 65;
+            const auto associated = std::span<const Byte>(aad).first(161 - size - j % 2);
+            Nonce nonce{};
+            nonce[3] = static_cast<Byte>(j);
+            const auto plaintext = std::span<const Byte>(message).first(size);
+            tags[j] = *gcm.seal(nonce, plaintext, std::span(expected[j]).first(size), associated);
+            seals[j] = {nonce, plaintext, std::span(sealed[j]).first(size), associated};
+        }
+        EXPECT_EQ(gcm.seal_many(seals), count) << label.c_str();
+        std::array<Gcm::OpenRequest, count> opens;
+        for (unsigned j = 0; j < count; ++j) {
+            EXPECT_EQ(seals[j].tag, tags[j])
+                << label.c_str() << " tag of packet " << j << " with long AAD";
+            EXPECT_TRUE(std::ranges::equal(
+                seals[j].ciphertext, std::span(expected[j]).first(seals[j].ciphertext.size())))
+                << label.c_str() << " ciphertext of packet " << j << " with long AAD";
+            auto tag = tags[j];
+            tag[j % 16] ^= j % 5 == 4;
+            opens[j] = {
+                seals[j].nonce, seals[j].ciphertext, tag,
+                std::span(opened[j]).first(seals[j].ciphertext.size()), seals[j].aad
+            };
+        }
+        EXPECT_EQ(gcm.open_many(opens), count - count / 5) << label.c_str();
+        for (unsigned j = 0; j < count; ++j) {
+            EXPECT_EQ(opens[j].authentic, j % 5 != 4)
+                << label.c_str() << " verdict on packet " << j << " with long AAD";
+            if (opens[j].authentic)
+                EXPECT_TRUE(std::ranges::equal(opens[j].plaintext,
+                                               std::span(message).first(opens[j].plaintext.size())))
+                    << label.c_str() << " plaintext of packet " << j << " with long AAD";
+        }
+    });
+}
+
 } // namespace
 } // namespace mkv::test

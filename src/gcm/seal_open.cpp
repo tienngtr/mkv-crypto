@@ -124,37 +124,37 @@ std::size_t padded_size(std::size_t length) noexcept { return (length + 15) / 16
 
 } // namespace
 
-// Every GHASH call ends with a reduction, so short packets are copied into
-// one buffer and hashed in one call, and longer ones hash the last partial
-// block of the data with the lengths block.
-constexpr std::size_t single_pass_bytes = 160;
+std::size_t hash_input(Byte* out, std::span<const Byte> aad, std::span<const Byte> data) noexcept {
+    const auto data_offset = padded_size(aad.size());
+    const auto end = data_offset + padded_size(data.size());
+    // Clear the partial blocks before filling them.
+    if (data_offset)
+        std::memset(out + data_offset - 16, 0, 16);
+    if (end != data_offset)
+        std::memset(out + end - 16, 0, 16);
+    if (!aad.empty())
+        std::memcpy(out, aad.data(), aad.size());
+    if (!data.empty())
+        std::memcpy(out + data_offset, data.data(), data.size());
+    encode_length(out + end, std::uint64_t(aad.size()) * 8);
+    encode_length(out + end + 8, std::uint64_t(data.size()) * 8);
+    return end / 16 + 1;
+}
 
 Block authenticate(const State& state, std::span<const Byte> aad,
                    std::span<const Byte> data) noexcept {
     const auto* powers = state.powers.data();
     Block value{};
+    if (single_pass(aad, data)) {
+        alignas(16) std::array<Byte, hash_input_bytes> buffer;
+        state.ghash(value, powers, buffer.data(), hash_input(buffer.data(), aad, data));
+        // The data may be plaintext of a forged packet.
+        secure_zero(buffer.data() + padded_size(aad.size()), padded_size(data.size()));
+        return value;
+    }
     Block lengths;
     encode_length(lengths.data(), std::uint64_t(aad.size()) * 8);
     encode_length(lengths.data() + 8, std::uint64_t(data.size()) * 8);
-    if (aad.size() <= single_pass_bytes && data.size() <= single_pass_bytes - aad.size()) {
-        alignas(16) std::array<Byte, single_pass_bytes + 32> buffer;
-        const auto data_offset = padded_size(aad.size());
-        const auto end = data_offset + padded_size(data.size());
-        // Clear the partial blocks before filling them.
-        if (data_offset)
-            std::memset(buffer.data() + data_offset - 16, 0, 16);
-        if (end != data_offset)
-            std::memset(buffer.data() + end - 16, 0, 16);
-        if (!aad.empty())
-            std::memcpy(buffer.data(), aad.data(), aad.size());
-        if (!data.empty())
-            std::memcpy(buffer.data() + data_offset, data.data(), data.size());
-        std::memcpy(buffer.data() + end, lengths.data(), 16);
-        state.ghash(value, powers, buffer.data(), end / 16 + 1);
-        // The data may be plaintext of a forged packet.
-        secure_zero(buffer.data() + data_offset, padded_size(data.size()));
-        return value;
-    }
     if (aad.size() >= 16)
         state.ghash(value, powers, aad.data(), aad.size() / 16);
     std::array<Block, 2> last{};

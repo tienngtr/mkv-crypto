@@ -63,6 +63,23 @@ std::size_t open_many(const State&, std::span<Gcm::OpenRequest>) noexcept;
 // GHASH of the padded AAD and data and the lengths block.
 Block authenticate(const State&, std::span<const Byte> aad, std::span<const Byte> data) noexcept;
 
+// Every GHASH call ends with a reduction, so authenticate copies short
+// packets into one buffer and hashes them in one call, and hashes the last
+// partial block of longer ones with the lengths block.
+inline constexpr std::size_t single_pass_bytes = 160;
+
+inline bool single_pass(std::span<const Byte> aad, std::span<const Byte> data) noexcept {
+    return aad.size() <= single_pass_bytes && data.size() <= single_pass_bytes - aad.size();
+}
+
+// The size of hash_input's output for a packet that fits single_pass: the
+// padded AAD and data and the lengths block.
+inline constexpr std::size_t hash_input_bytes = single_pass_bytes + 32;
+
+// Writes the padded AAD and data and the lengths block to out and returns
+// their number of blocks, which GHASH takes in one call.
+std::size_t hash_input(Byte* out, std::span<const Byte> aad, std::span<const Byte> data) noexcept;
+
 // The argument checks of seal and open.
 inline bool arguments_valid(std::span<const Byte> in, std::span<const Byte> out,
                             std::span<const Byte> aad) noexcept {
