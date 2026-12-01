@@ -95,7 +95,11 @@ void in_chunks(const State& state, std::span<Request> requests, Shared shared) n
 // different packets can then overlap.
 template <class Request, class Finish>
 void tag_members(const State& state, std::span<Member<Request>> members, Finish finish) noexcept {
-    constexpr std::size_t capacity = 4096;
+    // Big enough that the hashes start after the writes, small enough for
+    // the stack: 1 KiB took as few cycles on Zen 3+ as 4 KiB, which cost
+    // 3 KiB more stack in seal_many and open_many.
+    constexpr std::size_t capacity = 1024;
+    static_assert(capacity >= hash_input_bytes);
     alignas(32) std::array<Byte, capacity> inputs;
     std::array<std::uint8_t, chunk_size> blocks;
     for (std::size_t first = 0; first < members.size();) {
