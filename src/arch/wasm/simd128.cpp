@@ -365,8 +365,17 @@ void simd128_ctr3(const Block* keys, const Iv96& nonce, const Block&, std::uint3
     small_ctr<3>(keys, nonce, counter, out, in);
 }
 
+// Runs of at least this many nonces take a batch of 16 in byte planes,
+// padded if needed; shorter ones go three at a time.
+constexpr std::size_t prefixes_min_planes = 6;
+
 void simd128_prepare_prefixes(const Block* keys, const Iv96* nonces, Block* prefixes,
                               std::size_t count) noexcept {
+    const auto done =
+        prefixes_in_batches<Simd128, prefixes_min_planes>(keys, nonces, prefixes, count);
+    nonces += done;
+    prefixes += done;
+    count -= done;
     const Box t;
     const auto k0 = load(keys[0]), k1 = load(keys[1]), k2 = load(keys[2]), k3 = load(keys[3]);
     // Three nonces at a time; the last group repeats its last nonce.

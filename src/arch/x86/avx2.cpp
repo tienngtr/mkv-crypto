@@ -290,25 +290,11 @@ constexpr std::size_t prefixes_min_planes = 8;
 
 void avx2_prepare_prefixes(const Block* keys, const Iv96* nonces, Block* prefixes,
                            std::size_t count) noexcept {
-    if (count >= prefixes_min_planes) {
-        using Ops = Avx2Prefix<4>;
-        alignas(64) WideKey wide[16 * 4];
-        make_wide_keys<Ops, 4>(keys, wide);
-        alignas(32) Block rows[Ops::width];
-        const Ops ops;
-        while (count >= prefixes_min_planes) {
-            const auto n = std::min<std::size_t>(count, Ops::width);
-            for (std::size_t j = 0; j < Ops::width; ++j)
-                rows[j] = counter_block(nonces[std::min(j, n - 1)], 0);
-            prefixes_in_planes(ops, wide, rows[0].data(), rows[0].data());
-            std::copy_n(rows, n, prefixes);
-            nonces += n;
-            prefixes += n;
-            count -= n;
-        }
-        secure_zero(wide, sizeof(wide));
-        secure_zero(rows, sizeof(rows));
-    }
+    const auto done =
+        prefixes_in_batches<Avx2Prefix<4>, prefixes_min_planes>(keys, nonces, prefixes, count);
+    nonces += done;
+    prefixes += done;
+    count -= done;
     if (!count)
         return;
     const Box t;

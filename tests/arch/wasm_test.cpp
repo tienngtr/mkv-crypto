@@ -57,12 +57,12 @@ TEST(Wasm, Simd128PrefixesMatchPreparePrefix) {
         detail::Schedule keys;
         detail::expand(key, keys, set.twice);
         detail::fold_box_constant(keys);
-        std::array<detail::Iv96, 9> nonces;
+        std::array<detail::Iv96, 40> nonces;
         for (unsigned k = 0; k < nonces.size(); ++k)
             for (unsigned i = 0; i < 12; ++i)
-                nonces[k][i] = static_cast<Byte>(k * 31 + i);
+                nonces[k][i] = static_cast<Byte>(k * 31 + i * (k % 7 + 1));
         for (unsigned count = 1; count <= nonces.size(); ++count) {
-            std::array<Block, 9> prefixes{};
+            std::array<Block, 40> prefixes{};
             set.prepare_prefixes(keys.data(), nonces.data(), prefixes.data(), count);
             for (unsigned k = 0; k < count; ++k)
                 EXPECT_TRUE(

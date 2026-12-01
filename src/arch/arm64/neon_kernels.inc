@@ -393,8 +393,16 @@ MKV_INLINE Vector prefix1(Vector counter0, Vector k0, Vector k1, Vector k2, Vect
 
 } // namespace
 
+// Runs of at least this many nonces take a batch of 16 in byte planes,
+// padded if needed; shorter ones go three at a time.
+constexpr std::size_t prefixes_min_planes = 6;
+
 void neon_prepare_prefixes(const Block* keys, const Iv96* nonces, Block* prefixes,
                            std::size_t count) noexcept {
+    const auto done = prefixes_in_batches<Neon, prefixes_min_planes>(keys, nonces, prefixes, count);
+    nonces += done;
+    prefixes += done;
+    count -= done;
     const Box t;
     const auto k0 = load(keys[0]), k1 = load(keys[1]), k2 = load(keys[2]), k3 = load(keys[3]);
     // Three nonces at a time; the last group repeats its last nonce.

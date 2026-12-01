@@ -370,6 +370,33 @@ MKV_INLINE void prefixes_in_planes(const Ops& ops, const WideKey* keys, const By
         Ops::store_row(out + 16 * i, state[i]);
 }
 
+// Prefixes of the first nonces in batches of Ops::width while at least
+// MinPlanes remain, padding the last batch. Returns how many it computed;
+// the caller computes the rest another way.
+template <PlaneOps Ops, std::size_t MinPlanes>
+MKV_INLINE std::size_t prefixes_in_batches(const Block* keys, const Iv96* nonces, Block* prefixes,
+                                           std::size_t count) {
+    if (count < MinPlanes)
+        return 0;
+    alignas(64) WideKey wide[16 * 4];
+    make_wide_keys<Ops, 4>(keys, wide);
+    alignas(64) Block rows[Ops::width];
+    const Ops ops;
+    std::size_t done = 0;
+    while (count - done >= MinPlanes) {
+        const auto n = count - done < Ops::width ? count - done : std::size_t{Ops::width};
+        for (std::size_t j = 0; j < Ops::width; ++j)
+            rows[j] = counter_block(nonces[done + (j < n ? j : n - 1)], 0);
+        prefixes_in_planes(ops, wide, rows[0].data(), rows[0].data());
+        for (std::size_t j = 0; j < n; ++j)
+            prefixes[done + j] = rows[j];
+        done += n;
+    }
+    secure_zero(wide, sizeof(wide));
+    secure_zero(rows, sizeof(rows));
+    return done;
+}
+
 // The engine entry points: from expanded round keys (replicated per call
 // and wiped afterwards), or from wide keys prepared once per packet.
 template <PlaneOps Ops>
