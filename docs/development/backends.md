@@ -11,6 +11,7 @@
 | `src/raw/` | Unauthenticated modes (`mkv::raw`): CTR, ECB, and XTS (`xts.hpp` holds the mode code, which the tests also run with AES) |
 | `src/arch/dispatch.hpp` | The interface each architecture implements: available implementations, runtime detection, and filling a key schedule and engine or GHASH powers |
 | `src/arch/prefix_planes.hpp` | The cached-prefix CTR kernel, shared by the SIMD backends of every architecture through an Ops object per backend |
+| `src/arch/block_planes.hpp` | The batch of independent blocks for ECB and XTS, built on the same Ops and round functions |
 | `src/arch/portable/` | Dispatch for builds without architecture-specific code |
 | `src/arch/x86/` | x86-64 kernels, runtime detection and their description as cipher engines |
 | `src/arch/wasm/` | WebAssembly SIMD128 kernels and their description as a cipher engine, chosen at build time |
@@ -27,7 +28,9 @@ inline assembly or compiler builtins except through `src/common/compiler.hpp`.
 2. Implement `src/arch/dispatch.hpp` in `src/arch/<arch>/dispatch.cpp`.
    A SIMD backend gets the CTR kernel by implementing the `PlaneOps`
    concept in `src/arch/prefix_planes.hpp`, mainly its S-box and LFSR
-   step; `src/arch/arm64/neon_kernels.hpp` is the smallest example.
+   step; `src/arch/arm64/neon_kernels.hpp` is the smallest example. The
+   same Ops give the batch of independent blocks in
+   `src/arch/block_planes.hpp`, which `blocks_function` returns.
    `setup_cipher` fills the key schedule and the `detail::CipherEngine`:
    the block function, CTR batches with their widths, an optional per-nonce
    prefix, optional wide-key and lane batches, and whether opening takes the
@@ -55,10 +58,9 @@ from any counter. Modes of independent blocks, such as ECB and XTS, use
 `detail::setup_block_cipher` and `encrypt_blocks` and `decrypt_blocks`
 instead. Their `BlockCipherState` holds a batch function for independent
 blocks and the inverse cipher besides the engine; it is separate so that
-the key contexts of GCM and CTR keep their sizes. Only the portable cipher
-has block batches so far, so the SIMD ciphers encrypt one block per call,
-and every cipher decrypts with the portable inverse cipher, until each
-architecture adds batch and inverse kernels. Keep the key context in the public class's fixed storage
+the key contexts of GCM and CTR keep their sizes. Every cipher decrypts
+with the portable inverse cipher until each architecture adds inverse
+kernels. Keep the key context in the public class's fixed storage
 with `src/common/storage.hpp`. The SIMD CTR kernels take a 96-bit IV and a 32-bit
 big-endian counter (the GCM `inc32` layout). A mode with another counter or
 block layout needs its own kernel entry points in each architecture.

@@ -198,9 +198,8 @@ void portable_blocks(const Block* keys, const Byte* in, Byte* out, std::size_t c
 // than `automatic`, the portable one or one of the architecture's.
 void setup_cipher(backend::Cipher cipher, const Key256& key, CipherState& state) noexcept;
 
-// The same with block batches and the inverse cipher. Only the portable
-// cipher has batches so far, and every implementation decrypts with the
-// portable inverse cipher.
+// The same with block batches and the inverse cipher. Every implementation
+// decrypts with the portable inverse cipher so far.
 void setup_block_cipher(backend::Cipher cipher, const Key256& key,
                         BlockCipherState& state) noexcept;
 

@@ -271,6 +271,7 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | Portable S-box inversion x^14 from the algebraic normal form of each bit (10 ANDs and 20 XORs on the planes) instead of the two multiplications of (x^4 x^3)^2 | U74 single block 4.02 to 3.33 µs with GCC 13 (−17%) and 3.56 to 3.27 µs with Clang 18 (−8%); pairs 3.00 to 2.92 and 2.83 to 2.73 µs per block. Zen 3+ pairs 0.43 to 0.40 µs with GCC 16, single blocks 0.54 to 0.48 µs with Clang 23 | SiFive U74, Zen 3+ |
 | `portable-mul` with H^1..H^4 in the key and one bit reversal of the high products and one reduction per four blocks, the products of a group added first | U74 per block: GCC 14 239 to 207 ns, Clang 18 284 to 225 ns. GCC 13 spilled the group's products (1,102 loads against Clang's 200) and took 321 ns, so RISC-V builds with GCC before 14 keep one block per reduction (273 ns). GCC 13 on x86-64 has no such problem: groups of four 37.6 to 35.1 ns on an i7-8700. Zen 3+ 41 to 33 ns with GCC 16. With the inversion above, portable 1,400-byte seals on the U74 with `portable-mul` take 291 µs with GCC 13 (from 299), 266 µs with GCC 14 and 272 µs with Clang 18 (from 286), about 4,600 cycles per block; with the bit-serial GHASH 338 µs and 331 µs (from 348 and 340) | SiFive U74, Zen 3+ |
 | Portable four-block CTR batch (`portable_quad`) that stays in byte planes for every round, after BearSSL's `aes_ct64`: plane k holds bit k of all 64 bytes, lane 16 j + 4 w + b for byte j of word w of block b. The S-boxes need no nibble swaps (low and high nibbles are separate planes); the per-word byte rotation is one masked rotation per word; each LFSR step is a shift of the 16-lane segments with doubling as plane renaming plus three XORs; MixWords sums within segments. The blocks convert to planes once per batch, and the round keys, spread over the four blocks, once per packet through the engine's wide batch (1,216 bytes, the size of `WideKeys`). The plan keeps pairs for runs of two or three blocks, since spreading the keys costs about one single block | Per block, cycles and instructions: Zen 3+ GCC 16 1,735 / 5,543 for a pair to 825 / 3,050, Clang 23 1,737 / 5,250 to 695 / 2,866. U74 (RV64GC) per block, cycles and instructions for a pair against the quad batch: GCC 13 4,199 / 6,943 to 2,106 / 3,473, GCC 14 3,866 / 6,446 to 1,849 / 3,121, Clang 18 3,943 / 5,304 to 1,913 / 2,742; with Zba and Zbb the quad batch takes 1,824 cycles with Clang. Portable GCM seals of 1,400 bytes with `portable-mul` on the U74: 272 to 155 µs with Clang 18, 291 to 175 µs with GCC 13, 266 to 152 µs with GCC 14; with the bit-serial GHASH 331 to 213 µs (Clang). i7-8700: 36.4 to 19.9 µs (Clang 18) and 43.3 to 22.9 µs (GCC 13). Zen 3+: 38.7 to 20.3 µs (Clang 23), 39.5 to 22.3 µs (GCC 16). Packets of 16 and 64 bytes are no slower. Also faster on Arm: 32-bit Cortex-A76 961 to 583 ns per block against the pair, A55 2,702 to 1,669 ns | SiFive U74, Zen 3+, i7-8700, Pixel 5a |
+| SIMD batches of independent blocks for ECB and XTS (`src/arch/block_planes.hpp`): the rows transposed to byte planes as in the lane batch, all nine round pairs, and the transpose back, on every SIMD backend through its CTR Ops. Final runs shorter than a batch pad into one more batch from 3 to 6 blocks on, by each backend's batch and single-block costs, and use single blocks below that | `x86-avx2` on Zen 3+, cycles: ECB of 87 blocks 45,900 to 7,200 (CTR of 88: 6,900), 16 blocks 8,450 to 2,550; XTS of 1,400 bytes 49,700 to 11,700. `x86-ssse3`: ECB of 87 blocks 45,900 to 18,100. `arm64-neon` on the Pixel 5a's Cortex-A76 (Clang, `simpleperf`): 16 blocks 3,310 cycles (207 per block, 198 for 64 blocks) against 810 per single block. `wasm-simd128` under V8: 16 blocks 880 ns against 143 per single block. The padding thresholds come from those single-block and padded-batch costs: a padded AVX2 batch for 4 blocks took 2,540 cycles against 2,110 for single blocks, so AVX2 pads from 5 blocks, NEON from 5 (4 with EOR3, from the CTR costs of the A720 and X4), SIMD128 from 7, SSSE3 from 6 and the Granite Rapids estimates for GFNI and AVX-512 VBMI give 4 and 3 | Zen 3+, Pixel 5a |
 | Portable inverse batch of four (`portable_inverse_quad`) for ECB decryption, the four-block batch run backwards in the same byte planes: MixWords is its own inverse, the inverse S-box takes the same two inversions and two multiplications, the inverse LFSR step shifts the segments the other way, and the per-word byte rotation is undone by the opposite rotations. It uses the same spread keys | ECB decryption of 87 blocks with GCC 16: 154,300 to 88,000 cycles (1,770 to 1,010 per block), against 78,500 for encryption; 4 blocks 7,060 to 6,130 cycles | Zen 3+ |
 | Portable fast open from 48 to 512 bytes (`fast_open_min_bytes` and `fast_open_max_bytes`): E(J0) and the first three payload blocks from the first four-block batch, the tag checked before the rest of the keystream, with single blocks only for a last run of one block (`batch_tail_blocks` 1). Before, `short_open` computed the whole keystream with E(J0) in a spare lane and then checked the tag | U74, open and reject of forged tags (minimum of three interleaved runs): 64 bytes 15.36 to 15.26 µs and 15.15 to 11.65 µs (Clang 18, `portable-mul`), 128 bytes 22.22 to 21.91 and 21.81 to 12.56 µs, 256 bytes 36.48 to 35.63 and 35.52 to 14.98 µs; GCC 13 and 14 alike (256-byte rejects 39.87 to 17.20 µs). Seals, and opens of 16, 32, 1,400 and 16,384 bytes take the same path as before. i7-8700: 256-byte rejects 4.39 to 1.77 µs (Clang 18), 5.12 to 1.98 µs (GCC 13) | SiFive U74, i7-8700, Zen 3+ |
 | `wasm-simd128`: the NEON kernels on `i8x16.swizzle`, which returns zero past its table like TBL. The exp tables span one period with `min_u(x, x - 15)` as the reduction mod 15 (one swizzle each instead of two for 32 bytes), and the zero-case outputs come from two 16-byte tables indexed by h + 0x2b | 1,200-byte seal from 24.7 to 14.7 µs with `portable` GHASH and from 17.4 to 7.2 µs with `portable-mul` (V8); 23.9 to 7.8 µs with `portable-mul` in Firefox | Zen 3+ |
@@ -328,21 +329,19 @@ Gains are per 1,400-byte packet unless stated otherwise.
 
 In order of expected value:
 
-1. **Block batches and inverse kernels for ECB and XTS.** Only the
-   portable cipher has batches of independent blocks, and every cipher
-   decrypts with the portable inverse cipher. On Zen 3+, ECB of 87 blocks
-   (`ecb encrypt 1400 B` in `mkv_microbench`) takes 45,900 cycles to
-   encrypt with `x86-avx2` (SSSE3 single blocks, 528 per block), 6.7 times
-   CTR's 6,840 for 88 blocks, and 88,000 to decrypt with the portable
-   batch of four (1,010 per block). XTS of 1,400 bytes takes 49,700
-   cycles to encrypt and 95,800 to decrypt: 88 blocks with ciphertext
-   stealing and the tweak block, and about 30 cycles per block for the
-   tweaks, which XTS doubles on two 64-bit words (the byte-wise doubling
-   cost 60) and XORs in separate passes around batches of up to 64 blocks.
-   The SIMD CTR kernels need entry points that take arbitrary input
-   blocks, and every architecture an inverse S-box and the inverse LFSR
-   steps. With them, the tweak passes would be worth fusing into the
-   kernels' loads and stores.
+1. **Inverse kernels for ECB and XTS decryption.** Every cipher decrypts
+   with the portable inverse cipher: on Zen 3+, ECB of 87 blocks
+   (`ecb decrypt 1400 B` in `mkv_microbench`) takes 88,000 cycles with the
+   portable batch of four (1,010 per block), 12 times the 7,200 of
+   encryption with the `x86-avx2` batch. Each architecture needs an
+   inverse S-box and the inverse LFSR steps in its Ops. XTS of 1,400 bytes
+   then spends about 4,500 cycles beyond ECB's batches: two single blocks
+   for ciphertext stealing, the tweak block, replicating the round keys
+   once per 64-block chunk, and the tweak passes, which XTS doubles on two
+   64-bit words (the byte-wise doubling cost 60 cycles per block) and XORs
+   around the batches. Fusing the tweak passes into the kernels' loads and
+   stores and replicating the keys once per data unit would remove most of
+   that.
 2. **A SIMD128 GHASH.** One with `i64x2.extmul_low_i32x4_u` (32-bit
    products, four bit classes) needs more instructions per block than
    `portable-mul` by estimate and was not tried.

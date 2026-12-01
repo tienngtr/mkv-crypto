@@ -4,6 +4,7 @@
 // cycles with it and 2,770 without on Zen 3+ (2,990 before the kernel was
 // shared). GCC is unaffected.
 #define MKV_NO_UNROLL
+#include "arch/block_planes.hpp"
 #include "arch/prefix_planes.hpp"
 #include "arch/x86/shuffle_box.hpp"
 #include "arch/x86/spread_key.hpp"
@@ -171,6 +172,12 @@ void ssse3_wide_ctr16(const std::uint32_t* wide, const Block& prefix, std::uint3
 void ssse3_lanes_ctr16(const std::uint32_t* wide, const Block* prefixes,
                        const std::uint32_t* counters, Byte* out) noexcept {
     lanes_ctr(Sse(), wide, prefixes, counters, out);
+}
+
+// Tails of six blocks or more take a batch of 16: on Zen 3+, a batch with
+// its key replication took 3,080 cycles against 528 per single block.
+void ssse3_blocks16(const Block* keys, const Byte* in, Byte* out, std::size_t count) noexcept {
+    blocks_in_planes<Sse, 6, ssse3_block>(keys, in, out, count);
 }
 
 } // namespace mkv::detail

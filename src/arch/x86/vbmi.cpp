@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
+#include "arch/block_planes.hpp"
 #include "arch/prefix_planes.hpp"
 #include "arch/x86/gfni_matrix.hpp"
+#include "arch/x86/kernels.hpp"
 #include "arch/x86/spread_key.hpp"
 #include "arch/x86/vector_operators.hpp"
 
@@ -124,6 +126,12 @@ void vbmi_lanes_ctr64(const std::uint32_t* wide, const Block* prefixes,
 void vbmi_wide_ctr64(const std::uint32_t* wide, const Block& prefix, std::uint32_t counter,
                      Byte* out, const Byte* in) noexcept {
     prefix_ctr(Vbmi(), wide, prefix, counter, out, in);
+}
+
+// Tails of three blocks or more take a batch of 64 (1,606 cycles against
+// 725 per single block in llvm-mca's Granite Rapids model).
+void vbmi_blocks64(const Block* keys, const Byte* in, Byte* out, std::size_t count) noexcept {
+    blocks_in_planes<Vbmi, 3, ssse3_block>(keys, in, out, count);
 }
 
 } // namespace mkv::detail

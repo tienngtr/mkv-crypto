@@ -25,6 +25,8 @@ void neon_wide_ctr16(const std::uint32_t*, const Block&, std::uint32_t, Byte*,
 // Keystream blocks with a nonce per lane: block i uses the cached prefix
 // prefixes[i] and the counter counters[i].
 void neon_lanes_ctr16(const std::uint32_t*, const Block*, const std::uint32_t*, Byte*) noexcept;
+// Independent blocks (BlocksFunction) in batches of 16.
+void neon_blocks16(const Block*, const Byte*, Byte*, std::size_t) noexcept;
 bool neon_sbox_selftest() noexcept;
 
 // The kernels above, for code that takes one instruction set's kernels as a
@@ -42,5 +44,6 @@ struct Kernels {
     static constexpr auto wide_keys = neon_wide_keys;
     static constexpr auto wide_ctr16 = neon_wide_ctr16;
     static constexpr auto lanes_ctr16 = neon_lanes_ctr16;
+    static constexpr auto blocks16 = neon_blocks16;
     static constexpr auto sbox_selftest = neon_sbox_selftest;
 };

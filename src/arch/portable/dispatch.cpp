@@ -27,6 +27,8 @@ backend::Ghash best_ghash() noexcept { return fallback_ghash; }
 // Unreachable: nothing besides `portable` is ever available.
 void setup_cipher(backend::Cipher, const Key256&, CipherState&) noexcept {}
 
+BlocksFunction blocks_function(backend::Cipher) noexcept { return nullptr; }
+
 GhashFunction setup_ghash(backend::Ghash, GhashPowers&) noexcept { return portable_ghash; }
 
 } // namespace mkv::detail::arch

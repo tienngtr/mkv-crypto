@@ -3,6 +3,7 @@
 // baseline Armv8-A into namespace armv8, and by neon_sha3.cpp, compiled with
 // FEAT_SHA3, into namespace sha3. With SHA3, three-way XORs use EOR3.
 #include "arch/arm64/kernels.hpp"
+#include "arch/block_planes.hpp"
 #include "arch/prefix_planes.hpp"
 #include "common/compiler.hpp"
 #include "mkv128/box_tables.hpp"
@@ -363,6 +364,21 @@ void neon_lanes_ctr16(const std::uint32_t* wide, const Block* prefixes,
 void neon_wide_ctr16(const std::uint32_t* wide, const Block& prefix, std::uint32_t counter,
                      Byte* out, const Byte* in) noexcept {
     prefix_ctr(Neon(), wide, prefix, counter, out, in);
+}
+
+// Final runs of at least this many blocks take a padded batch of 16. On a
+// Cortex-A76 (Clang), a padded batch with its key replication took 3,390
+// cycles against 810 per single block. With EOR3, the CTR costs of the
+// Cortex-A720 and X4 put the batch at 3.3 to 3.5 single blocks, and the
+// X925 far lower, so the SHA3 kernels pad from four.
+#if defined(__ARM_FEATURE_SHA3)
+constexpr unsigned neon_min_tail = 4;
+#else
+constexpr unsigned neon_min_tail = 5;
+#endif
+
+void neon_blocks16(const Block* keys, const Byte* in, Byte* out, std::size_t count) noexcept {
+    blocks_in_planes<Neon, neon_min_tail, neon_block>(keys, in, out, count);
 }
 
 // Exhaustive check of the NEON S-box against the reference definition.

@@ -14,7 +14,8 @@ void setup_cipher(backend::Cipher cipher, const Key256& key, CipherState& state)
 void setup_block_cipher(backend::Cipher cipher, const Key256& key,
                         BlockCipherState& state) noexcept {
     setup_cipher(cipher, key, state.cipher);
-    state.blocks = cipher == backend::Cipher::portable ? portable_blocks : nullptr;
+    state.blocks =
+        cipher == backend::Cipher::portable ? portable_blocks : arch::blocks_function(cipher);
     setup_portable_inverse(key, state.inverse);
 }
 

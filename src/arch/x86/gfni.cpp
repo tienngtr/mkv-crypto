@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
+#include "arch/block_planes.hpp"
 #include "arch/prefix_planes.hpp"
 #include "arch/x86/avx2_ops.hpp"
 #include "arch/x86/gfni_matrix.hpp"
+#include "arch/x86/kernels.hpp"
 
 namespace mkv::detail {
 namespace {
@@ -111,6 +113,12 @@ void gfni_lanes_ctr32(const std::uint32_t* wide, const Block* prefixes,
 void gfni_wide_ctr32(const std::uint32_t* wide, const Block& prefix, std::uint32_t counter,
                      Byte* out, const Byte* in) noexcept {
     prefix_ctr(Gfni(), wide, prefix, counter, out, in);
+}
+
+// Tails of four blocks or more take a batch of 32 (2,262 cycles against
+// 725 per single block in llvm-mca's Granite Rapids model).
+void gfni_blocks32(const Block* keys, const Byte* in, Byte* out, std::size_t count) noexcept {
+    blocks_in_planes<Gfni, 4, ssse3_block>(keys, in, out, count);
 }
 
 } // namespace mkv::detail

@@ -62,6 +62,13 @@ void vbmi_wide_ctr64(const std::uint32_t*, const Block&, std::uint32_t, Byte*,
 void avx2_lanes_ctr32(const std::uint32_t*, const Block*, const std::uint32_t*, Byte*) noexcept;
 void gfni_lanes_ctr32(const std::uint32_t*, const Block*, const std::uint32_t*, Byte*) noexcept;
 void vbmi_lanes_ctr64(const std::uint32_t*, const Block*, const std::uint32_t*, Byte*) noexcept;
+// Independent blocks for the modes of independent blocks (BlocksFunction):
+// batches of 16, 32 or 64 blocks, with SSSE3 single blocks for short tails.
+void ssse3_blocks16(const Block*, const Byte*, Byte*, std::size_t) noexcept;
+void avx2_blocks32(const Block*, const Byte*, Byte*, std::size_t) noexcept;
+void skylake_blocks32(const Block*, const Byte*, Byte*, std::size_t) noexcept;
+void gfni_blocks32(const Block*, const Byte*, Byte*, std::size_t) noexcept;
+void vbmi_blocks64(const Block*, const Byte*, Byte*, std::size_t) noexcept;
 void pclmul_hash(Block&, const Block*, const Byte*, std::size_t) noexcept;
 void vpclmul_hash(Block&, const Block*, const Byte*, std::size_t) noexcept;
 void pclmul_powers(Block*) noexcept;

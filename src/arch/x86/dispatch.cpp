@@ -316,6 +316,19 @@ void setup_cipher(Cipher id, const Key256& key, CipherState& cipher) noexcept {
     }
 }
 
+BlocksFunction blocks_function(Cipher id) noexcept {
+    switch (id) {
+    case Cipher::x86_avx2:
+        return skylake_core() ? skylake_blocks32 : avx2_blocks32;
+    case Cipher::x86_gfni:
+        return gfni_blocks32;
+    case Cipher::x86_avx512_vbmi:
+        return vbmi_blocks64;
+    default:
+        return ssse3_blocks16;
+    }
+}
+
 GhashFunction setup_ghash(Ghash id, GhashPowers& powers) noexcept {
     pclmul_powers(powers.data());
     return id == Ghash::x86_vpclmul ? vpclmul_hash : pclmul_hash;
