@@ -39,6 +39,21 @@ constexpr Byte box(Byte x) {
     return static_cast<Byte>((high_part << 4) ^ low_part ^ 1);
 }
 
+// The inverse of box. Without the constant and for nonzero input nibbles
+// h and l, the output nibbles have log H = 8 log h + 11 log l and
+// log L = 11 log h + log l (mod 15), which inverts to h = L^7 H^13 and
+// l = L^14 H^7. H is 0 exactly when l is, and then L = h^14, so h = L^14;
+// L is 0 exactly when h is, and then l = H^14.
+constexpr Byte inverse_box(Byte y) {
+    y ^= 1;
+    Byte hi = y >> 4, lo = y & 15;
+    Byte high_part =
+        field4(power4(lo, 7), power4(hi, 13)) ^ (power4(lo, 14) & (0u - unsigned(hi == 0)));
+    Byte low_part =
+        field4(power4(lo, 14), power4(hi, 7)) ^ (power4(hi, 14) & (0u - unsigned(lo == 0)));
+    return static_cast<Byte>((high_part << 4) | low_part);
+}
+
 // MKV-128-256 has 9 round pairs and a final whitening key.
 constexpr unsigned round_keys = 19;
 using Schedule = std::array<Block, round_keys>;
@@ -74,6 +89,10 @@ void portable_pair(const Block* schedule, const Block* in, Block* out) noexcept;
 inline constexpr unsigned portable_quad_key_words = 16 * round_keys;
 void portable_quad_keys(const Block* schedule, std::uint32_t* wide) noexcept;
 void portable_quad(const std::uint32_t* wide, const Block* in, Block* out) noexcept;
+
+// The inverse cipher, with the same portable_prepare schedule.
+Block portable_inverse_block(const Block* schedule, Block) noexcept;
+void portable_inverse_pair(const Block* schedule, const Block* in, Block* out) noexcept;
 
 inline Block xor_block(Block left, const Block& right) noexcept {
     for (std::size_t i = 0; i < left.size(); ++i)

@@ -24,6 +24,52 @@ TEST(Mkv128, PortableBlockMatchesTcvnA13) {
     EXPECT_TRUE(std::ranges::equal(ciphertext, hex_array<16>(tcvn::a13_ciphertext)));
 }
 
+TEST(Mkv128, InverseBoxInvertsBox) {
+    for (unsigned x = 0; x < 256; ++x) {
+        EXPECT_EQ(detail::inverse_box(detail::box(static_cast<Byte>(x))), x) << "byte " << x;
+        EXPECT_EQ(detail::box(detail::inverse_box(static_cast<Byte>(x))), x) << "byte " << x;
+    }
+}
+
+TEST(Mkv128, PortableInverseBlockMatchesTcvnA13) {
+    detail::Schedule keys;
+    detail::expand(hex_array<32>(tcvn::a13_key), keys, detail::portable_twice);
+    detail::portable_prepare(keys);
+    const auto plaintext =
+        detail::portable_inverse_block(keys.data(), hex_array<16>(tcvn::a13_ciphertext));
+    EXPECT_TRUE(std::ranges::equal(plaintext, hex_array<16>(tcvn::a13_plaintext)));
+}
+
+// Decryption of the encryption of varied blocks, singly and in pairs, under
+// varied keys.
+TEST(Mkv128, PortableInverseUndoesEncryption) {
+    for (unsigned k = 0; k < 8; ++k) {
+        Key256 key;
+        for (unsigned i = 0; i < key.size(); ++i)
+            key[i] = static_cast<Byte>(37 * k + 11 * i + (i * i >> 3));
+        detail::Schedule keys;
+        detail::expand(key, keys, detail::portable_twice);
+        detail::portable_prepare(keys);
+        for (unsigned n = 0; n < 16; ++n) {
+            Block in[2];
+            for (unsigned i = 0; i < 16; ++i) {
+                in[0][i] = static_cast<Byte>(n * 29 + i * 7 + k);
+                in[1][i] = static_cast<Byte>(n == 0 ? 0 : n == 1 ? 0xff : in[0][i] * 3 + 1);
+            }
+            Block encrypted[2], decrypted[2];
+            for (unsigned b = 0; b < 2; ++b)
+                encrypted[b] = detail::portable_block(keys.data(), in[b]);
+            detail::portable_inverse_pair(keys.data(), encrypted, decrypted);
+            for (unsigned b = 0; b < 2; ++b) {
+                EXPECT_EQ(detail::portable_inverse_block(keys.data(), encrypted[b]), in[b])
+                    << "single block " << n << "." << b << ", key " << k;
+                EXPECT_EQ(decrypted[b], in[b])
+                    << "pair lane " << b << ", block " << n << ", key " << k;
+            }
+        }
+    }
+}
+
 // The pair and quad batches against single blocks, including the TCVN
 // vector in every lane and counter blocks that wrap.
 TEST(Mkv128, PortableBatchesMatchSingleBlocks) {

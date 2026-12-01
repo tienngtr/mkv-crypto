@@ -211,6 +211,20 @@ template <LaneWord Lane> Planes<Lane> box(const Planes<Lane>& x) noexcept {
     return {one(0) ^ repeat<Lane>(0xffffu), one(1), one(2), one(3)};
 }
 
+// inverse_box from mkv128.hpp on all 16 bytes of each block: with H and L
+// the high and low nibbles after removing the constant, the high nibble
+// becomes L^7 H^13, or L^14 if H is 0, and the low nibble L^14 H^7, or H^14
+// if L is 0. With i = (H^14, L^14), L^7 = (L^14)^8 and H^13 = (H^14)^2.
+template <LaneWord Lane> Planes<Lane> inverse_box(Planes<Lane> y) noexcept {
+    y.bit[0] ^= repeat<Lane>(0xffffu);
+    const auto i = inverse(y);
+    const auto i_swapped = swap_halves(i);
+    const auto product = multiply(blend(i, square(i)), square(square(square(i_swapped))));
+    const Lane zero = ~(y.bit[0] | y.bit[1] | y.bit[2] | y.bit[3]);
+    const auto one = [&](unsigned b) { return product.bit[b] ^ (i_swapped.bit[b] & zero); };
+    return {one(0), one(1), one(2), one(3)};
+}
+
 // MixWords in planes, where lane j of each 16-bit half is byte j of the
 // block: byte j gets the XOR of bytes j mod 4, j mod 4 + 4, + 8 and + 12.
 template <LaneWord Lane> Planes<Lane> mix_words(const Planes<Lane>& x) noexcept {
@@ -249,6 +263,13 @@ template <LaneWord Lane> void transpose_bytes(Words<Lane>& w) noexcept {
     }
 }
 
+// Doubles every byte modulo x^8 + x^5 + x^3 + x + 1 (0x2b).
+template <LaneWord Lane> Lane twice(Lane x) noexcept {
+    const Lane top = (x >> 7) & repeat<Lane>(0x0101'0101u);
+    return ((x & repeat<Lane>(0x7f7f'7f7fu)) << 1) ^
+           (((top << 8) - top) & repeat<Lane>(0x2b2b'2b2bu));
+}
+
 // A round on planes, with the first key in planes and the second in words.
 // The state stays in planes from MixWords to the next round's S-boxes, so
 // that only the LFSR steps need the words.
@@ -262,15 +283,29 @@ Planes<Lane> round(const Planes<Lane>& state, const Planes<Lane>& first,
         words[w] = rotate_halves(words[w], 8 * w);
     transpose_bytes(words);
     for (unsigned step = 0; step < 4; ++step) {
-        const Lane feedback = words[1] ^ words[3];
-        const Lane top = (feedback >> 7) & repeat<Lane>(0x0101'0101u);
-        const Lane twice = ((feedback & repeat<Lane>(0x7f7f'7f7fu)) << 1) ^
-                           (((top << 8) - top) & repeat<Lane>(0x2b2b'2b2bu));
-        const Lane next = words[0] ^ words[2] ^ words[3] ^ twice;
+        const Lane next = words[0] ^ words[2] ^ words[3] ^ twice(words[1] ^ words[3]);
         words = {words[1], words[2], words[3], next};
     }
     transpose_bytes(words);
     return mix_words(box(to_planes(xor_words(words, second))));
+}
+
+// The inverse of round with the same keys. MixWords in planes is its own
+// inverse, and each LFSR step runs backwards: from (s1, s2, s3, next) the
+// dropped s0 is next ^ s2 ^ s3 ^ 2 (s1 ^ s3).
+template <LaneWord Lane>
+Planes<Lane> inverse_round(const Planes<Lane>& state, const Planes<Lane>& first,
+                           const Words<Lane>& second) noexcept {
+    auto words = xor_words(from_planes(inverse_box(mix_words(state))), second);
+    transpose_bytes(words);
+    for (unsigned step = 0; step < 4; ++step) {
+        const Lane dropped = words[3] ^ words[1] ^ words[2] ^ twice(words[0] ^ words[2]);
+        words = {dropped, words[0], words[1], words[2]};
+    }
+    transpose_bytes(words);
+    for (unsigned w = 1; w < 4; ++w)
+        words[w] = rotate_halves(words[w], 32 - 8 * w);
+    return xor_planes(inverse_box(to_planes(words)), first);
 }
 
 // Round keys 0, 2, ..., 16 in planes, as portable_prepare stores them.
@@ -463,6 +498,24 @@ void portable_pair(const Block* schedule, const Block* in, Block* out) noexcept 
     const auto words = from_planes(state);
     out[0] = xor_block(store(half(words, 0)), schedule[18]);
     out[1] = xor_block(store(half(words, 1)), schedule[18]);
+}
+
+Block portable_inverse_block(const Block* schedule, Block block) noexcept {
+    auto state = to_planes(load(xor_block(block, schedule[18])));
+    for (unsigned i = 18; i > 0; i -= 2)
+        state = inverse_round(state, key_planes(schedule[i - 2]), load(schedule[i - 1]));
+    return store(from_planes(state));
+}
+
+void portable_inverse_pair(const Block* schedule, const Block* in, Block* out) noexcept {
+    const auto words =
+        combine(load(xor_block(in[0], schedule[18])), load(xor_block(in[1], schedule[18])));
+    auto state = to_planes(words);
+    for (unsigned i = 18; i > 0; i -= 2)
+        state = inverse_round(state, both(key_planes(schedule[i - 2])), both(schedule[i - 1]));
+    const auto result = from_planes(state);
+    out[0] = store(half(result, 0));
+    out[1] = store(half(result, 1));
 }
 
 void portable_quad_keys(const Block* schedule, std::uint32_t* wide) noexcept {
