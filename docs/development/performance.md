@@ -113,6 +113,23 @@ about 136 ns against 355 ns for the portable cipher, and GHASH 281 ns
 (`portable`) or 134 ns (`portable-mul`). Relaxed SIMD gains nothing there,
 since V8 already compiles swizzle to one TBL on AArch64.
 
+Native code on the same phone (CPU 7) seals 1,200 bytes in 6.7 µs with
+`arm64-neon` and `arm64-pmull`, 3.6 times faster than WebAssembly. With
+the same `portable-mul` GHASH, native takes 16.1 µs, so WebAssembly is 1.5
+times slower, and the GHASH itself is 1.07 times slower (126 against 134 ns
+per block). The cipher gap is the S-box: 21 WebAssembly instructions per
+vector, which V8 compiles one for one (7 TBL), against 12 NEON
+instructions with two-register TBL, TBX and SLI. Kernel calls in Chrome:
+a single block 445 ns, 2 and 3 blocks 716 and 1,068 ns, and the 16-block
+batch 2,308 ns (5,540 cycles at 2.4 GHz, 346 per block, against 187 for
+`neon-wide`). A `simpleperf` profile of the renderer, disassembled from
+its memory, shows a round-pair loop of 1,061 instructions for 16 blocks:
+about 940 vector instructions, which run at about 1.5 per cycle on the
+A76's two SIMD pipes, 13 spills and 13 reloads, and an explicit bounds
+check (add, compare, branch) on each of the 32 round-key loads, which V8
+emits in Chrome on Android. The bounds checks use the integer pipes, so
+removing them would save little.
+
 ## Comparison with the design paper
 
 The [design paper](../README.md#design-paper) (Table 6) reports software
@@ -311,11 +328,11 @@ In order of expected value:
 1. **A SIMD128 GHASH.** One with `i64x2.extmul_low_i32x4_u` (32-bit
    products, four bit classes) needs more instructions per block than
    `portable-mul` by estimate and was not tried.
-2. **WebAssembly on Arm hosts and in Safari.** The SIMD128 plan costs come
-   from V8 on x86-64. On AArch64 hosts, V8 compiles swizzle to one TBL, so
-   the batches may cost relatively less; the Pixel 5a packet times above
-   come from the x86-64 plan, and its kernel costs were not measured.
-   Safari (JavaScriptCore) needs a Mac or an iPhone.
+2. **WebAssembly in Safari.** The SIMD128 plan costs come from V8 on
+   x86-64. On the Pixel 5a the kernels cost about the same relative to a
+   single block, so the plan differs only for runs of exactly 7 blocks
+   (two 3-block kernels and a block, about 10% slower there than the
+   16-block batch). Safari (JavaScriptCore) needs a Mac or an iPhone.
 3. **The NEON plans across core types.** The `arm64-neon` plan uses
    Cortex-A76 costs. On a Cortex-A55 the 3- and 4-block kernels gain
    nothing per block, so a 2-block run costs about 30% more there than two
