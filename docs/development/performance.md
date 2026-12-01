@@ -330,6 +330,7 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | A bitsliced S-box, as in the Linux `aes-neonbs` AES | Not built | Analysis | The MKV S-box is a product of GF(16) powers (a^8 b^11 and a^11 b away from zero): about six field multiplications plus the zero-case selection, over 200 gates per 128 bytes against 96 TBL-form instructions |
 | Hamburg's vector-permute AES (`vpaes`) S-box structure | Already matched | Analysis | It needs 9 TBL and about 8 other instructions per S-box; its encoding of 1/0 as 0x80, so that TBL returns zero, is the log-0 marker trick used here |
 | Interleaving scalar blocks with the NEON ones, as OpenSSL does for ChaCha20 | Not possible | Analysis | A scalar MKV S-box needs secret-indexed table lookups, which are not constant-time |
+| Inverse round pairs in groups of two words for AVX2 (Zen 3+, Raptor Lake) and GFNI, as for Skylake-derived cores (`inverse_group`) | ECB decryption of 87 blocks, groups of four against two: i9-14900 P-core GFNI 1,455 against 1,510 ns, AVX2 1,595 against 1,596 ns (XTS of 4,096 bytes 4,810 against 4,710 ns); Zen 3+ AVX2 7,850 against 8,350 cycles | i9-14900, Zen 3+ | Only the single shuffle port of Skylake-derived cores gains from two words; GFNI and Zen lose |
 
 ## Open directions
 
