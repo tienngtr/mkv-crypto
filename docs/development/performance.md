@@ -359,11 +359,24 @@ Gains are per 1,400-byte packet unless stated otherwise.
 
 In order of expected value:
 
-1. **`wasm-simd128` GHASH on AArch64 and in other engines.** It was
-   measured only under V8 on x86-64. V8 compiles `i32x4.dot_i16x8_s` to
-   SMULL, SMULL2 and ADDP on AArch64, three instructions for one PMADDWD,
-   so check that it still beats `portable-mul` in Chrome on the Pixel 5a,
-   and in Firefox and Safari. In the leaf loop, 32 of the 48 vector
+1. **`wasm-simd128` GHASH on AArch64 and in other engines.** V8 compiles
+   `i32x4.dot_i16x8_s` to SMULL, SMULL2 and ADDP on AArch64, three
+   instructions for one PMADDWD. Against `portable-mul` in the same build
+   (`mkv_microbench --hash`, alternating runs): headless Firefox 160 on
+   Zen 3+ (three runs each) seal 1,400 B −24%, reject 1,400 B −42%, GMAC
+   1,400 B −57%, seal 256 B −13%, GMAC 64 B −12%, key setup +6%. Chrome on
+   the Pixel 5a (four runs) seal 1,400 B −14%, reject −25%, GMAC −29%,
+   seal 256 B −10%, but GMAC 64 B +12%: the padded group of a 5-block
+   hash costs about six `portable-mul` blocks there, against about four
+   under V8 on x86-64. Chrome on the Oppo Find X8 (three runs) is slower at
+   every size: seal 1,400 B +1.4%, 256 B +2.7%, 64 B (6 blocks) +9%, GMAC
+   1,400 B +4%, 64 B +24%; `portable-mul`'s scalar multiplications are
+   relatively faster on its cores. Firefox runs on the Oppo stopped partway
+   and varied by up to 80%, so they are not usable. The threshold stays at
+   5 blocks, since wasm cannot tell the CPU apart. A lowering cheaper on
+   AArch64 (`i32x4.extmul_low_i16x8_s` and `extmul_high` with the pair
+   sums deferred, costlier on x86-64), or one engine-independent choice by
+   timing both at first use, could recover the Armv9 phones. In the leaf loop, 32 of the 48 vector
    instructions per leaf are not multiplications. Operands shifted within
    the positive 16-bit range (the sets of bits 0 to 2 in place, and shifted
    copies of two sets of each operand) would leave only three of the 16
