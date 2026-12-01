@@ -92,17 +92,19 @@ MKV_INLINE void block_batch(const Ops& ops, const WideKey* keys, const Byte* in,
 // forward steps one by one, including the folded S-box constant and any
 // LFSR offset of Ops::xtime: MixWords undoes itself, each LFSR step runs
 // backwards (from s1, s2, s3 and next, the dropped s0 is
-// next ^ s2 ^ s3 ^ xtime(s1 ^ s3)), and the word rotations reverse.
-template <class Ops>
+// next ^ s2 ^ s3 ^ xtime(s1 ^ s3)), and the word rotations reverse. Like
+// round_pair, it runs on words First..Last-1 phase by phase.
+template <class Ops, unsigned First, unsigned Last>
 MKV_INLINE void inverse_round_pair(const Ops& ops, typename Ops::Vector* state,
                                    const WideKey* keys) {
-    mix_words<Ops>(state);
     typename Ops::Vector t[16];
     MKV_UNROLL
-    for (unsigned i = 0; i < 16; ++i)
+    for (unsigned i = 4 * First; i < 4 * Last; ++i)
         t[i] = ops.inverse_substitute(state[i]) ^ Ops::key(keys + 16 + i);
+    // One word's four steps at a time: interleaving the steps of four words,
+    // as round_pair does, spilled registers and cost 10% on Zen 3+.
     MKV_UNROLL
-    for (unsigned w = 0; w < 4; ++w) {
+    for (unsigned w = First; w < Last; ++w) {
         auto s0 = t[4 * w], s1 = t[4 * w + 1], s2 = t[4 * w + 2], s3 = t[4 * w + 3];
         MKV_UNROLL
         for (unsigned step = 0; step < 4; ++step) {
@@ -118,12 +120,31 @@ MKV_INLINE void inverse_round_pair(const Ops& ops, typename Ops::Vector* state,
         t[4 * w + 3] = s3;
     }
     MKV_UNROLL
-    for (unsigned w = 0; w < 4; ++w) {
+    for (unsigned w = First; w < Last; ++w) {
         MKV_UNROLL
         for (unsigned i = 0; i < 4; ++i) {
             const unsigned r = 4 * w + ((w + i) & 3);
             state[r] = ops.inverse_substitute(t[4 * w + i]) ^ Ops::key(keys + r);
         }
+    }
+}
+
+// Words per inverse_round_pair call: Ops::inverse_group if given, else all
+// four.
+template <class Ops> consteval unsigned words_per_inverse_group() {
+    if constexpr (requires { Ops::inverse_group; })
+        return Ops::inverse_group;
+    else
+        return 4;
+}
+
+template <class Ops, unsigned First = 0>
+MKV_INLINE void inverse_round_pairs(const Ops& ops, typename Ops::Vector* state,
+                                    const WideKey* keys) {
+    if constexpr (First < 4) {
+        constexpr unsigned last = First + words_per_inverse_group<Ops>();
+        inverse_round_pair<Ops, First, last>(ops, state, keys);
+        inverse_round_pairs<Ops, last>(ops, state, keys);
     }
 }
 
@@ -141,8 +162,10 @@ MKV_INLINE void inverse_block_batch(const Ops& ops, const WideKey* keys, const B
     for (unsigned i = 0; i < 16; ++i)
         state[i] ^= Ops::key(keys + 16 * 18 + i);
     MKV_NO_LOOP_UNROLL
-    for (unsigned round = 18; round > 0; round -= 2)
-        inverse_round_pair(ops, state, keys + 16 * (round - 2));
+    for (unsigned round = 18; round > 0; round -= 2) {
+        mix_words<Ops>(state);
+        inverse_round_pairs(ops, state, keys + 16 * (round - 2));
+    }
     transpose_step<Ops, 1>(scratch, state);
     transpose_step<Ops, 2>(state, scratch);
     transpose_step<Ops, 4>(scratch, state);

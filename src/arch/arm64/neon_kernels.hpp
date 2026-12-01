@@ -464,16 +464,12 @@ void neon_wide_ctr16(const std::uint32_t* wide, const Block& prefix, std::uint32
     prefix_ctr(Neon(), wide, prefix, counter, out, in);
 }
 
-// Final runs of at least this many blocks take a padded batch of 16. On a
-// Cortex-A76 (Clang), a padded batch with its key replication took 3,390
-// cycles against 810 per single block. With EOR3, the CTR costs of the
-// Cortex-A720 and X4 put the batch at 3.3 to 3.5 single blocks, and the
-// X925 far lower, so the SHA3 kernels pad from four.
-#if defined(__ARM_FEATURE_SHA3)
-constexpr unsigned neon_min_tail = 4;
-#else
+// Final runs of at least this many blocks take a padded batch of 16, for
+// encryption and decryption. A padded batch with its key replication took
+// 3,390 cycles on a Cortex-A76 against 810 per single block, and with EOR3
+// 2,900 to 3,300 on the Cortex-X925, X4 and A720 against about 700, so
+// four single blocks cost less on all of them.
 constexpr unsigned neon_min_tail = 5;
-#endif
 
 void neon_blocks16(const Block* keys, const Byte* in, Byte* out, std::size_t count,
                    Block* tweak) noexcept {
@@ -481,7 +477,8 @@ void neon_blocks16(const Block* keys, const Byte* in, Byte* out, std::size_t cou
 }
 
 // Final runs pad as for encryption: on a Cortex-A76, a padded inverse batch
-// took 3,540 cycles against 780 per single block.
+// took 3,540 cycles against 780 per single block, and with EOR3 3,200 to
+// 3,330 on the Cortex-X925, X4 and A720 against about 700.
 void neon_inverse_blocks16(const Block* keys, const Block*, const Byte* in, Byte* out,
                            std::size_t count, Block* tweak) noexcept {
     inverse_blocks_in_planes<NeonInverse, neon_min_tail, neon_inverse_block>(keys, in, out, count,

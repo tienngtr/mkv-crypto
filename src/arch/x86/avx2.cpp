@@ -100,11 +100,78 @@ template <unsigned Group> struct Avx2Prefix : Avx2 {
     }
 };
 
-// The Ops of the inverse batch, with the LFSR step of the forward one.
-struct Avx2Inverse : Avx2Prefix<4> {
-    InverseBox<Avx2> tables = load_inverse_box<Avx2>();
+// The inverse S-box tables, with the high-nibble ones shifted, as Box
+// holds the forward ones.
+struct InverseTables {
+    Block log1{}, log2{}, log4{}, exp7{}, exp7_high{}, inverse{}, inverse_high{};
 
-    MKV_INLINE Vector inverse_substitute(Vector y) const { return inverse_sbox<Avx2>(y, tables); }
+    constexpr InverseTables() {
+        const auto& t = inverse_box_tables;
+        log1 = t.log1;
+        log2 = t.log2;
+        log4 = t.log4;
+        exp7 = t.exp7;
+        inverse = t.inverse;
+        for (unsigned i = 0; i < 16; ++i) {
+            exp7_high[i] = static_cast<Byte>(t.exp7[i] << 4);
+            inverse_high[i] = static_cast<Byte>(t.inverse[i] << 4);
+        }
+    }
+};
+
+alignas(16) constexpr InverseTables inverse_tables{};
+
+struct InverseBox256 {
+    __m256i log1, log2, log4, exp7, exp7_high, inverse, inverse_high;
+
+    MKV_INLINE InverseBox256()
+        : log1(Avx2::table(inverse_tables.log1)), log2(Avx2::table(inverse_tables.log2)),
+          log4(Avx2::table(inverse_tables.log4)), exp7(Avx2::table(inverse_tables.exp7)),
+          exp7_high(Avx2::table(inverse_tables.exp7_high)),
+          inverse(Avx2::table(inverse_tables.inverse)),
+          inverse_high(Avx2::table(inverse_tables.inverse_high)) {}
+};
+
+// The inverse S-box without the 0x01 offset, like sbox: for output nibbles
+// H and L, h = log L + 4 log H and l = 2 log L + log H index exp7 after the
+// reduction mod 15. A saturated sum has its top bit set exactly when L or H
+// is zero (log 0 is 0xc0). Then both products are zero and the input is
+// L^14 << 4 | H^14 (one of them zero), so one VPBLENDVB keyed on h handles
+// both zero cases.
+MKV_INLINE __m256i avx2_inverse_sbox(__m256i y, __m256i mask, const InverseBox256& t) {
+    const auto low = _mm256_and_si256(y, mask);
+    const auto high = _mm256_and_si256(_mm256_srli_epi16(y, 4), mask);
+    const auto h =
+        _mm256_adds_epu8(_mm256_shuffle_epi8(t.log1, low), _mm256_shuffle_epi8(t.log4, high));
+    const auto l =
+        _mm256_adds_epu8(_mm256_shuffle_epi8(t.log2, low), _mm256_shuffle_epi8(t.log1, high));
+    const auto h_index = _mm256_min_epu8(h, _mm256_sub_epi8(h, mask));
+    const auto l_index = _mm256_min_epu8(l, _mm256_sub_epi8(l, mask));
+    const auto product = _mm256_or_si256(_mm256_shuffle_epi8(t.exp7, l_index),
+                                         _mm256_shuffle_epi8(t.exp7_high, h_index));
+    const auto zero_case = _mm256_or_si256(_mm256_shuffle_epi8(t.inverse_high, low),
+                                           _mm256_shuffle_epi8(t.inverse, high));
+    return _mm256_blendv_epi8(product, zero_case, h);
+}
+
+// The Ops of the inverse batch, with the LFSR step of the forward one, and
+// the same for Skylake-derived cores with the inverse round pairs in groups
+// of Group words.
+template <unsigned Group> struct SkylakeInverse : Avx2Prefix<2> {
+    static constexpr unsigned inverse_group = Group;
+    InverseBox256 inverse;
+
+    MKV_INLINE Vector inverse_substitute(Vector y) const {
+        return avx2_inverse_sbox(y, mask, inverse);
+    }
+};
+
+struct Avx2Inverse : Avx2Prefix<4> {
+    InverseBox256 inverse;
+
+    MKV_INLINE Vector inverse_substitute(Vector y) const {
+        return avx2_inverse_sbox(y, mask, inverse);
+    }
 };
 
 // One round pair on two blocks, one per 128-bit lane, following the SSSE3
@@ -294,7 +361,8 @@ void skylake_prefix_ctr32(const Block* keys, const Iv96&, const Block& prefix,
 
 // Tails of five blocks or more take a batch of 32: on Zen 3+, a padded
 // batch with its key replication took 2,540 cycles against 528 per SSSE3
-// single block.
+// single block, and on the P-cores of a Core i9-14900 537 ns against 105.
+// Skylake-derived cores pad from six (see skylake_inverse_blocks32).
 void avx2_blocks32(const Block* keys, const Byte* in, Byte* out, std::size_t count,
                    Block* tweak) noexcept {
     blocks_in_planes<Avx2Prefix<4>, 5, ssse3_block>(keys, in, out, count, tweak);
@@ -302,14 +370,23 @@ void avx2_blocks32(const Block* keys, const Byte* in, Byte* out, std::size_t cou
 
 void skylake_blocks32(const Block* keys, const Byte* in, Byte* out, std::size_t count,
                       Block* tweak) noexcept {
-    blocks_in_planes<Avx2Prefix<2>, 5, ssse3_block>(keys, in, out, count, tweak);
+    blocks_in_planes<Avx2Prefix<2>, 6, ssse3_block>(keys, in, out, count, tweak);
 }
 
-// Final runs of six blocks or more take a padded inverse batch: on Zen 3+,
-// it took 3,010 cycles against 579 per SSSE3 single block.
+// Final runs of five blocks or more take a padded inverse batch: on Zen 3+,
+// it took 2,715 cycles against 2,966 for five SSSE3 single blocks.
 void avx2_inverse_blocks32(const Block* keys, const Block*, const Byte* in, Byte* out,
                            std::size_t count, Block* tweak) noexcept {
-    inverse_blocks_in_planes<Avx2Inverse, 6, ssse3_inverse_block>(keys, in, out, count, tweak);
+    inverse_blocks_in_planes<Avx2Inverse, 5, ssse3_inverse_block>(keys, in, out, count, tweak);
+}
+
+// Skylake-derived cores pad from six blocks: on an i7-8700, a padded batch
+// took 710 to 800 ns against 132 to 144 per single block, in both
+// directions.
+void skylake_inverse_blocks32(const Block* keys, const Block*, const Byte* in, Byte* out,
+                              std::size_t count, Block* tweak) noexcept {
+    inverse_blocks_in_planes<SkylakeInverse<2>, 6, ssse3_inverse_block>(keys, in, out, count,
+                                                                        tweak);
 }
 
 // Exhaustive check of the AVX2 S-box against the reference definition.

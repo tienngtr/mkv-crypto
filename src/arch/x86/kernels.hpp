@@ -75,6 +75,8 @@ void vbmi_blocks64(const Block*, const Byte*, Byte*, std::size_t, Block*) noexce
 // cipher for short runs.
 void ssse3_inverse_blocks16(const Block*, const Block*, const Byte*, Byte*, std::size_t,
                             Block*) noexcept;
+void skylake_inverse_blocks32(const Block*, const Block*, const Byte*, Byte*, std::size_t,
+                              Block*) noexcept;
 void avx2_inverse_blocks32(const Block*, const Block*, const Byte*, Byte*, std::size_t,
                            Block*) noexcept;
 void gfni_inverse_blocks32(const Block*, const Block*, const Byte*, Byte*, std::size_t,

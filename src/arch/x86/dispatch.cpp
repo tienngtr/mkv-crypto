@@ -319,7 +319,9 @@ void setup_cipher(Cipher id, const Key256& key, CipherState& cipher) noexcept {
 BlockBatches block_batches(Cipher id) noexcept {
     switch (id) {
     case Cipher::x86_avx2:
-        return {skylake_core() ? skylake_blocks32 : avx2_blocks32, avx2_inverse_blocks32};
+        if (skylake_core())
+            return {skylake_blocks32, skylake_inverse_blocks32};
+        return {avx2_blocks32, avx2_inverse_blocks32};
     case Cipher::x86_gfni:
         return {gfni_blocks32, gfni_inverse_blocks32};
     case Cipher::x86_avx512_vbmi:

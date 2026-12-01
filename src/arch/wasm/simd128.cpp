@@ -177,39 +177,67 @@ struct Simd128 {
     MKV_INLINE Vector xtime(Vector f) const { return lfsr_xtime(f, box); }
 };
 
-// The vector operations of inverse_sbox. The shifts work on 16-bit lanes,
-// which V8 compiles to one instruction; the masks remove the stray bits.
-struct WasmTableOps {
-    using Vector = v128_t;
+// The inverse S-box tables, laid out like WasmTables: logs with markers
+// for zero, exp7 also shifted into the high nibble, and the outputs of the
+// zero cases.
+struct WasmInverseTables {
+    Block log1{}, log2{}, log4{}, exp7{}, exp7_high{}, zero_low{}, zero_high{};
 
-    static Vector shr4(Vector x) { return wasm_u16x8_shr(x, 4); }
-
-    static Vector shl4(Vector x) { return wasm_i16x8_shl(x, 4); }
-
-    static Vector equal(Vector a, Vector b) { return wasm_i8x16_eq(a, b); }
-
-    static Vector adds(Vector a, Vector b) { return wasm_u8x16_add_sat(a, b); }
-
-    static Vector sub(Vector a, Vector b) { return wasm_i8x16_sub(a, b); }
-
-    static Vector min(Vector a, Vector b) { return wasm_u8x16_min(a, b); }
-
-    static Vector shuffle(Vector table, Vector index) { return lookup(table, index); }
+    constexpr WasmInverseTables() {
+        log1 = inverse_box_tables.log1;
+        log1[0] = 0xe5;
+        log2 = inverse_box_tables.log2;
+        log4 = inverse_box_tables.log4;
+        log4[0] = 0xd5;
+        exp7 = inverse_box_tables.exp7;
+        for (unsigned i = 0; i < 16; ++i)
+            exp7_high[i] = static_cast<Byte>(exp7[i] << 4);
+        for (unsigned i = 0; i < 15; ++i) {
+            zero_low[i] = static_cast<Byte>(box_tables.inverse[box_tables.exp1[i]] << 4);
+            // 4 = 1 / 4 mod 15.
+            zero_high[i] = box_tables.inverse[box_tables.exp1[(4 * i) % 15]];
+        }
+    }
 };
 
-// The Ops of the inverse batch, with the LFSR step of the forward one. The
-// tables come through a pointer the compiler cannot see through, like Box.
-struct Simd128Inverse : Simd128 {
-    InverseBox<WasmTableOps> tables;
+alignas(16) constexpr WasmInverseTables wasm_inverse_tables{};
 
-    MKV_INLINE Simd128Inverse() {
-        const auto* t = opaque(&inverse_box_tables);
-        tables = {load(t->log1), load(t->log2), load(t->log4), load(t->inverse),
-                  load(t->exp7), box.fifteen,   box.zero};
-    }
+// The inverse S-box tables, loaded through a pointer the compiler cannot
+// see through, like Box.
+struct WasmInverseBox {
+    Vector log1, log2, log4, exp7, exp7_high, zero_low, zero_high;
+
+    MKV_INLINE explicit WasmInverseBox(const WasmInverseTables* t = opaque(&wasm_inverse_tables))
+        : log1(load(t->log1)), log2(load(t->log2)), log4(load(t->log4)), exp7(load(t->exp7)),
+          exp7_high(load(t->exp7_high)), zero_low(load(t->zero_low)),
+          zero_high(load(t->zero_high)) {}
+};
+
+// The inverse S-box without the 0x01 offset, with the tricks of sbox: for
+// output nibbles H and L, h = log L + 4 log H and l = 2 log L + log H,
+// reduced mod 15 by an unsigned minimum, index exp7. log 0 is 0xe5 in the
+// log 1 table, 0xd5 in the log 4 table and 0xc0 in the log 2 table, so h
+// and l stay past the tables in the zero cases, and h + 0x2b is log L (H
+// zero), 16 + 4 log H (L zero) or past both zero tables, which hold the
+// input of those cases: L^14 << 4 or H^14.
+MKV_INLINE Vector wasm_inverse_sbox(Vector y, const WasmInverseBox& t, const Box& box) {
+    const auto low = y & box.fifteen;
+    const auto high = wasm_u16x8_shr(y, 4) & box.fifteen;
+    const auto h = wasm_i8x16_add(lookup(t.log1, low), lookup(t.log4, high));
+    const auto l = wasm_i8x16_add(lookup(t.log2, low), lookup(t.log1, high));
+    const auto product = lookup(t.exp7, wasm_u8x16_min(l, wasm_i8x16_sub(l, box.fifteen))) |
+                         lookup(t.exp7_high, wasm_u8x16_min(h, wasm_i8x16_sub(h, box.fifteen)));
+    const auto index = wasm_i8x16_add(h, box.reduction);
+    return product | wasm_i8x16_swizzle(t.zero_low, index) |
+           wasm_i8x16_swizzle(t.zero_high, wasm_i8x16_sub(index, box.sixteen));
+}
+
+// The Ops of the inverse batch, with the LFSR step of the forward one.
+struct Simd128Inverse : Simd128 {
+    WasmInverseBox inverse;
 
     MKV_INLINE Vector inverse_substitute(Vector y) const {
-        return inverse_sbox<WasmTableOps>(y, tables);
+        return wasm_inverse_sbox(y, inverse, box);
     }
 };
 
@@ -259,11 +287,11 @@ MKV_INLINE Vector layer(Vector x, Vector first, Vector second, const Box& t) {
 // The inverse of layer with the same keys: MixWords, which undoes itself,
 // then local backwards.
 MKV_INLINE Vector inverse_layer(Vector x, Vector first, Vector second, const Box& t,
-                                const InverseBox<WasmTableOps>& inverse) {
+                                const WasmInverseBox& inverse) {
     const auto e = wasm_i64x2_shuffle(x, x, 1, 0);
     const auto f = x ^ e;
     x = e ^ wasm_i32x4_shuffle(f, f, 1, 0, 3, 2);
-    x = inverse_sbox<WasmTableOps>(x, inverse) ^ second;
+    x = wasm_inverse_sbox(x, inverse, t) ^ second;
     auto a = wasm_i8x16_shuffle(x, x, 0, 0, 0, 0, 4, 4, 4, 4, 8, 8, 8, 8, 12, 12, 12, 12);
     auto b = wasm_i8x16_shuffle(x, x, 1, 1, 1, 1, 5, 5, 5, 5, 9, 9, 9, 9, 13, 13, 13, 13);
     auto c = wasm_i8x16_shuffle(x, x, 2, 2, 2, 2, 6, 6, 6, 6, 10, 10, 10, 10, 14, 14, 14, 14);
@@ -279,7 +307,7 @@ MKV_INLINE Vector inverse_layer(Vector x, Vector first, Vector second, const Box
         a, wasm_v128_bitselect(b, wasm_v128_bitselect(c, d, t.word_bytes[2]), t.word_bytes[1]),
         t.word_bytes[0]);
     x = wasm_i8x16_shuffle(x, x, 0, 1, 2, 3, 7, 4, 5, 6, 10, 11, 8, 9, 13, 14, 15, 12);
-    return inverse_sbox<WasmTableOps>(x, inverse) ^ first;
+    return wasm_inverse_sbox(x, inverse, t) ^ first;
 }
 
 Block save(Vector x) {
@@ -379,16 +407,7 @@ Block simd128_block(const Block* schedule, Block state) noexcept {
 
 Block simd128_inverse_block(const Block* schedule, Block state) noexcept {
     const Box t;
-    const auto* tables = opaque(&inverse_box_tables);
-    const InverseBox<WasmTableOps> inverse{
-        load(tables->log1),
-        load(tables->log2),
-        load(tables->log4),
-        load(tables->inverse),
-        load(tables->exp7),
-        t.fifteen,
-        t.zero
-    };
+    const WasmInverseBox inverse;
     auto x = load(state) ^ load(schedule[18]);
     for (unsigned round = 18; round > 0; round -= 2)
         x = inverse_layer(x, load(schedule[round - 2]), load(schedule[round - 1]), t, inverse);
@@ -417,11 +436,11 @@ void simd128_blocks16(const Block* keys, const Byte* in, Byte* out, std::size_t 
     blocks_in_planes<Simd128, 7, simd128_block>(keys, in, out, count, tweak);
 }
 
-// Final runs of eight blocks or more take a padded inverse batch: under V8
-// on Zen 3+, it took 1,130 ns against 146 per single block.
+// Final runs of seven blocks or more take a padded inverse batch: under V8
+// on Zen 3+, it took 1,030 ns against 148 per single block.
 void simd128_inverse_blocks16(const Block* keys, const Block*, const Byte* in, Byte* out,
                               std::size_t count, Block* tweak) noexcept {
-    inverse_blocks_in_planes<Simd128Inverse, 8, simd128_inverse_block>(keys, in, out, count, tweak);
+    inverse_blocks_in_planes<Simd128Inverse, 7, simd128_inverse_block>(keys, in, out, count, tweak);
 }
 
 void simd128_wide_ctr16(const WideKey* wide, const Block& prefix, std::uint32_t counter, Byte* out,

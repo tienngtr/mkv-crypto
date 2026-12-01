@@ -12,7 +12,7 @@
 | `src/arch/dispatch.hpp` | The interface each architecture implements: available implementations, runtime detection, and filling a key schedule and engine or GHASH powers |
 | `src/arch/prefix_planes.hpp` | The cached-prefix CTR kernel, shared by the SIMD backends of every architecture through an Ops object per backend |
 | `src/arch/block_planes.hpp` | The batches of independent blocks for ECB and XTS, encryption and decryption, built on the same Ops and round functions |
-| `src/arch/inverse_box.hpp` | The inverse S-box from 16-entry table lookups, for the inverse batches of SSSE3, AVX2 and SIMD128 |
+| `src/arch/inverse_box.hpp` | The inverse S-box tables, and an inverse S-box from 16-entry table lookups for SSSE3; AVX2, NEON and SIMD128 have their own with the tricks of their forward S-boxes |
 | `src/arch/portable/` | Dispatch for builds without architecture-specific code |
 | `src/arch/x86/` | x86-64 kernels, runtime detection and their description as cipher engines |
 | `src/arch/wasm/` | WebAssembly SIMD128 kernels and their description as a cipher engine, chosen at build time |

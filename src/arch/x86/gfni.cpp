@@ -142,17 +142,20 @@ void gfni_wide_ctr32(const std::uint32_t* wide, const Block& prefix, std::uint32
     prefix_ctr(Gfni(), wide, prefix, counter, out, in);
 }
 
-// Tails of four blocks or more take a batch of 32 (2,262 cycles against
-// 725 per single block in llvm-mca's Granite Rapids model).
+// Final runs of five blocks or more take a padded batch of 32: on the
+// P-cores of a Core i9-14900, it took 487 ns against 103 per single block
+// (encryption) and 491 against 109 (decryption). Its E-cores would pad
+// only from ten blocks (1,380 ns against 138); like the CTR plans, this
+// follows the faster cores.
 void gfni_blocks32(const Block* keys, const Byte* in, Byte* out, std::size_t count,
                    Block* tweak) noexcept {
-    blocks_in_planes<Gfni, 4, ssse3_block>(keys, in, out, count, tweak);
+    blocks_in_planes<Gfni, 5, ssse3_block>(keys, in, out, count, tweak);
 }
 
-// Final runs pad from four blocks, as for encryption.
+// Final runs pad from five blocks, as for encryption.
 void gfni_inverse_blocks32(const Block* keys, const Block*, const Byte* in, Byte* out,
                            std::size_t count, Block* tweak) noexcept {
-    inverse_blocks_in_planes<GfniInverse, 4, ssse3_inverse_block>(keys, in, out, count, tweak);
+    inverse_blocks_in_planes<GfniInverse, 5, ssse3_inverse_block>(keys, in, out, count, tweak);
 }
 
 } // namespace mkv::detail

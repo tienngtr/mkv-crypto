@@ -271,7 +271,9 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | Portable S-box inversion x^14 from the algebraic normal form of each bit (10 ANDs and 20 XORs on the planes) instead of the two multiplications of (x^4 x^3)^2 | U74 single block 4.02 to 3.33 µs with GCC 13 (−17%) and 3.56 to 3.27 µs with Clang 18 (−8%); pairs 3.00 to 2.92 and 2.83 to 2.73 µs per block. Zen 3+ pairs 0.43 to 0.40 µs with GCC 16, single blocks 0.54 to 0.48 µs with Clang 23 | SiFive U74, Zen 3+ |
 | `portable-mul` with H^1..H^4 in the key and one bit reversal of the high products and one reduction per four blocks, the products of a group added first | U74 per block: GCC 14 239 to 207 ns, Clang 18 284 to 225 ns. GCC 13 spilled the group's products (1,102 loads against Clang's 200) and took 321 ns, so RISC-V builds with GCC before 14 keep one block per reduction (273 ns). GCC 13 on x86-64 has no such problem: groups of four 37.6 to 35.1 ns on an i7-8700. Zen 3+ 41 to 33 ns with GCC 16. With the inversion above, portable 1,400-byte seals on the U74 with `portable-mul` take 291 µs with GCC 13 (from 299), 266 µs with GCC 14 and 272 µs with Clang 18 (from 286), about 4,600 cycles per block; with the bit-serial GHASH 338 µs and 331 µs (from 348 and 340) | SiFive U74, Zen 3+ |
 | Portable four-block CTR batch (`portable_quad`) that stays in byte planes for every round, after BearSSL's `aes_ct64`: plane k holds bit k of all 64 bytes, lane 16 j + 4 w + b for byte j of word w of block b. The S-boxes need no nibble swaps (low and high nibbles are separate planes); the per-word byte rotation is one masked rotation per word; each LFSR step is a shift of the 16-lane segments with doubling as plane renaming plus three XORs; MixWords sums within segments. The blocks convert to planes once per batch, and the round keys, spread over the four blocks, once per packet through the engine's wide batch (1,216 bytes, the size of `WideKeys`). The plan keeps pairs for runs of two or three blocks, since spreading the keys costs about one single block | Per block, cycles and instructions: Zen 3+ GCC 16 1,735 / 5,543 for a pair to 825 / 3,050, Clang 23 1,737 / 5,250 to 695 / 2,866. U74 (RV64GC) per block, cycles and instructions for a pair against the quad batch: GCC 13 4,199 / 6,943 to 2,106 / 3,473, GCC 14 3,866 / 6,446 to 1,849 / 3,121, Clang 18 3,943 / 5,304 to 1,913 / 2,742; with Zba and Zbb the quad batch takes 1,824 cycles with Clang. Portable GCM seals of 1,400 bytes with `portable-mul` on the U74: 272 to 155 µs with Clang 18, 291 to 175 µs with GCC 13, 266 to 152 µs with GCC 14; with the bit-serial GHASH 331 to 213 µs (Clang). i7-8700: 36.4 to 19.9 µs (Clang 18) and 43.3 to 22.9 µs (GCC 13). Zen 3+: 38.7 to 20.3 µs (Clang 23), 39.5 to 22.3 µs (GCC 16). Packets of 16 and 64 bytes are no slower. Also faster on Arm: 32-bit Cortex-A76 961 to 583 ns per block against the pair, A55 2,702 to 1,669 ns | SiFive U74, Zen 3+, i7-8700, Pixel 5a |
-| SIMD batches of independent blocks for ECB and XTS (`src/arch/block_planes.hpp`): the rows transposed to byte planes as in the lane batch, all nine round pairs, and the transpose back, on every SIMD backend through its CTR Ops. Final runs shorter than a batch pad into one more batch from 3 to 6 blocks on, by each backend's batch and single-block costs, and use single blocks below that | `x86-avx2` on Zen 3+, cycles: ECB of 87 blocks 45,900 to 7,200 (CTR of 88: 6,900), 16 blocks 8,450 to 2,550; XTS of 1,400 bytes 49,700 to 11,700. `x86-ssse3`: ECB of 87 blocks 45,900 to 18,100. `arm64-neon` on the Pixel 5a's Cortex-A76 (Clang, `simpleperf`): 16 blocks 3,310 cycles (207 per block, 198 for 64 blocks) against 810 per single block. `wasm-simd128` under V8: 16 blocks 880 ns against 143 per single block. The padding thresholds come from those single-block and padded-batch costs: a padded AVX2 batch for 4 blocks took 2,540 cycles against 2,110 for single blocks, so AVX2 pads from 5 blocks, NEON from 5 (4 with EOR3, from the CTR costs of the A720 and X4), SIMD128 from 7, SSSE3 from 6 and the Granite Rapids estimates for GFNI and AVX-512 VBMI give 4 and 3 | Zen 3+, Pixel 5a |
+| SIMD batches of independent blocks for ECB and XTS (`src/arch/block_planes.hpp`): the rows transposed to byte planes as in the lane batch, all nine round pairs, and the transpose back, on every SIMD backend through its CTR Ops. Final runs shorter than a batch pad into one more batch from 3 to 6 blocks on, by each backend's batch and single-block costs, and use single blocks below that | `x86-avx2` on Zen 3+, cycles: ECB of 87 blocks 45,900 to 7,200 (CTR of 88: 6,900), 16 blocks 8,450 to 2,550; XTS of 1,400 bytes 49,700 to 11,700. `x86-ssse3`: ECB of 87 blocks 45,900 to 18,100. `arm64-neon` on the Pixel 5a's Cortex-A76 (Clang, `simpleperf`): 16 blocks 3,310 cycles (207 per block, 198 for 64 blocks) against 810 per single block. `wasm-simd128` under V8: 16 blocks 880 ns against 143 per single block. The padding thresholds come from those single-block and padded-batch costs: a padded AVX2 batch for 4 blocks took 2,540 cycles against 2,110 for single blocks, so AVX2 pads from 5 blocks, NEON from 5 (also with EOR3: on the Find X8 a padded batch took 2,900 to 3,300 cycles on the X925, X4 and A720 against about 700 per single block), SIMD128 from 7, SSSE3 from 6, GFNI from 5 (on the P-cores of a Core i9-14900 a padded batch took 487 ns against 103 per single block; its E-cores would pad only from 10, GFNI, or 13 blocks, AVX2) and AVX-512 VBMI from 3, an estimate from llvm-mca's Granite Rapids model | Zen 3+, Pixel 5a |
+| A Skylake variant of the AVX2 inverse batch, with the inverse round pairs in groups of two words like the Skylake CTR kernels, and padding from six blocks in both directions on Skylake-derived cores (five elsewhere). Interleaving the LFSR steps of all four words, as `round_pair` does, spilled registers and cost 10% on Zen 3+, so each word runs its four steps in turn | i7-8700: ECB decryption of 87 blocks 2,160-2,220 to 2,090 ns (encryption 2,050), XTS decryption of 4,096 bytes 6,850-7,310 to 6,570 ns; 5-block runs 710-790 to 630-670 ns as single blocks | i7-8700, Zen 3+ |
+| AVX2 and SIMD128 inverse S-boxes with the tricks of their forward ones, instead of the shared table inverse S-box: AVX2 blends the zero-case outputs (L^14 << 4 \| H^14, from two lookups) in with one VPBLENDVB keyed on the saturated log sum, and SIMD128 uses log-0 markers so that one index into two 16-byte tables gives the zero cases, as its forward S-box does. SSSE3 has no VPBLENDVB (SSE4.1) and keeps the shared one | `x86-avx2` on Zen 3+: ECB decryption of 87 blocks 8,770 to 7,720 cycles (encryption 7,300), XTS decryption of 1,400 bytes 12,000 to 11,100; a padded inverse batch then pays off from 5 blocks instead of 6. `wasm-simd128` under V8: 16 blocks 1,130 to 1,030 ns (encryption 880), XTS decryption of 4,096 bytes 17,500-18,700 to 15,700-15,800 ns | Zen 3+ |
 | XTS through the batches as one call per data unit, after the Linux and OpenSSL XTS code: the batch functions take the running tweak (null for ECB), and each batch writes its tweak rows and XORs them while loading and storing its rows (`xor_row`), instead of XTS XORing the blocks into a buffer around calls of up to 64 blocks; the keys are replicated once per unit. The tweaks for a batch are generated with the tweak in two 64-bit registers (`fill_tweaks`) instead of a byte-wise doubling per block. ECB gets its own instantiation without the tweak code | `x86-avx2` on Zen 3+: XTS of 1,400 bytes 11,800 to 10,500 cycles to encrypt and 13,400 to 12,000 to decrypt; 4,096 bytes 6,470 to 5,400 ns and 7,540 to 6,400 ns, of which the register tweaks gave 8-12%; 512 bytes 920 to 820 ns. ECB unchanged in instructions (about 20 more per call). `wasm-simd128` under V8: 4,096 bytes 16,450 to 13,740 ns and 19,960 to 17,960 ns. A local copy of the tweak in the single-block loop made units of 1 to 4 blocks 4% slower and was dropped; units of 4 blocks stay 4% slower than before, from the per-block tweak XORs around single blocks | Zen 3+ |
 | SIMD inverse batches for ECB and XTS decryption (`inverse_block_batch`): the forward steps mirrored on byte planes with the same replicated keys, including the folded S-box constant and AVX2's LFSR offset; MixWords is its own inverse and each LFSR step runs backwards with the forward `xtime`. Each backend adds an inverse S-box: the shared table one (`src/arch/inverse_box.hpp`) for SSSE3, AVX2 and SIMD128, GFNI inversions and squarings, VBMI's permutes on an inverse table, and a NEON one in 13 instructions with the forward S-box's TBX trick. Runs shorter than a batch use a SIMD inverse single block, the single-block layer run backwards, from the same thresholds as encryption (8 blocks for SIMD128). It replaced the portable inverse cipher there, which took 2,350 cycles per block on Zen 3+ against 579 for SSSE3, and 1,850 on the A76 against 780 for NEON; that cut 1-block ECB decryption 4 times and XTS decryption of 1,400 bytes from 17,000 to 13,400 cycles, the two stolen blocks | ECB decryption of 87 blocks on Zen 3+: `x86-avx2` 88,000 to 8,880 cycles (encryption 7,230), `x86-ssse3` 88,000 to 18,100; XTS of 1,400 bytes 96,200 to 17,100. NEON on a Cortex-A76: 16 blocks 3,370 cycles (encryption 3,310), 5,310 with the shared table inverse S-box | Zen 3+, Pixel 5a |
 | Portable inverse batch of four (`portable_inverse_quad`) for ECB decryption, the four-block batch run backwards in the same byte planes: MixWords is its own inverse, the inverse S-box takes the same two inversions and two multiplications, the inverse LFSR step shifts the segments the other way, and the per-word byte rotation is undone by the opposite rotations. It uses the same spread keys | ECB decryption of 87 blocks with GCC 16: 154,300 to 88,000 cycles (1,770 to 1,010 per block), against 78,500 for encryption; 4 blocks 7,060 to 6,130 cycles | Zen 3+ |
@@ -331,59 +333,71 @@ Gains are per 1,400-byte packet unless stated otherwise.
 
 In order of expected value:
 
-1. **The SIMD128 inverse S-box.** The SIMD128 inverse batch, on the shared
-   table inverse S-box, decrypts 16 blocks in about 1,130 ns under V8
-   against 880 to encrypt; the NEON one needed the tricks of the forward
-   S-box (TBX for the zero cases, exp tables over two periods) to match its
-   forward batch, and the same may work with swizzle.
-2. **A SIMD128 GHASH.** One with `i64x2.extmul_low_i32x4_u` (32-bit
+1. **A SIMD128 GHASH.** One with `i64x2.extmul_low_i32x4_u` (32-bit
    products, four bit classes) needs more instructions per block than
    `portable-mul` by estimate and was not tried.
-3. **WebAssembly in Safari.** The SIMD128 plan costs come from V8 on
+2. **WebAssembly in Safari.** The SIMD128 plan costs come from V8 on
    x86-64. On the Pixel 5a the kernels cost about the same relative to a
    single block, so the plan differs only for runs of exactly 7 blocks
    (two 3-block kernels and a block, about 10% slower there than the
    16-block batch). Safari (JavaScriptCore) needs a Mac or an iPhone.
-4. **The NEON plans across core types.** The `arm64-neon` plan uses
+3. **The NEON plans across core types.** The `arm64-neon` plan uses
    Cortex-A76 costs. On a Cortex-A55 the 3- and 4-block kernels gain
    nothing per block, so a 2-block run costs about 30% more there than two
    single blocks. The `arm64-neon-sha3` plan is a measured compromise for
    the X925, X4 and A720 (see above); a wide core such as the X925 would
    prefer the 16-block batch from 5 blocks on. Threads move between core
    types, so any choice per core type needs a compromise.
-5. **Per-packet overhead of `seal_many` and `open_many`.** After batching
+4. **Per-packet overhead of `seal_many` and `open_many`.** After batching
    the prefixes, a 16-byte packet still spends about a quarter of its 415
    cycles on Zen 3+ outside keystream and GHASH, in copying requests into
    lanes and the per-packet GHASH setup.
-6. **AVX-512 VBMI on 256-bit registers** for Ice Lake and Tiger Lake, which
+5. **AVX-512 VBMI on 256-bit registers** for Ice Lake and Tiger Lake, which
    now use AVX2 to avoid their 512-bit clock penalty, and probably Zen 4: a
    32-lane kernel with 256-bit VPERMI2B (4 permutes per S-box instead of
    AVX2's 19 micro-ops) and VPTERNLOGD for the three-way XORs. Needs that
    hardware to measure; SDE and llvm-mca can check and estimate it.
-7. **Check the automatic VBMI choice on Zen 4.** VBMI is now selected
+6. **Check the automatic VBMI choice on Zen 4.** VBMI is now selected
    automatically except on the Intel CPUs that Linux excludes for
    downclocking. Zen 4 runs 512-bit instructions as two 256-bit halves, so
    whether it beats AVX2 prefix there is unmeasured.
-8. **Measure GHASH's share** of a VBMI packet on the runner. On Zen 3+,
+7. **Measure GHASH's share** of a VBMI packet on the runner. On Zen 3+,
    `vpclmul` now takes about 400 of the 9,000 cycles of an AVX2 packet, and
    the VBMI cipher is 1.8 times faster than AVX2, so GHASH is likely under
    10% of a VBMI packet. Stitching can at best hide that share.
-9. **A 512-bit VPCLMULQDQ GHASH** with 16 blocks per reduction would need
+8. **A 512-bit VPCLMULQDQ GHASH** with 16 blocks per reduction would need
    16 stored powers (256 more bytes of key context) and AVX-512. A packet
-   has only 88 blocks, so measure step 6 first.
-10. **Stitch GHASH into the VBMI kernel**, only if step 6 shows a large share.
+   has only 88 blocks, so measure step 5 first.
+9. **Stitch GHASH into the VBMI kernel**, only if step 5 shows a large share.
    The Skylake result above came from the AVX2 kernel, where GHASH's share
    is smaller, so measure again rather than rely on it.
-11. **Copy-free VBMI S-box** on real Ice Lake hardware, where the model
+10. **Copy-free VBMI S-box** on real Ice Lake hardware, where the model
    predicts a gain.
-12. **Register copies and spills on NEON.** With the current S-box, Clang
+11. **Register copies and spills on NEON.** With the current S-box, Clang
    18's `sha3-wide` round loop still has about 47 register copies and 50
    stack loads and stores per round pair of 705 instructions. With EOR3,
    Clang's kernel takes 7–9% fewer cycles than GCC 16's on the X4 and A720;
    without it, GCC is 2% faster on the A76. Hand-scheduled assembly is the
    remaining option.
-13. **SVE2.** The Find X8 has SVE2, but its vector length is probably 128
+12. **SVE2.** The Find X8 has SVE2, but its vector length is probably 128
    bits (not readable from the shell), the same as NEON. SVE2's TBL with
    two registers and BCAX add nothing over the NEON forms used here, so
    SVE2 only helps on cores with longer vectors, such as Neoverse V1 (256
    bits), which needs that hardware.
+
+13. **XTS: tweaks in SIMD registers.** The tweaks of a batch are
+   generated in two 64-bit general registers, about 5 cycles per block on
+   Zen 3+; the Linux XTS code multiplies a whole vector of tweaks by x^4 or
+   x^8 with one carryless multiply. Not tried: it would save a few percent
+   of a 4 KiB unit at most.
+14. **Inverse batches with three-way XORs.** The forward batches of the
+   EOR3 and VPTERNLOG backends add the next round key inside MixWords
+   (`mix_words_keyed`). The inverse batch adds the first key of each round
+   pair before MixWords undoes itself; moving that addition across
+   MixWords (the key transformed once, as AES's equivalent inverse cipher
+   moves keys across InvMixColumns) would allow the same fusion. Needs
+   EOR3, GFNI or AVX-512 hardware to measure.
+15. **Several XTS data units per call**, as `seal_many` does for GCM and
+   Intel's ipsec-mb for short buffers, to fill 64-block VBMI batches with
+   512-byte sectors and replicate the keys once per call. A new API, so
+   only if a user encrypts many sectors per call.
