@@ -41,6 +41,18 @@ std::optional<Backend> find(std::string_view name, std::span<const Backend> list
     return std::nullopt;
 }
 
+// nanobench drops its results when the unit changes, so they are kept here
+// for --json first.
+std::vector<nb::Result> earlier_results;
+
+nb::Bench& use_unit(nb::Bench& bench, const char* unit, std::size_t batch) {
+    if (bench.unit() != unit) {
+        const auto& results = bench.results();
+        earlier_results.insert(earlier_results.end(), results.begin(), results.end());
+    }
+    return bench.unit(unit).batch(batch);
+}
+
 std::string label(std::string_view operation, std::size_t size) {
     return std::string(operation) + " " + std::to_string(size) + " B";
 }
@@ -50,7 +62,7 @@ void run_single(nb::Bench& bench, const Gcm& gcm, std::size_t size) {
     const std::array<Byte, 12> aad{};
     Gcm::Nonce nonce{};
     std::uint32_t count = 0;
-    bench.unit("packet").batch(1);
+    use_unit(bench, "packet", 1);
     bench.run(label("seal", size), [&] {
         std::copy_n(reinterpret_cast<const Byte*>(&++count), 4, nonce.data());
         nb::doNotOptimizeAway(gcm.seal(nonce, input, output, aad));
@@ -79,7 +91,7 @@ void run_many(nb::Bench& bench, const Gcm& gcm, std::size_t size) {
         seals[p] = {nonce, input, std::span(output).subspan(p * size, size), aad};
         opens[p] = {nonce, sealed_part, tag, std::span(output).subspan(p * size, size), aad};
     }
-    bench.unit("packet").batch(many_packets);
+    use_unit(bench, "packet", many_packets);
     bench.run(label("seal_many", size), [&] { nb::doNotOptimizeAway(gcm.seal_many(seals)); });
     bench.run(label("open_many", size), [&] { nb::doNotOptimizeAway(gcm.open_many(opens)); });
 }
@@ -91,7 +103,7 @@ void run_other_modes(nb::Bench& bench, const Key256& key, const Gcm& gcm, std::s
     const auto ctr = *raw::Ctr::create(key, gcm.cipher());
     Gmac::Nonce nonce{};
     std::uint32_t count = 0;
-    bench.unit("message").batch(1);
+    use_unit(bench, "message", 1);
     bench.run(label("gmac", size), [&] {
         std::copy_n(reinterpret_cast<const Byte*>(&++count), 4, nonce.data());
         nb::doNotOptimizeAway(gmac.compute(nonce, input));
@@ -145,8 +157,9 @@ int main(int argc, char** argv) {
 
     nb::Bench bench;
     bench.title(title).performanceCounters(true);
-    bench.unit("key").batch(1).run(
-        "key setup", [&] { nb::doNotOptimizeAway(Gcm::create(key, gcm.cipher(), gcm.ghash())); });
+    use_unit(bench, "key", 1).run("key setup", [&] {
+        nb::doNotOptimizeAway(Gcm::create(key, gcm.cipher(), gcm.ghash()));
+    });
     for (auto size : sizes)
         run_single(bench, gcm, size);
     for (auto size : many_sizes)
@@ -154,8 +167,10 @@ int main(int argc, char** argv) {
     for (auto size : sizes)
         run_other_modes(bench, key, gcm, size);
     if (json) {
+        auto results = earlier_results;
+        results.insert(results.end(), bench.results().begin(), bench.results().end());
         std::ofstream out(json);
-        nb::render(nb::templates::json(), bench, out);
+        nb::render(nb::templates::json(), results, out);
     }
     return 0;
 }
