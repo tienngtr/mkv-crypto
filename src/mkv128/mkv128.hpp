@@ -93,6 +93,8 @@ void portable_quad(const std::uint32_t* wide, const Block* in, Block* out) noexc
 // The inverse cipher, with the same portable_prepare schedule.
 Block portable_inverse_block(const Block* schedule, Block) noexcept;
 void portable_inverse_pair(const Block* schedule, const Block* in, Block* out) noexcept;
+// With the wide keys of portable_quad_keys.
+void portable_inverse_quad(const std::uint32_t* wide, const Block* in, Block* out) noexcept;
 
 inline Block xor_block(Block left, const Block& right) noexcept {
     for (std::size_t i = 0; i < left.size(); ++i)

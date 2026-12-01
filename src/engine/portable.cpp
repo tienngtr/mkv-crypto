@@ -58,13 +58,25 @@ void portable_ctr4(const Block* keys, const Iv96& nonce, const Block&, std::uint
     secure_zero(wide.data(), sizeof(wide));
 }
 
+// Like portable_blocks, with the inverse cipher.
 void portable_inverse_blocks(const Block* keys, const Byte* in, Byte* out,
                              std::size_t count) noexcept {
-    Block blocks[2];
-    for (; count >= 2; count -= 2, in += 32, out += 32) {
+    Block blocks[4];
+    if (count >= 4) {
+        alignas(64) WideKeys wide;
+        portable_quad_keys(keys, wide.data());
+        for (; count >= 4; count -= 4, in += 64, out += 64) {
+            std::memcpy(blocks, in, 64);
+            portable_inverse_quad(wide.data(), blocks, blocks);
+            std::memcpy(out, blocks, 64);
+        }
+        secure_zero(wide.data(), sizeof(wide));
+    }
+    if (count >= 2) {
         std::memcpy(blocks, in, 32);
         portable_inverse_pair(keys, blocks, blocks);
         std::memcpy(out, blocks, 32);
+        count -= 2, in += 32, out += 32;
     }
     if (count) {
         std::memcpy(blocks, in, 16);

@@ -359,12 +359,38 @@ Bytes8 box(const Bytes8& x) noexcept {
     return result;
 }
 
+// inverse_box on all 64 bytes, as the Planes version does with the halves.
+Bytes8 inverse_box(Bytes8 y) noexcept {
+    y.bit[0] = ~y.bit[0];
+    const Planes<std::uint64_t> low{y.bit[0], y.bit[1], y.bit[2], y.bit[3]};
+    const Planes<std::uint64_t> high{y.bit[4], y.bit[5], y.bit[6], y.bit[7]};
+    const auto low14 = inverse(low), high14 = inverse(high);
+    const auto low_product = multiply(low14, square(square(square(high14))));
+    const auto high_product = multiply(square(square(square(low14))), square(high14));
+    const std::uint64_t low_zero = ~(low.bit[0] | low.bit[1] | low.bit[2] | low.bit[3]);
+    const std::uint64_t high_zero = ~(high.bit[0] | high.bit[1] | high.bit[2] | high.bit[3]);
+    Bytes8 result;
+    for (unsigned b = 0; b < 4; ++b) {
+        result.bit[b] = low_product.bit[b] ^ (high14.bit[b] & low_zero);
+        result.bit[4 + b] = high_product.bit[b] ^ (low14.bit[b] & high_zero);
+    }
+    return result;
+}
+
 // Byte (w + i) mod 4 of word w moves to segment i: the four lanes of word w
 // rotate down by w segments.
 std::uint64_t gather_words(std::uint64_t x) noexcept {
     constexpr std::uint64_t word0 = 0x000f'000f'000f'000fu;
     return (x & word0) | std::rotr(x & (word0 << 4), 16) | std::rotr(x & (word0 << 8), 32) |
            std::rotr(x & (word0 << 12), 48);
+}
+
+// The inverse of gather_words. Each mask repeats every 16 lanes, so it is
+// the same after the rotation.
+std::uint64_t scatter_words(std::uint64_t x) noexcept {
+    constexpr std::uint64_t word0 = 0x000f'000f'000f'000fu;
+    return (x & word0) | std::rotl(x & (word0 << 4), 16) | std::rotl(x & (word0 << 8), 32) |
+           std::rotl(x & (word0 << 12), 48);
 }
 
 // One LFSR step on all words: segments s0 to s3 become s1, s2, s3 and
@@ -379,6 +405,21 @@ void lfsr_step(Bytes8& x) noexcept {
     for (unsigned k = 0; k < 8; ++k) {
         const std::uint64_t next = f[k] ^ (x.bit[k] >> 48) ^ (twice[k] >> 16);
         x.bit[k] = (x.bit[k] >> 16) | (next << 48);
+    }
+}
+
+// The inverse of lfsr_step: from segments s1, s2, s3 and next, the dropped
+// s0 is next ^ s2 ^ s3 ^ 2 (s1 ^ s3), with the new s1 ^ s3 in segment 0 of
+// g and s2 ^ next in segment 1.
+void inverse_lfsr_step(Bytes8& x) noexcept {
+    std::uint64_t g[8];
+    for (unsigned k = 0; k < 8; ++k)
+        g[k] = x.bit[k] ^ (x.bit[k] >> 32);
+    const std::uint64_t twice[8] = {g[7], g[0] ^ g[7], g[1], g[2] ^ g[7],
+                                    g[3], g[4] ^ g[7], g[5], g[6]};
+    for (unsigned k = 0; k < 8; ++k) {
+        const std::uint64_t dropped = (g[k] >> 16) ^ (x.bit[k] >> 32) ^ twice[k];
+        x.bit[k] = (x.bit[k] << 16) | (dropped & 0xffffu);
     }
 }
 
@@ -401,6 +442,18 @@ Bytes8 quad_round(Bytes8 x, const Bytes8& first, const Bytes8& second) noexcept 
     for (auto& plane : x.bit)
         plane = mix_words(plane);
     return x;
+}
+
+// The inverse of quad_round with the same keys.
+Bytes8 inverse_quad_round(Bytes8 x, const Bytes8& first, const Bytes8& second) noexcept {
+    for (auto& plane : x.bit)
+        plane = mix_words(plane);
+    x = xor_bytes8(inverse_box(x), second);
+    for (unsigned step = 0; step < 4; ++step)
+        inverse_lfsr_step(x);
+    for (auto& plane : x.bit)
+        plane = scatter_words(plane);
+    return xor_bytes8(inverse_box(x), first);
 }
 
 // Swaps the block and byte indices of the lanes: lane 16 b + 4 w + j and
@@ -538,6 +591,13 @@ void portable_quad(const std::uint32_t* wide, const Block* in, Block* out) noexc
     for (unsigned i = 0; i < 18; i += 2)
         x = quad_round(x, quad_key(wide, i), quad_key(wide, i + 1));
     from_bytes8(xor_bytes8(x, quad_key(wide, 18)), out);
+}
+
+void portable_inverse_quad(const std::uint32_t* wide, const Block* in, Block* out) noexcept {
+    auto x = xor_bytes8(to_bytes8(in), quad_key(wide, 18));
+    for (unsigned i = 18; i > 0; i -= 2)
+        x = inverse_quad_round(x, quad_key(wide, i - 2), quad_key(wide, i - 1));
+    from_bytes8(x, out);
 }
 
 } // namespace mkv::detail

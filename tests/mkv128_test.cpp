@@ -70,6 +70,31 @@ TEST(Mkv128, PortableInverseUndoesEncryption) {
     }
 }
 
+// The inverse batch of four against single blocks, including the TCVN
+// ciphertext in every lane, the all-zero and all-one blocks.
+TEST(Mkv128, PortableInverseQuadMatchesSingleBlocks) {
+    detail::Schedule keys;
+    detail::expand(hex_array<32>(tcvn::a13_key), keys, detail::portable_twice);
+    detail::portable_prepare(keys);
+    alignas(64) std::uint32_t wide[detail::portable_quad_key_words];
+    detail::portable_quad_keys(keys.data(), wide);
+    for (unsigned n = 0; n < 8; ++n) {
+        Block in[4], quad[4];
+        for (unsigned b = 0; b < 4; ++b)
+            for (unsigned i = 0; i < 16; ++i)
+                in[b][i] = static_cast<Byte>(n == 0 ? 0 : n == 1 ? 0xff : 41 * n + 13 * b + 3 * i);
+        if (n == 2)
+            for (auto& block : in)
+                block = hex_array<16>(tcvn::a13_ciphertext);
+        detail::portable_inverse_quad(wide, in, quad);
+        for (unsigned b = 0; b < 4; ++b)
+            EXPECT_EQ(quad[b], detail::portable_inverse_block(keys.data(), in[b]))
+                << "quad lane " << b << ", set " << n;
+        if (n == 2)
+            EXPECT_EQ(quad[3], hex_array<16>(tcvn::a13_plaintext)) << "TCVN ciphertext";
+    }
+}
+
 // The pair and quad batches against single blocks, including the TCVN
 // vector in every lane and counter blocks that wrap.
 TEST(Mkv128, PortableBatchesMatchSingleBlocks) {
