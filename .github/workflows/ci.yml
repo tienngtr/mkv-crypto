@@ -108,8 +108,9 @@ jobs:
       - run: ctest --test-dir build --output-on-failure
 
   # A short differential fuzzing run of every implementation available on
-  # the runner against the portable one, on x86-64 and on AArch64. The corpus
-  # is kept in the cache between runs and starts from the seed corpus.
+  # the runner against the portable one, on x86-64 and on AArch64, for each
+  # fuzz target. The working corpora are kept in the cache between runs and
+  # start from the seed corpora.
   fuzz:
     strategy:
       fail-fast: false
@@ -123,7 +124,6 @@ jobs:
     env:
       CXX: clang++
       MKV_FUZZ_REQUIRE: ${{ matrix.require }}
-      LSAN_OPTIONS: suppressions=${{ github.workspace }}/fuzz/lsan_suppressions.txt
     steps:
       - uses: actions/checkout@v6
         with:
@@ -134,28 +134,27 @@ jobs:
           cmake --build build --parallel
       - uses: actions/cache/restore@v6
         with:
-          path: corpus
-          key: fuzz-gcm-${{ runner.arch }}-${{ github.run_id }}
-          restore-keys: fuzz-gcm-${{ runner.arch }}-
-      - run: |
-          mkdir -p corpus artifacts
-          build/mkv_fuzz_gcm -fork=$(nproc) -max_total_time=300 -artifact_prefix=artifacts/ \
-            corpus fuzz/corpus/gcm
+          path: build/fuzz-corpus
+          key: fuzz-${{ runner.arch }}-${{ github.run_id }}
+          restore-keys: fuzz-${{ runner.arch }}-
+      - run: fuzz/run.sh -t 150 build
       # Keep only the inputs that add coverage.
       - run: |
-          mkdir corpus-merged
-          build/mkv_fuzz_gcm -merge=1 corpus-merged corpus
-          rm -rf corpus
-          mv corpus-merged corpus
+          for target in $(ls fuzz/corpus); do
+            mkdir build/merged
+            build/mkv_fuzz_$target -merge=1 build/merged build/fuzz-corpus/$target
+            rm -rf build/fuzz-corpus/$target
+            mv build/merged build/fuzz-corpus/$target
+          done
       - uses: actions/cache/save@v6
         with:
-          path: corpus
-          key: fuzz-gcm-${{ runner.arch }}-${{ github.run_id }}
+          path: build/fuzz-corpus
+          key: fuzz-${{ runner.arch }}-${{ github.run_id }}
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: fuzz-artifacts-${{ runner.arch }}-${{ github.run_id }}
-          path: artifacts/
+          path: build/fuzz-artifacts/
 
   # Linux on other architectures with GCC, run under QEMU user emulation.
   # aarch64 uses the AArch64 implementations, the others the portable ones.

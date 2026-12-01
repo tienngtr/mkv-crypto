@@ -157,62 +157,79 @@ twice and pick the module in JavaScript, for example with
 
 ## Fuzzing
 
-`fuzz/gcm_fuzz.cpp` is a differential libFuzzer target. For every
-implementation available on the machine, it checks that sealing matches
-the portable implementation, that opening recovers the message, that a
-single flipped bit in the tag or ciphertext is rejected without writing
-output, that in-place calls match, and that `seal_many` and `open_many`
-match separate calls. It also checks that GMAC of the message matches
-GCM's tag with the message as AAD and rejects a flipped tag bit, and that
-raw CTR matches the portable keystream from a start counter chosen by the
-input, in place and split across two calls. Half of those counters lie
-within 32 blocks of the last valid start, so CTR must also reject exactly
-the runs that would pass counter 2^32 - 1. ECB of the message's whole
-blocks must match the portable cipher and decrypt back, and partial blocks
-must be rejected without writing; portable ECB of GCM's first counter
-blocks must give GCM's keystream. XTS of the message, with a second key
-half derived from the key and nonce, must match XTS built from portable
-ECB and decrypt back; messages under a block and equal key halves must be
-rejected, and so must `encrypt_units` against one call per unit, with unit
-sizes and first unit numbers near 2^64 chosen by the input. The input
-chooses the key,
-nonce, AAD, message length up to 4,200 bytes and buffer alignment, so SIMD
-batch and tail sizes are reached early. Building it requires Clang, and it also instruments the
-library with AddressSanitizer and UndefinedBehaviorSanitizer.
+Two differential libFuzzer targets read the same input layout
+(`fuzz/fuzz_input.hpp`): a key, a nonce, and bytes choosing the AAD, a
+message of up to 4,200 bytes and the buffer alignment, so that SIMD batch
+and tail sizes are reached early. Each checks every implementation
+available on the machine against the portable one:
+
+- `fuzz/gcm_fuzz.cpp` (`gcm`): sealing matches the portable
+  implementation, opening recovers the message, a single flipped bit in
+  the tag or ciphertext is rejected without writing output, in-place calls
+  match, and `seal_many` and `open_many` match separate calls. GMAC of the
+  message matches GCM's tag with the message as AAD and rejects a flipped
+  tag bit.
+- `fuzz/blocks_fuzz.cpp` (`blocks`): raw CTR matches the portable
+  keystream, which GCM's ciphertext fixes, from a start counter chosen by
+  the input, in place and split across two calls; half of those counters
+  lie within 32 blocks of the last valid start, so CTR must also reject
+  exactly the runs that would pass counter 2^32 - 1. ECB of the message's
+  whole blocks matches the portable cipher and decrypts back, partial
+  blocks are rejected without writing, and portable ECB of GCM's first
+  counter blocks gives GCM's keystream. XTS of the message, with a second
+  key half derived from the key and nonce, matches XTS built from portable
+  ECB and decrypts back; messages under a block and equal key halves are
+  rejected, and `encrypt_units` matches one call per unit, with unit sizes
+  and first unit numbers near 2^64 chosen by the input.
+
+The block modes have their own target because each input runs every
+implementation: alone, they run about 3.7 times as many inputs per second
+as with GCM's checks.
+
+Building them requires Clang; they also instrument the library with
+AddressSanitizer and UndefinedBehaviorSanitizer. `fuzz/run.sh` runs them
+from their seed corpora in `fuzz/corpus/<target>`, with libFuzzer's fork
+mode on every CPU, and keeps new inputs in `build-fuzz/fuzz-corpus` and
+failing ones in `build-fuzz/fuzz-artifacts`:
 
 ```sh
 CXX=clang++ cmake -S . -B build-fuzz -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DBUILD_TESTING=OFF -DMKV_BUILD_FUZZERS=ON
 cmake --build build-fuzz --parallel
-mkdir -p corpus
-build-fuzz/mkv_fuzz_gcm -fork=$(nproc) -max_total_time=600 corpus fuzz/corpus/gcm
+fuzz/run.sh -t 300 build-fuzz            # both targets, 5 minutes each
+fuzz/run.sh -t 300 build-fuzz blocks     # one target
+fuzz/run.sh --replay build-fuzz          # the seed and working corpora once
+SDE=/opt/intel-sde/sde64 fuzz/run.sh --sde build-fuzz
 ```
 
-New inputs go to the first directory, `corpus`; `fuzz/corpus/gcm` is the
-seed corpus. With `-fork`, set
-`LSAN_OPTIONS=suppressions=fuzz/lsan_suppressions.txt` to ignore a leak in
-libFuzzer's fork mode itself. Set `MKV_FUZZ_REQUIRE` to backend names separated by spaces,
-such as `"arm64-neon-sha3 arm64-pmull"`, to fail when one of them is
-unavailable instead of skipping it. A failing input is saved as
-`crash-*` and can be replayed by passing the file to the fuzzer.
+`--sde` replays the corpora under Intel SDE's Sapphire Rapids model, which
+covers GFNI, AVX-512 VBMI and VPCLMULQDQ on machines without them; fuzzing
+under SDE manages only about one input per second, so it only replays. Set
+`MKV_FUZZ_REQUIRE` to backend names separated by spaces, such as
+`"arm64-neon-sha3 arm64-pmull"`, to fail when one of them is unavailable
+instead of skipping it. A failing input can be replayed by passing its file
+to the fuzzer. `--merge` adds the working inputs that reach new coverage
+edges to the seed corpus; add inputs that found bugs there too.
 
-The unit test builds replay the seed corpus without libFuzzer as the
-`fuzz_gcm_corpus` test, so every compiler and emulator in CI runs it. Add
-inputs that found bugs to `fuzz/corpus/gcm`. To refresh the seed corpus,
-merge a longer run into it, which keeps only the inputs that add coverage:
+The unit test builds also replay the seed corpora without libFuzzer, as
+the `fuzz_gcm_corpus` and `fuzz_blocks_corpus` tests, so every `ctest` run,
+with every compiler and emulator in CI, checks them in seconds. With
+`-DMKV_SDE=/path/to/sde64` on x86-64, `ctest -L '^sde$'` also runs the
+unit tests under SDE (about 20 seconds), and `ctest -L sde-corpus` the
+corpus replays (about a minute); `-L` takes a regular expression, so a
+plain `-L sde` runs both.
 
-```sh
-build-fuzz/mkv_fuzz_gcm -merge=1 fuzz/corpus/gcm corpus
-```
+How much to fuzz:
 
-To cover GFNI and AVX-512 VBMI on machines without them, replay the
-corpus under Intel SDE by passing its directories with `-runs=0`. Fuzzing
-under SDE manages only about one input per second, so do it only when a
-SIMD kernel changes; for changes in mode code, fuzz natively until
-coverage stops growing and replay under SDE.
-
-CI fuzzes on x86-64 and AArch64 runners and keeps each architecture's
-corpus in the Actions cache, so coverage builds up across runs.
+- For every change, `ctest` on the build configurations it affects (with
+  `-L '^sde$'` for x86 SIMD code) replays the corpora. Planted bugs in this
+  project were caught there, not by longer runs.
+- When a kernel or a mode's logic changes, fuzz the affected target for a
+  few minutes with `fuzz/run.sh`, and replay under SDE if x86 SIMD code
+  changed. This need not hold up a commit.
+- CI fuzzes each target for 150 seconds on x86-64 and AArch64 runners at
+  every push, and keeps each architecture's working corpora in the Actions
+  cache, so coverage builds up across runs.
 
 The library's comparisons are traced for the fuzzer, except in the
 functions listed in `fuzz/coverage_ignorelist.txt`. The portable S-box

@@ -147,6 +147,10 @@ else()
   set(mkv_build_tests "${MKV_BUILD_TESTS}")
 endif()
 
+# The fuzz targets, fuzz/<name>_fuzz.cpp with the seed corpus
+# fuzz/corpus/<name>: GCM and GMAC, and the modes of the raw cipher.
+set(mkv_fuzz_targets gcm blocks)
+
 if(mkv_build_tests)
   enable_testing()
   option(MKV_SYSTEM_GTEST "Use an installed GoogleTest instead of downloading it" OFF)
@@ -193,17 +197,42 @@ if(mkv_build_tests)
   # cross-compiled tests through CMAKE_CROSSCOMPILING_EMULATOR.
   gtest_discover_tests(mkv_tests DISCOVERY_MODE PRE_TEST)
 
-  # Replay the fuzzer's seed corpus without libFuzzer, with every compiler.
-  # A libFuzzer build replays it when fuzzing instead.
+  # Replay the fuzzers' seed corpora without libFuzzer, with every compiler.
+  # A libFuzzer build replays them when fuzzing instead.
   if(NOT MKV_BUILD_FUZZERS)
-    add_executable(mkv_fuzz_gcm_replay fuzz/gcm_fuzz.cpp fuzz/replay.cpp)
-    target_link_libraries(mkv_fuzz_gcm_replay PRIVATE mkv::crypto)
-    if(EMSCRIPTEN)
-      # Read the corpus from the host file system under Node.js.
-      target_link_options(mkv_fuzz_gcm_replay PRIVATE -sNODERAWFS=1)
+    foreach(target IN LISTS mkv_fuzz_targets)
+      add_executable(mkv_fuzz_${target}_replay fuzz/${target}_fuzz.cpp fuzz/replay.cpp)
+      target_link_libraries(mkv_fuzz_${target}_replay PRIVATE mkv::crypto)
+      if(EMSCRIPTEN)
+        # Read the corpus from the host file system under Node.js.
+        target_link_options(mkv_fuzz_${target}_replay PRIVATE -sNODERAWFS=1)
+      endif()
+      add_test(NAME fuzz_${target}_corpus
+        COMMAND mkv_fuzz_${target}_replay "${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus/${target}")
+    endforeach()
+  endif()
+
+  # The x86 SIMD kernels this machine lacks, under Intel SDE's Sapphire
+  # Rapids model (GFNI, AVX-512 VBMI, VPCLMULQDQ): the unit tests with the
+  # label sde (about 20 seconds; select them with ctest -L '^sde$') and the
+  # fuzz corpus replays with the label sde-corpus (about a minute).
+  set(MKV_SDE "" CACHE FILEPATH "Intel SDE (sde64) for the sde-labelled tests")
+  if(MKV_SDE AND mkv_arch STREQUAL "x86")
+    set(mkv_sde_backends x86-gfni x86-avx512-vbmi x86-vpclmul)
+    add_test(NAME mkv_tests_sde
+      COMMAND "${MKV_SDE}" -spr -- $<TARGET_FILE:mkv_tests> --require-cipher x86-gfni
+        --require-cipher x86-avx512-vbmi --require-ghash x86-vpclmul)
+    set_tests_properties(mkv_tests_sde PROPERTIES LABELS sde)
+    if(NOT MKV_BUILD_FUZZERS)
+      foreach(target IN LISTS mkv_fuzz_targets)
+        add_test(NAME fuzz_${target}_corpus_sde
+          COMMAND "${MKV_SDE}" -spr -- $<TARGET_FILE:mkv_fuzz_${target}_replay>
+            "${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus/${target}")
+        string(REPLACE ";" " " mkv_sde_require "${mkv_sde_backends}")
+        set_tests_properties(fuzz_${target}_corpus_sde PROPERTIES LABELS sde-corpus
+          ENVIRONMENT "MKV_FUZZ_REQUIRE=${mkv_sde_require}")
+      endforeach()
     endif()
-    add_test(NAME fuzz_gcm_corpus
-      COMMAND mkv_fuzz_gcm_replay "${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus/gcm")
   endif()
 endif()
 
@@ -241,10 +270,12 @@ if(MKV_BUILD_FUZZERS)
   target_compile_options(mkv_crypto PRIVATE
     -fsanitize=fuzzer-no-link,${mkv_fuzz_sanitizers} -fno-omit-frame-pointer
     "-fsanitize-coverage-ignorelist=${CMAKE_CURRENT_SOURCE_DIR}/fuzz/coverage_ignorelist.txt")
-  add_executable(mkv_fuzz_gcm fuzz/gcm_fuzz.cpp)
-  target_link_libraries(mkv_fuzz_gcm PRIVATE mkv::crypto)
-  target_compile_options(mkv_fuzz_gcm PRIVATE -fsanitize=fuzzer,${mkv_fuzz_sanitizers})
-  target_link_options(mkv_fuzz_gcm PRIVATE -fsanitize=fuzzer,${mkv_fuzz_sanitizers})
+  foreach(target IN LISTS mkv_fuzz_targets)
+    add_executable(mkv_fuzz_${target} fuzz/${target}_fuzz.cpp)
+    target_link_libraries(mkv_fuzz_${target} PRIVATE mkv::crypto)
+    target_compile_options(mkv_fuzz_${target} PRIVATE -fsanitize=fuzzer,${mkv_fuzz_sanitizers})
+    target_link_options(mkv_fuzz_${target} PRIVATE -fsanitize=fuzzer,${mkv_fuzz_sanitizers})
+  endforeach()
 endif()
 
 option(MKV_BUILD_BENCHMARK "Build the benchmark, with the OpenSSL comparison if found" OFF)
