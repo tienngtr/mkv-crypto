@@ -337,6 +337,12 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | Interleaving scalar blocks with the NEON ones, as OpenSSL does for ChaCha20 | Not possible | Analysis | A scalar MKV S-box needs secret-indexed table lookups, which are not constant-time |
 | Inverse round pairs in groups of two words for AVX2 (Zen 3+, Raptor Lake) and GFNI, as for Skylake-derived cores (`inverse_group`) | ECB decryption of 87 blocks, groups of four against two: i9-14900 P-core GFNI 1,455 against 1,510 ns, AVX2 1,595 against 1,596 ns (XTS of 4,096 bytes 4,810 against 4,710 ns); Zen 3+ AVX2 7,850 against 8,350 cycles | i9-14900, Zen 3+ | Only the single shuffle port of Skylake-derived cores gains from two words; GFNI and Zen lose |
 | Padding portable ECB and XTS runs of 3 blocks into the batch of four, on the in-order SiFive U74 | Per call with GCC and `-march=rv64gc` (no Zbb, like RV64IMAC), encryption/decryption: 3 blocks as a pair and a single block 9,370/9,000 ns, 4 blocks as a batch of four 10,410/10,570 ns (its key spreading costs about 4,000), 2 blocks as a pair 6,040/5,400 against 6,800/7,350 as single blocks. Decryption of 87 blocks costs 2% more than encryption (143,200 against 140,700 ns), against 12% on Zen 3+. XTS: `encrypt_units` of 8 sectors of 512 bytes 420 against 468 µs per-sector calls, 32 of 4,096 bytes 12.7 against 13.2 ms | SiFive U74 | The current choices (pairs for 2 and 3 blocks, the batch of four from 4) are already the cheapest there |
+| `authenticate` taking the mask, with the lengths block written in place and whole blocks cleared, for every caller | `seal_many` 16 B 341 to 327 cycles per packet, but `open_many` 16 B 350 to 356 and 64 B 601 to 633; single packets within 3% | Zen 3+ (nanobench) | GCC wrote the lengths block in place with byte stores, which GHASH's loads waited for; writing a chunk's GHASH inputs before hashing them (above) avoids the stalls instead |
+| Inline copy of the AAD and data in `hash_input`: 16-byte copies and two overlapping loads for the tail instead of `memcpy` | Cycles per packet: `seal_many` 16 B 314.7 to 313.0, 64 B 580.8 to 578.2; `open_many` 16 B 319.0 to 326.5, 64 B 588.3 to 589.5 | Zen 3+ (`perf stat`, fastest of five runs) | The library calls were not the cost |
+| `hash_input` inline in `state.hpp`, so the tag loop of `many.cpp` inlines it | `seal_many` 16 B 311.5 to 318.8, 64 B 562.1 to 563.4; `open_many` 16 B 312.9 to 326.7, 64 B 564.3 to 573.4 | Zen 3+ (`perf stat`, fastest of five runs) | A larger loop with the same two `memcpy` calls |
+| Fixed-size XOR for whole payload blocks in the `seal_many` and `open_many` handlers | `seal_many` 16 B 310.9 to 312.5, 64 B 559.1 to 571.9; `open_many` 16 B 313.1 to 318.0, 64 B 563.9 to 575.1 | Zen 3+ (`perf stat`, fastest of five runs) | Slower with 16-byte vector loads of the keystream than with the 8-byte words of `xor_bytes` |
+| One `x86-vpclmul` call hashing all GHASH inputs of a chunk, with `absorb` inlined and no indirect call per packet | `seal_many` 16 B 308.2 to 310.1, 64 B 560.3 to 567.2; `open_many` 16 B 312.8 to 310.5, 64 B 565.0 to 560.2 | Zen 3+ (`perf stat`, fastest of five runs) | Once the inputs are written first, out-of-order execution already overlaps the hashes of different packets |
+| `LanePacker` handlers per run of consecutive counters of a packet instead of per block, with one XOR per run | `seal_many` 16 B 310.0 to 315.6, 64 B 561.3 to 558.2; `open_many` 16 B 310.6 to 329.1, 64 B 564.8 to 571.8. Instructions per 16-byte packet 1,062 to 1,091 and 1,076 to 1,133 | Zen 3+ (`perf stat`, fastest of five runs) | Runs are one or two blocks for short packets, and the run bookkeeping costs more than it saves |
 
 ## Open directions
 
@@ -357,10 +363,18 @@ In order of expected value:
    the X925, X4 and A720 (see above); a wide core such as the X925 would
    prefer the 16-block batch from 5 blocks on. Threads move between core
    types, so any choice per core type needs a compromise.
-4. **Per-packet overhead of `seal_many` and `open_many`.** After batching
-   the prefixes, a 16-byte packet still spends about a quarter of its 415
-   cycles on Zen 3+ outside keystream and GHASH, in copying requests into
-   lanes and the per-packet GHASH setup.
+4. **Per-packet overhead of `seal_many` and `open_many`.** After the
+   changes above, a 16-byte packet takes about 308 cycles in `seal_many`
+   and 313 in `open_many` on Zen 3+ (`perf record`): the lane kernel about
+   150 for its two lanes, the AVX2 prefix of its nonce about 49, GHASH with
+   its input copy about 35–40, and the rest, about 60, is spread over the
+   checks, the lane packing, the handlers and the tag loop, where the
+   attempts above found nothing larger than a few cycles. The prefixes are
+   the largest share left outside the kernel: `avx2_prepare_prefixes`
+   computes four per call in two registers, about 130 instructions per
+   nonce. Computing a chunk's prefixes in planes, 32 per call with the
+   lane kernel's transposes, should cost a fraction of that; it was not
+   tried, since it changes `avx2.cpp`.
 5. **AVX-512 VBMI on 256-bit registers** for Ice Lake and Tiger Lake, which
    now use AVX2 to avoid their 512-bit clock penalty, and probably Zen 4: a
    32-lane kernel with 256-bit VPERMI2B (4 permutes per S-box instead of
