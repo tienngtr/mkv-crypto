@@ -3,6 +3,8 @@
 #include "gcm/state.hpp"
 #include "support.hpp"
 
+#include <mkv/gmac.hpp>
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -113,6 +115,41 @@ TEST(Gcm, RejectsInvalidBuffers) {
         << "partial overlap in open";
     EXPECT_TRUE(gcm.seal(nonce, whole.first(32), whole.last(32))) << "adjacent buffers";
     EXPECT_TRUE(gcm.seal_in_place(nonce, {})) << "empty record";
+}
+
+// A record laid out as nonce, ciphertext and tag is sealed and opened with
+// spans into it, without copying the nonce or the tag out.
+TEST(Gcm, TakesNonceAndTagFromPartsOfARecord) {
+    const FixtureInputs inputs;
+    const Gcm gcm(inputs.key);
+    std::array<Byte, 12 + 40 + 16> record{};
+    const auto view = std::span(record);
+    std::copy(inputs.nonce.begin(), inputs.nonce.end(), record.begin());
+    for (unsigned i = 0; i < 40; ++i)
+        record[12 + i] = static_cast<Byte>(3 * i);
+    std::array<Byte, 40> plaintext;
+    std::copy_n(record.begin() + 12, plaintext.size(), plaintext.begin());
+
+    std::array<Byte, 40> expected{};
+    const auto expected_tag = gcm.seal(inputs.nonce, plaintext, expected, inputs.aad);
+    const auto tag = gcm.seal_in_place(view.first<12>(), view.subspan(12, 40), inputs.aad);
+    ASSERT_TRUE(tag.has_value());
+    EXPECT_EQ(tag, expected_tag) << "tag differs with the nonce read from the record";
+    EXPECT_TRUE(std::equal(expected.begin(), expected.end(), record.begin() + 12))
+        << "ciphertext differs with the nonce read from the record";
+    std::copy(tag->begin(), tag->end(), record.end() - 16);
+
+    EXPECT_TRUE(
+        gcm.open_in_place(view.first<12>(), view.subspan(12, 40), view.last<16>(), inputs.aad))
+        << "the record's own tag was rejected";
+    EXPECT_TRUE(std::equal(plaintext.begin(), plaintext.end(), record.begin() + 12))
+        << "opening the record did not recover the plaintext";
+
+    const Gmac gmac(inputs.key);
+    const auto gmac_tag = gmac.compute(view.first<12>(), view.subspan(12, 40));
+    std::copy(gmac_tag.begin(), gmac_tag.end(), record.end() - 16);
+    EXPECT_TRUE(gmac.verify(view.first<12>(), view.subspan(12, 40), view.last<16>()))
+        << "GMAC rejected its tag read from the record";
 }
 
 TEST(Gcm, EnforcesLengthLimits) {

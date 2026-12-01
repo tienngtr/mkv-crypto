@@ -24,11 +24,13 @@ namespace mkv::raw {
 class Ecb {
   public:
     // Uses the fastest implementation available on this machine.
-    explicit Ecb(const Key256& key) noexcept;
+    explicit Ecb(std::span<const Byte, 32> key) noexcept;
 
-    // Uses the requested implementation. Returns nothing if it is
-    // unavailable in this build or on this machine.
-    [[nodiscard]] static std::optional<Ecb> create(const Key256& key,
+    // Takes a key of any supported size (32 bytes so far) and, optionally,
+    // the implementation to use. Returns nothing for a key of another size
+    // or an implementation unavailable in this build or on this machine.
+    [[nodiscard]] static std::optional<Ecb> create(std::span<const Byte> key) noexcept;
+    [[nodiscard]] static std::optional<Ecb> create(std::span<const Byte> key,
                                                    backend::Cipher cipher) noexcept;
 
     Ecb(const Ecb& other) noexcept;

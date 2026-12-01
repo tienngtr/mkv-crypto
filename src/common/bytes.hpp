@@ -6,10 +6,12 @@
 
 #include <mkv/types.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <optional>
 #include <span>
 
 namespace mkv::detail {
@@ -47,6 +49,23 @@ inline bool equal_in_constant_time(std::span<const Byte> a, std::span<const Byte
 }
 
 // Compares two tags in constant time, eight bytes at a time.
+// A copy of a fixed-size public argument, such as a nonce or a tag, in the
+// array type the internal code takes.
+template <std::size_t N>
+inline std::array<Byte, N> to_array(std::span<const Byte, N> bytes) noexcept {
+    std::array<Byte, N> out;
+    std::memcpy(out.data(), bytes.data(), N);
+    return out;
+}
+
+// The key of a create function, which takes any size, if it is a 256-bit
+// one.
+inline std::optional<std::span<const Byte, 32>> key256(std::span<const Byte> key) noexcept {
+    if (key.size() != 32)
+        return std::nullopt;
+    return key.first<32>();
+}
+
 inline bool tags_equal(const Block& expected, const Block& received) noexcept {
     std::uint64_t difference = 0;
     for (std::size_t i = 0; i < expected.size(); i += 8) {

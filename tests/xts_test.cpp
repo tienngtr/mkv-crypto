@@ -158,8 +158,8 @@ TEST(XtsAes, AcceptsDataUnitsFromOneBlockTo2To20Blocks) {
     EXPECT_EQ(Xts::max_data_unit, detail::xts_max_bytes);
 }
 
-Xts::Key test_key() {
-    Xts::Key key;
+Xts::Key512 test_key() {
+    Xts::Key512 key;
     for (unsigned i = 0; i < key.size(); ++i)
         key[i] = static_cast<Byte>(7 * i + 1);
     return key;
@@ -174,7 +174,7 @@ void times_x(Block& tweak) {
 }
 
 // XTS from its definition, one ECB block at a time with each key half.
-void reference_xts(const Xts::Key& key, const Xts::Tweak& tweak, bool encrypt,
+void reference_xts(const Xts::Key512& key, const Xts::Tweak& tweak, bool encrypt,
                    std::span<const Byte> in, std::span<Byte> out) {
     Key256 data_key, tweak_key;
     std::copy_n(key.begin(), 32, data_key.begin());
@@ -208,7 +208,7 @@ void reference_xts(const Xts::Key& key, const Xts::Tweak& tweak, bool encrypt,
 }
 
 // Calls f(cipher, xts) for every available cipher and returns their number.
-template <class F> unsigned for_each_cipher(const Xts::Key& key, F f) {
+template <class F> unsigned for_each_cipher(const Xts::Key512& key, F f) {
     unsigned count = 0;
     for (auto cipher : backend::ciphers()) {
         if (!backend::available(cipher))
@@ -414,7 +414,7 @@ TEST(Xts, RejectsShortDataUnitsAndBadBuffers) {
 }
 
 TEST(Xts, RejectsEqualKeyHalves) {
-    Xts::Key key{};
+    Xts::Key512 key{};
     EXPECT_FALSE(Xts::create(key).has_value()) << "zero key";
     for (unsigned i = 0; i < 32; ++i)
         key[i] = key[32 + i] = static_cast<Byte>(3 * i + 1);
@@ -423,6 +423,35 @@ TEST(Xts, RejectsEqualKeyHalves) {
         EXPECT_FALSE(Xts::create(key, cipher).has_value()) << backend::name(cipher);
     key[63] ^= 0x80;
     EXPECT_TRUE(Xts::create(key).has_value()) << "halves differing in one bit";
+}
+
+// create accepts only 64-byte keys so far, also from a larger buffer, and
+// the tweak can come from one.
+TEST(Xts, CreateChecksTheKeySizeAndTakesTweaksFromBuffers) {
+    std::array<Byte, 90> buffer{};
+    for (unsigned i = 0; i < buffer.size(); ++i)
+        buffer[i] = static_cast<Byte>(7 * i + 3);
+    const auto bytes = std::span<const Byte>(buffer);
+    for (const std::size_t size : {0, 32, 48, 63, 65}) {
+        EXPECT_FALSE(Xts::create(bytes.first(size)).has_value()) << size << "-byte key";
+        EXPECT_FALSE(Xts::create(bytes.first(size), Cipher::portable).has_value())
+            << size << "-byte key with an implementation";
+    }
+    Xts::Key512 key;
+    std::copy_n(buffer.begin() + 5, key.size(), key.begin());
+    const auto from_array = Xts::create(key);
+    const auto from_buffer = Xts::create(bytes.subspan(5, 64));
+    ASSERT_TRUE(from_array.has_value());
+    ASSERT_TRUE(from_buffer.has_value()) << "64-byte key from part of a buffer";
+
+    std::array<Byte, 40> message{}, expected{}, actual{};
+    for (unsigned i = 0; i < message.size(); ++i)
+        message[i] = static_cast<Byte>(i);
+    Xts::Tweak tweak;
+    std::copy_n(buffer.begin() + 70, tweak.size(), tweak.begin());
+    EXPECT_TRUE(from_array->encrypt(tweak, message, expected));
+    EXPECT_TRUE(from_buffer->encrypt(bytes.subspan<70, 16>(), message, actual));
+    EXPECT_EQ(expected, actual) << "key or tweak from a buffer changed the ciphertext";
 }
 
 TEST(Xts, CreateSucceedsExactlyForAvailableCiphers) {

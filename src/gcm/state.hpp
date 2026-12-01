@@ -29,7 +29,7 @@ struct State {
 
 // Expands the key and sets up the engine and GHASH for the named
 // implementations, which must be available and not `automatic`.
-void initialize(State&, const Key256&, backend::Cipher, backend::Ghash) noexcept;
+void initialize(State&, std::span<const Byte, 32>, backend::Cipher, backend::Ghash) noexcept;
 
 // Computes H with the engine and sets up the GHASH implementation named by
 // state.ghash_backend.

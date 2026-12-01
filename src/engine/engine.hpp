@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <span>
 
 namespace mkv::detail {
 
@@ -274,8 +275,8 @@ struct BlockCipherState {
 };
 
 // The portable cipher's engine, which every build has.
-void setup_portable(const Key256& key, CipherState& state) noexcept;
-void setup_portable_inverse(const Key256& key, InverseCipherState& state) noexcept;
+void setup_portable(std::span<const Byte, 32> key, CipherState& state) noexcept;
+void setup_portable_inverse(std::span<const Byte, 32> key, InverseCipherState& state) noexcept;
 // The portable cipher's batches of independent blocks.
 void portable_blocks(const Block* keys, const Byte* in, Byte* out, std::size_t count,
                      const UnitTweaks* tweaks) noexcept;
@@ -286,14 +287,15 @@ void portable_inverse_blocks(const Block* inverse_keys, const Byte* in, Byte* ou
 
 // Expands the key and sets up the engine for an available cipher other
 // than `automatic`, the portable one or one of the architecture's.
-void setup_cipher(backend::Cipher cipher, const Key256& key, CipherState& state) noexcept;
+void setup_cipher(backend::Cipher cipher, std::span<const Byte, 32> key,
+                  CipherState& state) noexcept;
 
 // The batch function for independent blocks over the schedule that
 // setup_cipher fills for cipher.
 BlocksFunction block_batch_function(backend::Cipher cipher) noexcept;
 
 // The same with block batches and the inverse cipher.
-void setup_block_cipher(backend::Cipher cipher, const Key256& key,
+void setup_block_cipher(backend::Cipher cipher, std::span<const Byte, 32> key,
                         BlockCipherState& state) noexcept;
 
 // Encrypts or decrypts count blocks from in to out, which is in itself or

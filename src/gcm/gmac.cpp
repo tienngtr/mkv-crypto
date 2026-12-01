@@ -13,20 +13,25 @@ namespace mkv {
 using detail::state_of;
 using detail::gcm::State;
 
-Gmac::Gmac(const Key256& key) noexcept {
+Gmac::Gmac(std::span<const Byte, 32> key) noexcept {
     detail::gcm::initialize(detail::new_state<State>(storage_), key, detail::arch::best_cipher(),
                             detail::arch::best_ghash());
 }
 
-std::optional<Gmac> Gmac::create(const Key256& key, backend::Cipher cipher,
+std::optional<Gmac> Gmac::create(std::span<const Byte> key) noexcept {
+    return create(key, backend::Cipher::automatic, backend::Ghash::automatic);
+}
+
+std::optional<Gmac> Gmac::create(std::span<const Byte> key_bytes, backend::Cipher cipher,
                                  backend::Ghash ghash) noexcept {
+    const auto key = detail::key256(key_bytes);
     const auto chosen_cipher = detail::arch::choose(cipher);
     const auto chosen_ghash = detail::arch::choose(ghash);
-    if (!chosen_cipher || !chosen_ghash)
+    if (!key || !chosen_cipher || !chosen_ghash)
         return std::nullopt;
     std::optional<Gmac> gmac;
     gmac.emplace(Passkey{});
-    detail::gcm::initialize(detail::new_state<State>(gmac->storage_), key, *chosen_cipher,
+    detail::gcm::initialize(detail::new_state<State>(gmac->storage_), *key, *chosen_cipher,
                             *chosen_ghash);
     return gmac;
 }
@@ -45,12 +50,14 @@ backend::Cipher Gmac::cipher() const noexcept { return state_of<State>(storage_)
 
 backend::Ghash Gmac::ghash() const noexcept { return state_of<State>(storage_).ghash_backend; }
 
-Gmac::Tag Gmac::compute(const Nonce& nonce, std::span<const Byte> data) const noexcept {
-    return detail::gcm::gmac(state_of<State>(storage_), nonce, data);
+Gmac::Tag Gmac::compute(std::span<const Byte, 12> nonce,
+                        std::span<const Byte> data) const noexcept {
+    return detail::gcm::gmac(state_of<State>(storage_), detail::to_array(nonce), data);
 }
 
-bool Gmac::verify(const Nonce& nonce, std::span<const Byte> data, const Tag& tag) const noexcept {
-    return detail::tags_equal(compute(nonce, data), tag);
+bool Gmac::verify(std::span<const Byte, 12> nonce, std::span<const Byte> data,
+                  std::span<const Byte, 16> tag) const noexcept {
+    return detail::tags_equal(compute(nonce, data), detail::to_array(tag));
 }
 
 } // namespace mkv

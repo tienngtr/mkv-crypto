@@ -63,7 +63,7 @@ inline constexpr backend::Ghash fallback_ghash =
 
 // Fills the key schedule and the engine for an available
 // architecture-specific cipher.
-void setup_cipher(backend::Cipher, const Key256& key, CipherState& cipher) noexcept;
+void setup_cipher(backend::Cipher, std::span<const Byte, 32> key, CipherState& cipher) noexcept;
 
 // The batch functions for independent blocks of an available
 // architecture-specific cipher, both over the key schedule setup_cipher

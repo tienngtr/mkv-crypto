@@ -27,8 +27,9 @@ namespace mkv::raw {
 // Copies share no state, and the destructor wipes the key material.
 class Xts {
   public:
-    // The data key followed by the tweak key, as in IEEE 1619.
-    using Key = std::array<Byte, 64>;
+    // The 256-bit data key followed by the 256-bit tweak key, as in IEEE
+    // 1619, which calls it a 512-bit key.
+    using Key512 = std::array<Byte, 64>;
     using Tweak = std::array<Byte, 16>;
 
     // The data unit sizes in bytes that encrypt and decrypt accept: from one
@@ -36,13 +37,15 @@ class Xts {
     static constexpr std::size_t min_data_unit = 16;
     static constexpr std::size_t max_data_unit = std::size_t{16} << 20;
 
-    // Uses the fastest implementation available on this machine, or the
-    // requested one. Returns nothing if the two halves of the key are equal,
-    // which SP 800-38E forbids, or if the implementation is unavailable in
-    // this build or on this machine. There is no constructor, since it
-    // could not report equal halves.
-    [[nodiscard]] static std::optional<Xts> create(const Key& key) noexcept;
-    [[nodiscard]] static std::optional<Xts> create(const Key& key, backend::Cipher cipher) noexcept;
+    // Takes a key of any supported size (64 bytes so far) and uses the
+    // fastest implementation available on this machine, or the requested
+    // one. Returns nothing for a key of another size, if the two halves of
+    // the key are equal, which SP 800-38E forbids, or if the implementation
+    // is unavailable in this build or on this machine. There is no
+    // constructor, since it could not report equal halves.
+    [[nodiscard]] static std::optional<Xts> create(std::span<const Byte> key) noexcept;
+    [[nodiscard]] static std::optional<Xts> create(std::span<const Byte> key,
+                                                   backend::Cipher cipher) noexcept;
 
     // The tweak of data unit number n, as IEEE 1619 encodes it: n in
     // little-endian order in the low eight bytes.
@@ -55,12 +58,14 @@ class Xts {
     // Encrypts or decrypts one data unit from in to out, which must have the
     // same size, from min_data_unit to max_data_unit bytes, and be the same
     // buffer or disjoint. Returns false without writing otherwise.
-    [[nodiscard]] bool encrypt(const Tweak& tweak, std::span<const Byte> in,
+    [[nodiscard]] bool encrypt(std::span<const Byte, 16> tweak, std::span<const Byte> in,
                                std::span<Byte> out) const noexcept;
-    [[nodiscard]] bool decrypt(const Tweak& tweak, std::span<const Byte> in,
+    [[nodiscard]] bool decrypt(std::span<const Byte, 16> tweak, std::span<const Byte> in,
                                std::span<Byte> out) const noexcept;
-    [[nodiscard]] bool encrypt_in_place(const Tweak& tweak, std::span<Byte> data) const noexcept;
-    [[nodiscard]] bool decrypt_in_place(const Tweak& tweak, std::span<Byte> data) const noexcept;
+    [[nodiscard]] bool encrypt_in_place(std::span<const Byte, 16> tweak,
+                                        std::span<Byte> data) const noexcept;
+    [[nodiscard]] bool decrypt_in_place(std::span<const Byte, 16> tweak,
+                                        std::span<Byte> data) const noexcept;
 
     // Encrypts or decrypts consecutive data units of unit_size bytes, such
     // as the sectors of one disk request, numbered first_unit,

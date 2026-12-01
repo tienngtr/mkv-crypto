@@ -147,7 +147,7 @@ Ghash best_ghash() noexcept {
     return supported(Ghash::arm64_pmull) ? Ghash::arm64_pmull : fallback_ghash;
 }
 
-void setup_cipher(Cipher id, const Key256& key, CipherState& cipher) noexcept {
+void setup_cipher(Cipher id, std::span<const Byte, 32> key, CipherState& cipher) noexcept {
     const bool eor3 = id == Cipher::arm64_neon_sha3;
     expand(key, cipher.keys, eor3 ? sha3::neon_twice : armv8::neon_twice);
     fold_box_constant(cipher.keys);

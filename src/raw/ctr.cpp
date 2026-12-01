@@ -23,7 +23,7 @@ struct CtrState {
     backend::Cipher cipher_backend;
 };
 
-void initialize(CtrState& state, const Key256& key, backend::Cipher cipher) noexcept {
+void initialize(CtrState& state, std::span<const Byte, 32> key, backend::Cipher cipher) noexcept {
     state = CtrState{};
     state.cipher_backend = cipher;
     detail::setup_cipher(cipher, key, state.cipher);
@@ -36,17 +36,22 @@ bool counters_suffice(std::uint32_t counter, std::size_t size) noexcept {
 
 } // namespace
 
-Ctr::Ctr(const Key256& key) noexcept {
+Ctr::Ctr(std::span<const Byte, 32> key) noexcept {
     initialize(detail::new_state<CtrState>(storage_), key, detail::arch::best_cipher());
 }
 
-std::optional<Ctr> Ctr::create(const Key256& key, backend::Cipher cipher) noexcept {
+std::optional<Ctr> Ctr::create(std::span<const Byte> key) noexcept {
+    return create(key, backend::Cipher::automatic);
+}
+
+std::optional<Ctr> Ctr::create(std::span<const Byte> key_bytes, backend::Cipher cipher) noexcept {
+    const auto key = detail::key256(key_bytes);
     const auto chosen = detail::arch::choose(cipher);
-    if (!chosen)
+    if (!key || !chosen)
         return std::nullopt;
     std::optional<Ctr> ctr;
     ctr.emplace(Passkey{});
-    initialize(detail::new_state<CtrState>(ctr->storage_), key, *chosen);
+    initialize(detail::new_state<CtrState>(ctr->storage_), *key, *chosen);
     return ctr;
 }
 
@@ -62,16 +67,17 @@ Ctr::~Ctr() noexcept { detail::secure_zero(storage_, storage_size); }
 
 backend::Cipher Ctr::cipher() const noexcept { return state_of<CtrState>(storage_).cipher_backend; }
 
-bool Ctr::apply_keystream(const Nonce& nonce, std::uint32_t counter, std::span<const Byte> in,
-                          std::span<Byte> out) const noexcept {
+bool Ctr::apply_keystream(std::span<const Byte, 12> nonce, std::uint32_t counter,
+                          std::span<const Byte> in, std::span<Byte> out) const noexcept {
     if (out.size() != in.size() || !detail::same_or_disjoint(in, out) ||
         !counters_suffice(counter, in.size()))
         return false;
-    detail::ctr(state_of<CtrState>(storage_).cipher, nonce, counter, out, in.data(), nullptr);
+    detail::ctr(state_of<CtrState>(storage_).cipher, detail::to_array(nonce), counter, out,
+                in.data(), nullptr);
     return true;
 }
 
-bool Ctr::apply_keystream_in_place(const Nonce& nonce, std::uint32_t counter,
+bool Ctr::apply_keystream_in_place(std::span<const Byte, 12> nonce, std::uint32_t counter,
                                    std::span<Byte> data) const noexcept {
     return apply_keystream(nonce, counter, data, data);
 }

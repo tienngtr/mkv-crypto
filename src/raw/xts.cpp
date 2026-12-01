@@ -158,18 +158,18 @@ bool valid_units(std::uint64_t first_unit, std::size_t unit_size, std::span<cons
 
 } // namespace
 
-std::optional<Xts> Xts::create(const Key& key) noexcept {
+std::optional<Xts> Xts::create(std::span<const Byte> key) noexcept {
     return create(key, backend::Cipher::automatic);
 }
 
-std::optional<Xts> Xts::create(const Key& key, backend::Cipher cipher) noexcept {
+std::optional<Xts> Xts::create(std::span<const Byte> key, backend::Cipher cipher) noexcept {
     const auto chosen = detail::arch::choose(cipher);
-    const auto halves = std::span<const Byte>(key);
-    if (!chosen || detail::equal_in_constant_time(halves.first(32), halves.last(32)))
+    if (key.size() != 64 || !chosen)
         return std::nullopt;
-    Key256 data_key, tweak_key;
-    std::copy_n(key.begin(), 32, data_key.begin());
-    std::copy_n(key.begin() + 32, 32, tweak_key.begin());
+    const auto data_key = key.first<32>();
+    const auto tweak_key = key.subspan<32, 32>();
+    if (detail::equal_in_constant_time(data_key, tweak_key))
+        return std::nullopt;
     std::optional<Xts> xts;
     xts.emplace(Passkey{});
     auto& state = detail::new_state<XtsState>(xts->storage_);
@@ -177,8 +177,6 @@ std::optional<Xts> Xts::create(const Key& key, backend::Cipher cipher) noexcept 
     detail::setup_block_cipher(*chosen, data_key, state.data);
     detail::setup_cipher(*chosen, tweak_key, state.tweak);
     state.tweak_blocks = detail::block_batch_function(*chosen);
-    detail::secure_zero(data_key.data(), data_key.size());
-    detail::secure_zero(tweak_key.data(), tweak_key.size());
     return xts;
 }
 
@@ -201,21 +199,21 @@ Xts::~Xts() noexcept { detail::secure_zero(storage_, storage_size); }
 
 backend::Cipher Xts::cipher() const noexcept { return state_of<XtsState>(storage_).cipher_backend; }
 
-bool Xts::encrypt(const Tweak& tweak, std::span<const Byte> in,
+bool Xts::encrypt(std::span<const Byte, 16> tweak, std::span<const Byte> in,
                   std::span<Byte> out) const noexcept {
     if (!valid(in, out))
         return false;
     const auto& state = state_of<XtsState>(storage_);
-    detail::xts_encrypt(state.data, state.tweak, tweak, in, out);
+    detail::xts_encrypt(state.data, state.tweak, detail::to_array(tweak), in, out);
     return true;
 }
 
-bool Xts::decrypt(const Tweak& tweak, std::span<const Byte> in,
+bool Xts::decrypt(std::span<const Byte, 16> tweak, std::span<const Byte> in,
                   std::span<Byte> out) const noexcept {
     if (!valid(in, out))
         return false;
     const auto& state = state_of<XtsState>(storage_);
-    detail::xts_decrypt(state.data, state.tweak, tweak, in, out);
+    detail::xts_decrypt(state.data, state.tweak, detail::to_array(tweak), in, out);
     return true;
 }
 
@@ -249,11 +247,11 @@ bool Xts::decrypt_units_in_place(std::uint64_t first_unit, std::size_t unit_size
     return decrypt_units(first_unit, unit_size, data, data);
 }
 
-bool Xts::encrypt_in_place(const Tweak& tweak, std::span<Byte> data) const noexcept {
+bool Xts::encrypt_in_place(std::span<const Byte, 16> tweak, std::span<Byte> data) const noexcept {
     return encrypt(tweak, data, data);
 }
 
-bool Xts::decrypt_in_place(const Tweak& tweak, std::span<Byte> data) const noexcept {
+bool Xts::decrypt_in_place(std::span<const Byte, 16> tweak, std::span<Byte> data) const noexcept {
     return decrypt(tweak, data, data);
 }
 

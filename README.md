@@ -80,6 +80,31 @@ exactly the same buffer. `seal` returns no tag for invalid arguments.
 `mkv::Gcm` objects are copyable, immutable after construction and safe to use
 from several threads.
 
+Keys, nonces and tags are fixed-size spans, so they can come from an array
+or straight from a larger buffer, such as a record laid out as nonce,
+ciphertext and tag:
+
+```cpp
+auto r = std::span(record);
+auto tag = gcm.seal_in_place(r.first<12>(), r.subspan(12, size), header);
+// ... later, with the tag stored after the ciphertext:
+if (!gcm.open_in_place(r.first<12>(), r.subspan(12, size), r.last<16>(), header))
+    reject();
+```
+
+A key whose size is known only at run time, such as one read from a file or
+derived into a vector, goes to `create`, which every mode has. It returns
+`std::nullopt` for a size the cipher does not support; only 32-byte keys
+so far.
+
+```cpp
+std::optional<mkv::Gcm> gcm = mkv::Gcm::create(key_bytes);
+mkv::secure_zero(key_bytes);  // from <mkv/secure_zero.hpp>
+```
+
+The library wipes its own copies of keys and data; `mkv::secure_zero`
+erases the caller's in a way the compiler does not optimize away.
+
 To process many short packets, pass them to `seal_many` or `open_many` in
 one call. Packets of a few hundred bytes or less then share SIMD batches,
 which made 64-byte packets about three times faster in tests. Each request
@@ -137,8 +162,8 @@ if (!ecb.encrypt_in_place(blocks) || !ecb.decrypt_in_place(blocks))
 ```
 
 XTS (IEEE 1619) encrypts storage in fixed data units, such as disk
-sectors, to the same size, with a 64-byte key: the data key followed by
-the tweak key. Each unit takes a tweak, usually its number. Units of 16
+sectors, to the same size, with a 64-byte key (`mkv::raw::Xts::Key512`):
+the data key followed by the tweak key. Each unit takes a tweak, usually its number. Units of 16
 bytes to 2^20 blocks are accepted, and those that are not a multiple of 16
 bytes use ciphertext stealing. XTS shows which 16-byte blocks of a unit
 changed between writes and lets an attacker restore older blocks
@@ -161,7 +186,7 @@ tweaks together and runs the cipher's batches across sector boundaries.
 To select a specific implementation, for example in tests and benchmarks,
 include `<mkv/backend.hpp>` and call the mode's `create`, such as
 `mkv::Gcm::create(key, cipher, ghash)`. It returns `std::nullopt` when the
-requested implementation is unavailable.
+requested implementation is unavailable or the key has another size.
 
 This is experimental cryptographic software and has had no independent
 security audit.

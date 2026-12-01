@@ -73,7 +73,7 @@ Cipher best_cipher() noexcept { return Cipher::wasm_simd128; }
 // can select it.
 Ghash best_ghash() noexcept { return fallback_ghash; }
 
-void setup_cipher(Cipher, const Key256& key, CipherState& cipher) noexcept {
+void setup_cipher(Cipher, std::span<const Byte, 32> key, CipherState& cipher) noexcept {
     expand(key, cipher.keys, simd128_twice);
     fold_box_constant(cipher.keys);
     cipher.engine = simd128_engine;

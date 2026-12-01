@@ -8,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 namespace mkv::detail {
 
@@ -64,7 +65,7 @@ using Schedule = std::array<Block, round_keys>;
 using DoubleRound = void (*)(const Block* first, Block* states) noexcept;
 using BlockFunction = Block (*)(const Block* schedule, Block) noexcept;
 
-void expand(const Key256& key, Schedule& schedule, DoubleRound double_round) noexcept;
+void expand(std::span<const Byte, 32> key, Schedule& schedule, DoubleRound double_round) noexcept;
 
 // For SIMD S-boxes that omit the constant 0x01 output offset of box. Both
 // linear layers preserve a uniform byte of 0x01, so the next key of each

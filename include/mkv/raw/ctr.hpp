@@ -30,11 +30,13 @@ class Ctr {
     using Nonce = std::array<Byte, 12>;
 
     // Uses the fastest implementation available on this machine.
-    explicit Ctr(const Key256& key) noexcept;
+    explicit Ctr(std::span<const Byte, 32> key) noexcept;
 
-    // Uses the requested implementation. Returns nothing if it is
-    // unavailable in this build or on this machine.
-    [[nodiscard]] static std::optional<Ctr> create(const Key256& key,
+    // Takes a key of any supported size (32 bytes so far) and, optionally,
+    // the implementation to use. Returns nothing for a key of another size
+    // or an implementation unavailable in this build or on this machine.
+    [[nodiscard]] static std::optional<Ctr> create(std::span<const Byte> key) noexcept;
+    [[nodiscard]] static std::optional<Ctr> create(std::span<const Byte> key,
                                                    backend::Cipher cipher) noexcept;
 
     Ctr(const Ctr& other) noexcept;
@@ -49,10 +51,11 @@ class Ctr {
     //
     // To continue a message in another call, end the previous call on a
     // block boundary and add its size / 16 to the counter.
-    [[nodiscard]] bool apply_keystream(const Nonce& nonce, std::uint32_t counter,
+    [[nodiscard]] bool apply_keystream(std::span<const Byte, 12> nonce, std::uint32_t counter,
                                        std::span<const Byte> in,
                                        std::span<Byte> out) const noexcept;
-    [[nodiscard]] bool apply_keystream_in_place(const Nonce& nonce, std::uint32_t counter,
+    [[nodiscard]] bool apply_keystream_in_place(std::span<const Byte, 12> nonce,
+                                                std::uint32_t counter,
                                                 std::span<Byte> data) const noexcept;
 
     // The implementation in use. See <mkv/backend.hpp>.

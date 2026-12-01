@@ -49,6 +49,7 @@ message(STATUS "MKV Crypto: using ${mkv_arch} implementations")
 # consumers link it into their own libraries (it is position-independent).
 add_library(mkv_crypto STATIC
   src/backend.cpp
+  src/secure_zero.cpp
   src/engine/portable.cpp
   src/engine/setup.cpp
   src/gcm/gcm.cpp

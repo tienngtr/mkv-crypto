@@ -4,7 +4,8 @@
 
 namespace mkv::detail {
 
-void setup_cipher(backend::Cipher cipher, const Key256& key, CipherState& state) noexcept {
+void setup_cipher(backend::Cipher cipher, std::span<const Byte, 32> key,
+                  CipherState& state) noexcept {
     if (cipher == backend::Cipher::portable)
         setup_portable(key, state);
     else
@@ -16,7 +17,7 @@ BlocksFunction block_batch_function(backend::Cipher cipher) noexcept {
                                                : arch::block_batches(cipher).encrypt;
 }
 
-void setup_block_cipher(backend::Cipher cipher, const Key256& key,
+void setup_block_cipher(backend::Cipher cipher, std::span<const Byte, 32> key,
                         BlockCipherState& state) noexcept {
     setup_cipher(cipher, key, state.cipher);
     if (cipher == backend::Cipher::portable) {

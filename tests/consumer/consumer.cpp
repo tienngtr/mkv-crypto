@@ -4,6 +4,7 @@
 #include <mkv/raw/ctr.hpp>
 #include <mkv/raw/ecb.hpp>
 #include <mkv/raw/xts.hpp>
+#include <mkv/secure_zero.hpp>
 
 #include <array>
 #include <span>
@@ -11,9 +12,10 @@
 namespace {
 
 bool xts_round_trip(std::span<mkv::Byte> buffer) {
-    mkv::raw::Xts::Key key{};
+    mkv::raw::Xts::Key512 key{};
     key[32] = 1;
     const auto xts = mkv::raw::Xts::create(key);
+    mkv::secure_zero(key);
     const auto tweak = mkv::raw::Xts::data_unit_tweak(3);
     return xts && xts->encrypt_in_place(tweak, buffer) && xts->decrypt_in_place(tweak, buffer) &&
            xts->encrypt_units_in_place(7, 16, buffer.first(544)) &&

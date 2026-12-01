@@ -32,7 +32,8 @@ add_executable(mkv_tests
   xts_test.cpp
   gcm_test.cpp
   gmac_test.cpp
-  mkv128_test.cpp)
+  mkv128_test.cpp
+  secure_zero_test.cpp)
 if(mkv_arch STREQUAL "x86")
   target_sources(mkv_tests PRIVATE arch/x86_test.cpp)
 elseif(mkv_arch STREQUAL "arm64")

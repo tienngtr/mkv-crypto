@@ -173,7 +173,7 @@ Block authenticate(const State& state, std::span<const Byte> aad,
     return value;
 }
 
-void initialize(State& state, const Key256& key, backend::Cipher cipher,
+void initialize(State& state, std::span<const Byte, 32> key, backend::Cipher cipher,
                 backend::Ghash ghash) noexcept {
     state = State{};
     state.cipher_backend = cipher;

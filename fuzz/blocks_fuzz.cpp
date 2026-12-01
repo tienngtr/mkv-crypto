@@ -95,7 +95,7 @@ void times_x(Block& tweak) {
 }
 
 // XTS encryption from its definition, one portable ECB block at a time.
-std::vector<Byte> reference_xts(const raw::Xts::Key& key, const raw::Xts::Tweak& tweak,
+std::vector<Byte> reference_xts(const raw::Xts::Key512& key, const raw::Xts::Tweak& tweak,
                                 std::span<const Byte> in) {
     Key256 data_key, tweak_key;
     std::memcpy(data_key.data(), key.data(), 32);
@@ -223,7 +223,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
     // XTS with the tweak key derived from the key and nonce, which equals
     // the data key for a nonce of twelve 0x5c bytes.
-    raw::Xts::Key xts_key;
+    raw::Xts::Key512 xts_key;
     raw::Xts::Tweak tweak{};
     for (unsigned i = 0; i < 32; ++i) {
         xts_key[i] = in.key[i];

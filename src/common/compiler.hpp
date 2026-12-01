@@ -55,9 +55,12 @@ template <class T> MKV_INLINE T value_barrier(T x) noexcept {
 #endif
 }
 
-// Zeroes memory in a way the compiler cannot elide for dead objects.
+// Zeroes memory in a way the compiler cannot elide for dead objects. An empty
+// range may have a null address, which memset must not receive.
 inline void secure_zero(void* address, std::size_t size) noexcept {
 #ifdef MKV_GNU_COMPATIBLE
+    if (size == 0)
+        return;
     std::memset(address, 0, size);
     asm volatile("" : : "r"(address) : "memory");
 #else

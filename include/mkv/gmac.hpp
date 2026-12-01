@@ -27,12 +27,14 @@ class Gmac {
     using Tag = std::array<Byte, 16>;
 
     // Uses the fastest implementation available on this machine.
-    explicit Gmac(const Key256& key) noexcept;
+    explicit Gmac(std::span<const Byte, 32> key) noexcept;
 
-    // Uses the requested implementations. Returns nothing if either one is
-    // unavailable in this build or on this machine.
-    [[nodiscard]] static std::optional<Gmac> create(const Key256& key, backend::Cipher cipher,
-                                                    backend::Ghash ghash) noexcept;
+    // Takes a key of any supported size (32 bytes so far) and, optionally,
+    // the implementations to use. Returns nothing for a key of another size
+    // or an implementation unavailable in this build or on this machine.
+    [[nodiscard]] static std::optional<Gmac> create(std::span<const Byte> key) noexcept;
+    [[nodiscard]] static std::optional<Gmac>
+    create(std::span<const Byte> key, backend::Cipher cipher, backend::Ghash ghash) noexcept;
 
     Gmac(const Gmac& other) noexcept;
     Gmac& operator=(const Gmac& other) noexcept;
@@ -40,11 +42,12 @@ class Gmac {
 
     // Returns the tag of data. Any size that fits in memory is within the
     // GCM limit of 2^64 - 1 bits.
-    [[nodiscard]] Tag compute(const Nonce& nonce, std::span<const Byte> data) const noexcept;
+    [[nodiscard]] Tag compute(std::span<const Byte, 12> nonce,
+                              std::span<const Byte> data) const noexcept;
 
     // Whether tag is the tag of data, compared in constant time.
-    [[nodiscard]] bool verify(const Nonce& nonce, std::span<const Byte> data,
-                              const Tag& tag) const noexcept;
+    [[nodiscard]] bool verify(std::span<const Byte, 12> nonce, std::span<const Byte> data,
+                              std::span<const Byte, 16> tag) const noexcept;
 
     // The implementations in use. See <mkv/backend.hpp>.
     [[nodiscard]] backend::Cipher cipher() const noexcept;

@@ -137,7 +137,7 @@ void run_other_modes(nb::Bench& bench, const Key256& key, const Gcm& gcm, std::s
 // XTS of one sector, numbered like consecutive sectors of a disk.
 void run_xts(nb::Bench& bench, const Gcm& gcm, std::size_t size) {
     std::vector<Byte> input(size, 7), output(size);
-    raw::Xts::Key key;
+    raw::Xts::Key512 key;
     for (unsigned i = 0; i < key.size(); ++i)
         key[i] = static_cast<Byte>(i + 1);
     const auto xts = *raw::Xts::create(key, gcm.cipher());
@@ -156,7 +156,7 @@ void run_xts(nb::Bench& bench, const Gcm& gcm, std::size_t size) {
 void run_xts_request(nb::Bench& bench, const Gcm& gcm, Request request) {
     const auto size = request.sectors * request.sector_size;
     std::vector<Byte> input(size, 7), output(size);
-    raw::Xts::Key key;
+    raw::Xts::Key512 key;
     for (unsigned i = 0; i < key.size(); ++i)
         key[i] = static_cast<Byte>(i + 1);
     const auto xts = *raw::Xts::create(key, gcm.cipher());

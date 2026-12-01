@@ -25,7 +25,7 @@ backend::Cipher best_cipher() noexcept { return backend::Cipher::portable; }
 backend::Ghash best_ghash() noexcept { return fallback_ghash; }
 
 // Unreachable: nothing besides `portable` is ever available.
-void setup_cipher(backend::Cipher, const Key256&, CipherState&) noexcept {}
+void setup_cipher(backend::Cipher, std::span<const Byte, 32>, CipherState&) noexcept {}
 
 BlockBatches block_batches(backend::Cipher) noexcept { return {}; }
 

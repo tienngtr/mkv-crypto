@@ -297,7 +297,7 @@ Ghash best_ghash() noexcept {
                                           : fallback_ghash;
 }
 
-void setup_cipher(Cipher id, const Key256& key, CipherState& cipher) noexcept {
+void setup_cipher(Cipher id, std::span<const Byte, 32> key, CipherState& cipher) noexcept {
     expand(key, cipher.keys, supported(Cipher::x86_avx2) ? avx2_twice : ssse3_twice);
     fold_box_constant(cipher.keys);
     switch (id) {
