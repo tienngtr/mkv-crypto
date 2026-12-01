@@ -212,7 +212,7 @@ Block gmac(const State& state, const Iv96& nonce, std::span<const Byte> data) no
 }
 
 bool open(const State& state, const Iv96& nonce, std::span<const Byte> ciphertext,
-          std::span<Byte> plaintext, const Gcm::Tag& tag, std::span<const Byte> aad) noexcept {
+          const Gcm::Tag& tag, std::span<Byte> plaintext, std::span<const Byte> aad) noexcept {
     if (!arguments_valid(ciphertext, plaintext, aad))
         return false;
     if (const auto result = fast_open(state, nonce, aad, ciphertext, plaintext, tag);

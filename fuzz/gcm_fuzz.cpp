@@ -73,7 +73,7 @@ void check(const Gcm& gcm, const Input& in, std::span<const Byte> expected,
     const auto tag = gcm.seal(in.nonce, in.message, sealed, in.aad);
     require(tag && *tag == expected_tag && std::ranges::equal(sealed, expected));
 
-    require(gcm.open(in.nonce, sealed, opened, *tag, in.aad));
+    require(gcm.open(in.nonce, sealed, *tag, opened, in.aad));
     require(std::ranges::equal(opened, in.message));
 
     // Flip one bit of the tag or ciphertext and expect rejection with the
@@ -87,7 +87,7 @@ void check(const Gcm& gcm, const Input& in, std::span<const Byte> expected,
     else
         forged[bit / 8 - tag->size()] ^= static_cast<Byte>(1u << (bit % 8));
     std::fill(opened.begin(), opened.end(), 0x5a);
-    require(!gcm.open(in.nonce, forged, opened, forged_tag, in.aad));
+    require(!gcm.open(in.nonce, forged, forged_tag, opened, in.aad));
     require(std::all_of(opened.begin(), opened.end(), [](Byte x) { return x == 0x5a; }));
 
     // In-place sealing and opening must match the disjoint results.
@@ -126,8 +126,8 @@ void check(const Gcm& gcm, const Input& in, std::span<const Byte> expected,
         if (k == forged_packet)
             packet_tag[in.forged_bit % 16] ^= 1;
         opens.push_back(
-            {seals[k].nonce, seals[k].ciphertext,
-             std::span(plain).subspan(offset, seals[k].ciphertext.size()), packet_tag, in.aad});
+            {seals[k].nonce, seals[k].ciphertext, packet_tag,
+             std::span(plain).subspan(offset, seals[k].ciphertext.size()), in.aad});
     }
     require(gcm.open_many(opens) == opens.size() - 1);
     for (std::size_t k = 0; k < opens.size(); ++k) {

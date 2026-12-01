@@ -56,14 +56,14 @@ std::optional<Gcm::Tag> Gcm::seal_in_place(const Nonce& nonce, std::span<Byte> d
     return seal(nonce, data, data, aad);
 }
 
-bool Gcm::open(const Nonce& nonce, std::span<const Byte> ciphertext, std::span<Byte> plaintext,
-               const Tag& tag, std::span<const Byte> aad) const noexcept {
-    return detail::gcm::open(state_of<State>(storage_), nonce, ciphertext, plaintext, tag, aad);
+bool Gcm::open(const Nonce& nonce, std::span<const Byte> ciphertext, const Tag& tag,
+               std::span<Byte> plaintext, std::span<const Byte> aad) const noexcept {
+    return detail::gcm::open(state_of<State>(storage_), nonce, ciphertext, tag, plaintext, aad);
 }
 
 bool Gcm::open_in_place(const Nonce& nonce, std::span<Byte> data, const Tag& tag,
                         std::span<const Byte> aad) const noexcept {
-    return open(nonce, data, data, tag, aad);
+    return open(nonce, data, tag, data, aad);
 }
 
 std::size_t Gcm::seal_many(std::span<SealRequest> requests) const noexcept {

@@ -35,7 +35,7 @@ void handle_alone(const State& state, Gcm::SealRequest& r) noexcept {
 }
 
 void handle_alone(const State& state, Gcm::OpenRequest& r) noexcept {
-    r.authentic = open(state, r.nonce, r.ciphertext, r.plaintext, r.tag, r.aad);
+    r.authentic = open(state, r.nonce, r.ciphertext, r.tag, r.plaintext, r.aad);
 }
 
 // Requests per chunk, whose prefixes are computed together.

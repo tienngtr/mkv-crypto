@@ -48,10 +48,11 @@ class Gcm {
     [[nodiscard]] std::optional<Tag> seal_in_place(const Nonce& nonce, std::span<Byte> data,
                                                    std::span<const Byte> aad = {}) const noexcept;
 
-    // Verifies the tag and decrypts ciphertext into plaintext, which must
-    // have the same size. Returns false for a wrong tag or invalid arguments.
-    [[nodiscard]] bool open(const Nonce& nonce, std::span<const Byte> ciphertext,
-                            std::span<Byte> plaintext, const Tag& tag,
+    // Verifies the tag of ciphertext and decrypts it into plaintext, which
+    // must have the same size. Returns false for a wrong tag or invalid
+    // arguments.
+    [[nodiscard]] bool open(const Nonce& nonce, std::span<const Byte> ciphertext, const Tag& tag,
+                            std::span<Byte> plaintext,
                             std::span<const Byte> aad = {}) const noexcept;
     [[nodiscard]] bool open_in_place(const Nonce& nonce, std::span<Byte> data, const Tag& tag,
                                      std::span<const Byte> aad = {}) const noexcept;
@@ -69,8 +70,8 @@ class Gcm {
     struct OpenRequest {
         Nonce nonce;
         std::span<const Byte> ciphertext;
-        std::span<Byte> plaintext;
         Tag tag;
+        std::span<Byte> plaintext;
         std::span<const Byte> aad = {};
         bool authentic = false;
     };

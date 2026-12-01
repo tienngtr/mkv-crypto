@@ -109,7 +109,7 @@ TEST(Gcm, RejectsInvalidBuffers) {
     const auto whole = std::span<Byte>(bytes);
     EXPECT_FALSE(gcm.seal(nonce, whole.first(32), whole.last(31))) << "mismatched sizes";
     EXPECT_FALSE(gcm.seal(nonce, whole.first(48), whole.last(48))) << "partial overlap";
-    EXPECT_FALSE(gcm.open(nonce, whole.first(48), whole.subspan(1, 48), Tag{}))
+    EXPECT_FALSE(gcm.open(nonce, whole.first(48), Tag{}, whole.subspan(1, 48)))
         << "partial overlap in open";
     EXPECT_TRUE(gcm.seal(nonce, whole.first(32), whole.last(32))) << "adjacent buffers";
     EXPECT_TRUE(gcm.seal_in_place(nonce, {})) << "empty record";
@@ -185,13 +185,13 @@ TEST(Gcm, PacketsMatchPortableImplementation) {
             for (unsigned i = 0; i < tag->size(); ++i) {
                 auto forged = *tag;
                 forged[i] ^= 1;
-                EXPECT_FALSE(gcm.open(nonce, sealed, opened, forged, associated))
+                EXPECT_FALSE(gcm.open(nonce, sealed, forged, opened, associated))
                     << label << " forged byte " << i << ", size " << size;
             }
             EXPECT_TRUE(std::all_of(plaintext.begin(), plaintext.begin() + size + 2,
                                     [](Byte x) { return x == 0xc7; }))
                 << label << " forgery wrote output, size " << size;
-            EXPECT_TRUE(gcm.open(nonce, sealed, opened, *tag, associated))
+            EXPECT_TRUE(gcm.open(nonce, sealed, *tag, opened, associated))
                 << label << " size " << size;
             EXPECT_TRUE(std::ranges::equal(opened, message)) << label << " size " << size;
             EXPECT_TRUE(plaintext[0] == 0xc7 && plaintext[size + 1] == 0xc7)
@@ -264,8 +264,8 @@ TEST(Gcm, ManyMatchesSingleCalls) {
             opens[j] = {
                 seals[j].nonce,
                 {in_place ? output[j].data() : expected[j].data(), sizes[j]},
-                {output[j].data(), sizes[j]},
                 tag,
+                {output[j].data(), sizes[j]},
                 seals[j].aad
             };
             authentic += j % 3 != 1 && j + 1 < count;

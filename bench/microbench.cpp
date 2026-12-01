@@ -56,9 +56,9 @@ void run_single(nb::Bench& bench, const Gcm& gcm, std::size_t size) {
     auto forged = tag;
     forged[0] ^= 1;
     bench.run(label("open", size),
-              [&] { nb::doNotOptimizeAway(gcm.open(nonce, sealed, output, tag, aad)); });
+              [&] { nb::doNotOptimizeAway(gcm.open(nonce, sealed, tag, output, aad)); });
     bench.run(label("reject", size),
-              [&] { nb::doNotOptimizeAway(gcm.open(nonce, sealed, output, forged, aad)); });
+              [&] { nb::doNotOptimizeAway(gcm.open(nonce, sealed, forged, output, aad)); });
 }
 
 // Copies of one packet with distinct nonces and outputs.
@@ -74,7 +74,7 @@ void run_many(nb::Bench& bench, const Gcm& gcm, std::size_t size) {
         const auto sealed_part = std::span(sealed).subspan(p * size, size);
         const auto tag = *gcm.seal(nonce, input, sealed_part, aad);
         seals[p] = {nonce, input, std::span(output).subspan(p * size, size), aad};
-        opens[p] = {nonce, sealed_part, std::span(output).subspan(p * size, size), tag, aad};
+        opens[p] = {nonce, sealed_part, tag, std::span(output).subspan(p * size, size), aad};
     }
     bench.unit("packet").batch(many_packets);
     bench.run(label("seal_many", size), [&] { nb::doNotOptimizeAway(gcm.seal_many(seals)); });

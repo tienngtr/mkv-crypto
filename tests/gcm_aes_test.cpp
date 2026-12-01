@@ -85,11 +85,11 @@ void expect_vectors(std::span<const AesGcmVector> vectors) {
                 EXPECT_TRUE(std::ranges::equal(output, ct)) << vector.name << ", " << label;
                 EXPECT_EQ(*sealed, tag) << vector.name << ", " << label;
                 out.fill(0xa5);
-                EXPECT_TRUE(detail::gcm::open(*state, nonce, ct, output, tag, associated))
+                EXPECT_TRUE(detail::gcm::open(*state, nonce, ct, tag, output, associated))
                     << vector.name << ", " << label;
                 EXPECT_TRUE(std::ranges::equal(output, pt)) << vector.name << ", " << label;
             } else {
-                EXPECT_FALSE(detail::gcm::open(*state, nonce, ct, output, tag, associated))
+                EXPECT_FALSE(detail::gcm::open(*state, nonce, ct, tag, output, associated))
                     << vector.name << ", " << label;
                 EXPECT_TRUE(std::all_of(out.begin(), out.end(), [](Byte x) { return x == 0xa5; }))
                     << vector.name << ", " << label << ": rejection wrote output";
@@ -162,7 +162,7 @@ TEST(GcmAes, BatchedEnginesMatchBlockEngineOnLongRecords) {
             EXPECT_EQ(detail::gcm::seal(*state, nonce, message, got, associated), expected_tag)
                 << label << ", size " << size;
             EXPECT_TRUE(std::ranges::equal(got, want)) << label << ", size " << size;
-            EXPECT_TRUE(detail::gcm::open(*state, nonce, want, got, *expected_tag, associated))
+            EXPECT_TRUE(detail::gcm::open(*state, nonce, want, *expected_tag, got, associated))
                 << label << ", size " << size;
             EXPECT_TRUE(std::ranges::equal(got, message)) << label << ", size " << size;
         });

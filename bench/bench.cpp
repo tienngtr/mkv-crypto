@@ -209,7 +209,7 @@ Candidate mkv_candidate(const Key& key, Aad aad, Cipher cipher, Ghash hash, Work
         run = [key, cipher, hash, aad](const Nonce& nonce, const Byte* in, Byte* out,
                                        std::size_t size, Tag& tag) {
             const auto context = Gcm::create(key, cipher, hash);
-            require(context->open(nonce, {in, size}, {out, size}, tag, aad));
+            require(context->open(nonce, {in, size}, tag, {out, size}, aad));
         };
     } else if (work == Work::seal_many) {
         // Copies of the record with distinct nonces and outputs.
@@ -232,14 +232,14 @@ Candidate mkv_candidate(const Key& key, Aad aad, Cipher cipher, Ghash hash, Work
             out->resize(size * many_packets);
             std::array<Gcm::OpenRequest, many_packets> requests;
             for (unsigned p = 0; p < many_packets; ++p)
-                requests[p] = {nonce, {in, size}, {out->data() + p * size, size}, tag, aad};
+                requests[p] = {nonce, {in, size}, tag, {out->data() + p * size, size}, aad};
             require(gcm->open_many(requests) == many_packets);
         };
     } else if (work != Work::seal) {
         const bool expect_valid = work == Work::open;
         run = [gcm, aad, expect_valid](const Nonce& nonce, const Byte* in, Byte* out,
                                        std::size_t size, Tag& tag) {
-            require(gcm->open(nonce, {in, size}, {out, size}, tag, aad) == expect_valid);
+            require(gcm->open(nonce, {in, size}, tag, {out, size}, aad) == expect_valid);
         };
     }
     Candidate candidate{

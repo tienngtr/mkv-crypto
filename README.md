@@ -89,7 +89,7 @@ whose tag fails.
 ```cpp
 std::vector<mkv::Gcm::OpenRequest> requests;
 for (auto& packet : packets)
-    requests.push_back({packet.nonce, packet.body, packet.body, packet.tag, packet.header});
+    requests.push_back({packet.nonce, packet.body, packet.tag, packet.body, packet.header});
 gcm.open_many(requests);
 for (std::size_t i = 0; i < requests.size(); ++i)
     if (!requests[i].authentic)
