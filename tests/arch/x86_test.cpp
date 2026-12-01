@@ -49,6 +49,8 @@ TEST(X86, ClmulGhashMatchesPortable) {
         expect_ghash_matches_portable("x86-vpclmul", detail::pclmul_powers, detail::vpclmul_hash);
 }
 
+// Counts up to 70 run the batches of 32 nonces in byte planes, padded ones
+// and the four-at-a-time path for short remainders.
 TEST(X86, Avx2PrefixesMatchPreparePrefix) {
     if (!backend::available(Cipher::x86_avx2))
         GTEST_SKIP() << "AVX2 unavailable";
@@ -58,12 +60,12 @@ TEST(X86, Avx2PrefixesMatchPreparePrefix) {
     detail::Schedule keys;
     detail::expand(key, keys, detail::ssse3_twice);
     detail::fold_box_constant(keys);
-    std::array<detail::Iv96, 9> nonces;
+    std::array<detail::Iv96, 70> nonces;
     for (unsigned k = 0; k < nonces.size(); ++k)
         for (unsigned i = 0; i < 12; ++i)
-            nonces[k][i] = static_cast<Byte>(k * 31 + i);
+            nonces[k][i] = static_cast<Byte>(k * 31 + i * (k % 7 + 1));
     for (unsigned count = 1; count <= nonces.size(); ++count) {
-        std::array<Block, 9> prefixes{};
+        std::array<Block, 70> prefixes{};
         detail::avx2_prepare_prefixes(keys.data(), nonces.data(), prefixes.data(), count);
         for (unsigned k = 0; k < count; ++k)
             EXPECT_TRUE(

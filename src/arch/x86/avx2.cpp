@@ -284,8 +284,33 @@ void avx2_ctr8(const Block* keys, const Iv96& nonce, const Block&, std::uint32_t
     small_ctr<4>(keys, nonce, counter, out, in);
 }
 
+// Runs of at least this many nonces take a batch of 32 in byte planes,
+// padded if needed; shorter ones go four at a time in two registers.
+constexpr std::size_t prefixes_min_planes = 8;
+
 void avx2_prepare_prefixes(const Block* keys, const Iv96* nonces, Block* prefixes,
                            std::size_t count) noexcept {
+    if (count >= prefixes_min_planes) {
+        using Ops = Avx2Prefix<4>;
+        alignas(64) WideKey wide[16 * 4];
+        make_wide_keys<Ops, 4>(keys, wide);
+        alignas(32) Block rows[Ops::width];
+        const Ops ops;
+        while (count >= prefixes_min_planes) {
+            const auto n = std::min<std::size_t>(count, Ops::width);
+            for (std::size_t j = 0; j < Ops::width; ++j)
+                rows[j] = counter_block(nonces[std::min(j, n - 1)], 0);
+            prefixes_in_planes(ops, wide, rows[0].data(), rows[0].data());
+            std::copy_n(rows, n, prefixes);
+            nonces += n;
+            prefixes += n;
+            count -= n;
+        }
+        secure_zero(wide, sizeof(wide));
+        secure_zero(rows, sizeof(rows));
+    }
+    if (!count)
+        return;
     const Box t;
     const auto key = [keys](unsigned r) {
         return _mm256_broadcastsi128_si256(

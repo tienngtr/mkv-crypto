@@ -80,10 +80,11 @@ inline constexpr Block lfsr_offset_key = [] {
 
 // Fills wide with the replicated round keys, folding in the LFSR offset if
 // the backend's xtime leaves one.
-template <PlaneOps Ops> MKV_INLINE void make_wide_keys(const Block* keys, WideKey* wide) noexcept {
+template <PlaneOps Ops, unsigned Rounds = round_keys>
+MKV_INLINE void make_wide_keys(const Block* keys, WideKey* wide) noexcept {
     constexpr Block zero{};
     MKV_UNROLL
-    for (unsigned r = 0; r < round_keys; ++r)
+    for (unsigned r = 0; r < Rounds; ++r)
         Ops::spread_key(keys[r], Ops::xtime_offset && (r & 1) ? lfsr_offset_key : zero,
                         wide + 16 * r);
 }
@@ -334,6 +335,36 @@ MKV_INLINE void lanes_ctr(const Ops& ops, const WideKey* keys, const Block* pref
         state[12 + i] = Ops::load_lanes(lanes);
     }
     prefix_rounds(ops, keys, state, [&](unsigned i) { return planes[i]; });
+    MKV_UNROLL
+    for (unsigned i = 0; i < 16; ++i)
+        Ops::store_row(out + 16 * i, state[i]);
+}
+
+// The cached prefixes (see prepare_prefix) of Ops::width nonces at once:
+// in holds their counter blocks with counter 0 as rows, and out, which may
+// be in, receives the prefixes. In byte planes, the first round pair runs
+// on words 0..2 only, and word 3 of the second, whose input after MixWords
+// is the XOR of words 0..2, so neither depends on the counter. keys holds
+// the wide keys of the first four round keys.
+template <PlaneOps Ops>
+MKV_INLINE void prefixes_in_planes(const Ops& ops, const WideKey* keys, const Byte* in, Byte* out) {
+    typename Ops::Vector state[16], scratch[16];
+    MKV_UNROLL
+    for (unsigned i = 0; i < 16; ++i)
+        state[i] = Ops::load_row(in + 16 * i);
+    transpose_step<Ops, 1>(scratch, state);
+    transpose_step<Ops, 2>(state, scratch);
+    transpose_step<Ops, 4>(scratch, state);
+    transpose_step<Ops, 8>(state, scratch);
+    round_pair<Ops, 0, 3>(ops, state, keys);
+    MKV_UNROLL
+    for (unsigned i = 0; i < 4; ++i)
+        state[12 + i] = state[i] ^ state[4 + i] ^ state[8 + i];
+    round_pair<Ops, 3, 4>(ops, state, keys + 32);
+    transpose_step<Ops, 1>(scratch, state);
+    transpose_step<Ops, 2>(state, scratch);
+    transpose_step<Ops, 4>(scratch, state);
+    transpose_step<Ops, 8>(state, scratch);
     MKV_UNROLL
     for (unsigned i = 0; i < 16; ++i)
         Ops::store_row(out + 16 * i, state[i]);
