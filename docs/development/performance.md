@@ -346,6 +346,9 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | One `x86-vpclmul` call hashing all GHASH inputs of a chunk, with `absorb` inlined and no indirect call per packet | `seal_many` 16 B 308.2 to 310.1, 64 B 560.3 to 567.2; `open_many` 16 B 312.8 to 310.5, 64 B 565.0 to 560.2 | Zen 3+ (`perf stat`, fastest of five runs) | Once the inputs are written first, out-of-order execution already overlaps the hashes of different packets |
 | `LanePacker` handlers per run of consecutive counters of a packet instead of per block, with one XOR per run | `seal_many` 16 B 310.0 to 315.6, 64 B 561.3 to 558.2; `open_many` 16 B 310.6 to 329.1, 64 B 564.8 to 571.8. Instructions per 16-byte packet 1,062 to 1,091 and 1,076 to 1,133 | Zen 3+ (`perf stat`, fastest of five runs) | Runs are one or two blocks for short packets, and the run bookkeeping costs more than it saves |
 | Nonce prefix batches in byte planes with GFNI's S-box for the GFNI and AVX-512 VBMI engines, instead of AVX2's | i9-14900 P-core, `x86-gfni`: 32 prefixes 94 against 92 ns; `seal_many` 16 B 45.4 against 44.2 ns, 64 B unchanged | i9-14900 | The prefix batch is a small share of a packet, and AVX2's S-box is as fast there; VBMI hardware was not available |
+| Lane prefixes in planes without the input transpose, for example from the prefix batch's planes: lane j of a lane batch needs a byte of each prefix plane chosen per lane | Upper bound, with the transpose removed (wrong output): `avx2_lanes_ctr32` 2,185 to 2,150 cycles per batch of 32, about 2 cycles per 16-byte packet | Zen 3+ (`perf stat`) | The gather from prefix planes needs a byte permute across 64 nonces of a chunk, which AVX2 lacks: about 12 operations per plane against the transpose's 4 unpacks and a load |
+| The lane batch's output as 32-byte stores of row pairs (`VPERM2I128` of two rows' vectors) instead of `VEXTRACTI128` and two 16-byte stores per vector | `avx2_lanes_ctr32` 2,195 to 2,183 cycles per batch, five runs | Zen 3+ (`perf stat`) | 16 fewer stores per batch save under one cycle per packet; not worth an Ops hook. Without the output transpose at all (wrong output), the batch took 2,125 |
+| Skipping the S-boxes of the three zero counter planes in the first round pair of the lane batch, whose outputs depend only on the key and could be stored with the wide keys | Upper bound, with the S-boxes left out (wrong output): 2,188 to 2,159 cycles per batch | Zen 3+ (`perf stat`) | About 2 cycles per 16-byte packet for three more wide-key words per key and a different first round pair for lanes |
 
 ## Open directions
 
@@ -367,12 +370,19 @@ In order of expected value:
    prefer the 16-block batch from 5 blocks on. Threads move between core
    types, so any choice per core type needs a compromise.
 4. **Per-packet overhead of `seal_many` and `open_many`.** A 16-byte packet
-   takes about 273 cycles in `seal_many` and 283 in `open_many` on Zen 3+:
-   the lane kernel about 150 for its two lanes, the nonce prefixes in byte
+   takes about 270 cycles in `seal_many` and 279 in `open_many` on Zen 3+:
+   the lane kernel about 137 for its two lanes, the nonce prefixes in byte
    planes about 14, GHASH with its input copy about 35–40, and the rest,
    about 60, is spread over the checks, the lane packing, the handlers and
    the tag loop, where the attempts above found nothing larger than a few
-   cycles. The lane kernel is the remaining large share.
+   cycles. Of the AVX2 lane batch's 2,180 cycles per 32 lanes, the input
+   transpose takes about 35, the output transpose about 55, and the rest
+   is the round pairs, as in the single-nonce CTR batch (2,150 cycles with
+   its output transpose). Every lane runs the same rounds, and the
+   benchmark's batches are full (two lanes per 16-byte packet, five per
+   64-byte one), so no lane has less work to skip. The lane-specific
+   attempts above save at most 2 cycles per packet each; further gains
+   need cheaper rounds, which every CTR batch would share.
 5. **AVX-512 VBMI on 256-bit registers** for Ice Lake and Tiger Lake, which
    now use AVX2 to avoid their 512-bit clock penalty, and probably Zen 4: a
    32-lane kernel with 256-bit VPERMI2B (4 permutes per S-box instead of
