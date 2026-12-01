@@ -385,11 +385,14 @@ In order of expected value:
    SVE2 only helps on cores with longer vectors, such as Neoverse V1 (256
    bits), which needs that hardware.
 
-13. **XTS: tweaks in SIMD registers.** The tweaks of a batch are
-   generated in two 64-bit general registers, about 5 cycles per block on
-   Zen 3+; the Linux XTS code multiplies a whole vector of tweaks by x^4 or
-   x^8 with one carryless multiply. Not tried: it would save a few percent
-   of a 4 KiB unit at most.
+13. **XTS: tweaks in SIMD registers.** `mkv_microbench` times XTS per
+   512- and 4,096-byte sector, the data units of disk encryption: with
+   `x86-avx2` on Zen 3+, 3,490 and 22,500 cycles to encrypt and 3,600 and
+   23,800 to decrypt, about 88 cycles per block against 78 for ECB. The
+   tweaks of a batch are generated in two 64-bit general registers, about
+   5 cycles per block; the Linux XTS code multiplies a whole vector of
+   tweaks by x^4 or x^8 with one carryless multiply. Not tried: it would
+   save a few percent of a 4 KiB unit at most.
 14. **Inverse batches with three-way XORs.** The forward batches of the
    EOR3 and VPTERNLOG backends add the next round key inside MixWords
    (`mix_words_keyed`). The inverse batch adds the first key of each round

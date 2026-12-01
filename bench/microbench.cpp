@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Microbenchmarks of single operations with nanobench: key setup, seal, open
-// and rejection per packet size, seal_many and open_many per packet, and GMAC,
-// raw CTR, ECB and XTS over the same cipher per message size. On
+// and rejection per packet size, seal_many and open_many per packet, GMAC,
+// raw CTR and ECB over the same cipher per message size, and XTS per
+// 512- and 4,096-byte sector. On
 // Linux, nanobench also reports cycles and instructions per operation where
 // perf events are allowed. --json FILE writes the results for
 // bench/compare_micro.py, which compares two builds.
@@ -33,6 +34,9 @@ namespace nb = ankerl::nanobench;
 constexpr auto usage = "usage: mkv_microbench [--cipher NAME] [--hash NAME] [--json FILE]\n";
 constexpr std::size_t sizes[] = {16, 64, 256, 1400};
 constexpr std::size_t many_sizes[] = {16, 64};
+// XTS data units: the 512-byte and 4,096-byte sectors that disk encryption
+// such as dm-crypt encrypts one unit at a time.
+constexpr std::size_t sector_sizes[] = {512, 4096};
 constexpr unsigned many_packets = 64;
 
 template <class Backend>
@@ -98,16 +102,12 @@ void run_many(nb::Bench& bench, const Gcm& gcm, std::size_t size) {
     bench.run(label("open_many", size), [&] { nb::doNotOptimizeAway(gcm.open_many(opens)); });
 }
 
-// GMAC, raw CTR, ECB and XTS of the message, with the cipher and GHASH of gcm.
+// GMAC, raw CTR and ECB of the message, with the cipher and GHASH of gcm.
 void run_other_modes(nb::Bench& bench, const Key256& key, const Gcm& gcm, std::size_t size) {
     std::vector<Byte> input(size, 7), output(size);
     const auto gmac = *Gmac::create(key, gcm.cipher(), gcm.ghash());
     const auto ctr = *raw::Ctr::create(key, gcm.cipher());
     const auto ecb = *raw::Ecb::create(key, gcm.cipher());
-    raw::Xts::Key xts_key;
-    for (unsigned i = 0; i < xts_key.size(); ++i)
-        xts_key[i] = static_cast<Byte>(i + 1);
-    const auto xts = *raw::Xts::create(xts_key, gcm.cipher());
     Gmac::Nonce nonce{};
     std::uint32_t count = 0;
     use_unit(bench, "message", 1);
@@ -124,12 +124,22 @@ void run_other_modes(nb::Bench& bench, const Key256& key, const Gcm& gcm, std::s
     const auto out = std::span(output).first(blocks.size());
     bench.run(label("ecb encrypt", size), [&] { nb::doNotOptimizeAway(ecb.encrypt(blocks, out)); });
     bench.run(label("ecb decrypt", size), [&] { nb::doNotOptimizeAway(ecb.decrypt(blocks, out)); });
-    // XTS of the whole message, with ciphertext stealing for 1,400 bytes.
+}
+
+// XTS of one sector, numbered like consecutive sectors of a disk.
+void run_xts(nb::Bench& bench, const Gcm& gcm, std::size_t size) {
+    std::vector<Byte> input(size, 7), output(size);
+    raw::Xts::Key key;
+    for (unsigned i = 0; i < key.size(); ++i)
+        key[i] = static_cast<Byte>(i + 1);
+    const auto xts = *raw::Xts::create(key, gcm.cipher());
+    std::uint64_t sector = 0;
+    use_unit(bench, "sector", 1);
     bench.run(label("xts encrypt", size), [&] {
-        nb::doNotOptimizeAway(xts.encrypt(raw::Xts::data_unit_tweak(++count), input, output));
+        nb::doNotOptimizeAway(xts.encrypt(raw::Xts::data_unit_tweak(++sector), input, output));
     });
     bench.run(label("xts decrypt", size), [&] {
-        nb::doNotOptimizeAway(xts.decrypt(raw::Xts::data_unit_tweak(++count), input, output));
+        nb::doNotOptimizeAway(xts.decrypt(raw::Xts::data_unit_tweak(++sector), input, output));
     });
 }
 
@@ -185,6 +195,8 @@ int main(int argc, char** argv) {
         run_many(bench, gcm, size);
     for (auto size : sizes)
         run_other_modes(bench, key, gcm, size);
+    for (auto size : sector_sizes)
+        run_xts(bench, gcm, size);
     if (json) {
         auto results = earlier_results;
         results.insert(results.end(), bench.results().begin(), bench.results().end());
