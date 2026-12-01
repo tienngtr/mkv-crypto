@@ -394,8 +394,11 @@ MKV_INLINE Vector prefix1(Vector counter0, Vector k0, Vector k1, Vector k2, Vect
 } // namespace
 
 // Runs of at least this many nonces take a batch of 16 in byte planes,
-// padded if needed; shorter ones go three at a time.
-constexpr std::size_t prefixes_min_planes = 6;
+// padded if needed; shorter ones go three at a time. A batch costs about the
+// same for any count: 560 cycles on a Cortex-A76 against 665 for four
+// nonces three at a time, and 254 to 437 with EOR3 on the Cortex-X925, X4
+// and A720 against 287 to 500.
+constexpr std::size_t prefixes_min_planes = 4;
 
 void neon_prepare_prefixes(const Block* keys, const Iv96* nonces, Block* prefixes,
                            std::size_t count) noexcept {

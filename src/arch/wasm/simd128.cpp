@@ -366,8 +366,9 @@ void simd128_ctr3(const Block* keys, const Iv96& nonce, const Block&, std::uint3
 }
 
 // Runs of at least this many nonces take a batch of 16 in byte planes,
-// padded if needed; shorter ones go three at a time.
-constexpr std::size_t prefixes_min_planes = 6;
+// padded if needed; shorter ones go three at a time: under V8 on Zen 3+, a
+// batch took 193 ns for four nonces against 203 three at a time.
+constexpr std::size_t prefixes_min_planes = 4;
 
 void simd128_prepare_prefixes(const Block* keys, const Iv96* nonces, Block* prefixes,
                               std::size_t count) noexcept {
