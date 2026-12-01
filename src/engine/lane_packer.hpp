@@ -30,14 +30,25 @@ template <class Request, class Handler> class LanePacker {
         secure_zero(stream_.data(), sizeof(stream_));
     }
 
-    // prefix is the engine's prefix of the request's nonce.
-    void add(Request& request, const Block& prefix, std::uint32_t counter) noexcept {
-        if (used_ == lanes_.width)
-            flush();
-        prefixes_[used_] = prefix;
-        counters_[used_] = counter;
-        owners_[used_] = {&request, counter};
-        ++used_;
+    // Adds the blocks of counters first to last. prefix is the engine's
+    // prefix of the request's nonce. The lane count stays in a register:
+    // the byte stores would make the compiler reload a member after each.
+    void add(Request& request, const Block& prefix, std::uint32_t first,
+             std::uint32_t last) noexcept {
+        const auto width = lanes_.width;
+        auto used = used_;
+        for (auto counter = first; counter <= last; ++counter) {
+            if (used == width) {
+                used_ = used;
+                flush();
+                used = 0;
+            }
+            prefixes_[used] = prefix;
+            counters_[used] = counter;
+            owners_[used] = {&request, counter};
+            ++used;
+        }
+        used_ = used;
     }
 
     void flush() noexcept {

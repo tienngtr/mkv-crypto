@@ -154,9 +154,8 @@ std::size_t seal_many(const State& state, std::span<Gcm::SealRequest> requests) 
         if (!packer)
             packer.emplace(state.cipher, handler);
         for (std::size_t k = 0; k < members.size(); ++k) {
-            const auto last = last_counter(members[k].request->plaintext.size());
-            for (std::uint32_t c = 1; c <= last; ++c)
-                packer->add(members[k], prefixes[k], c);
+            packer->add(members[k], prefixes[k], 1,
+                        last_counter(members[k].request->plaintext.size()));
         }
         packer->flush();
         tag_members(state, members,
@@ -187,7 +186,7 @@ std::size_t open_many(const State& state, std::span<Gcm::OpenRequest> requests) 
             payload.emplace(state.cipher, decrypt);
         }
         for (std::size_t k = 0; k < members.size(); ++k)
-            masks->add(members[k], prefixes[k], 1);
+            masks->add(members[k], prefixes[k], 1, 1);
         masks->flush();
         tag_members(state, members, [](OpenMember& member, const Block& tag) {
             member.request->authentic = tags_equal(tag, member.request->tag);
@@ -196,9 +195,7 @@ std::size_t open_many(const State& state, std::span<Gcm::OpenRequest> requests) 
             auto& r = *members[k].request;
             if (!r.authentic)
                 continue;
-            const auto last = last_counter(r.ciphertext.size());
-            for (auto c = payload_counter; c <= last; ++c)
-                payload->add(r, prefixes[k], c);
+            payload->add(r, prefixes[k], payload_counter, last_counter(r.ciphertext.size()));
         }
     });
     if (payload)
