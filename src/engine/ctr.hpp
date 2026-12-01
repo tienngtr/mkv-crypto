@@ -13,22 +13,26 @@
 
 namespace mkv::detail {
 
-// The first counter of ctr, as in GCM, the only mode so far: counter 1
-// gives GCM's tag mask E(J0).
-inline constexpr std::uint32_t ctr_first_counter = 2;
+// The first counter block of a keystream.
+struct CtrStart {
+    Iv96 nonce;
+    std::uint32_t counter;
+};
 
-// out = in ^ keystream E(nonce || counter) from ctr_first_counter on; in
-// holds out.size() bytes and is out itself or disjoint from it. If
-// preceding is not null, it receives E(nonce || 1), from a spare lane of
-// the last batch when that does not add a batch. Six arguments keep the
-// call in registers on x86-64, and its lambdas are forced inline: Clang
-// outlined the per-batch one, which cost 20 instructions per batch on
-// AArch64.
-inline void ctr(const CipherState& cipher, const Iv96& nonce, std::span<Byte> out, const Byte* in,
-                Block* preceding) noexcept {
+// out = in ^ keystream E(nonce || counter) from start.counter on, with the
+// 32-bit counter wrapping; in holds out.size() bytes and is out itself or
+// disjoint from it. If preceding is not null, it receives the block before
+// the keystream, E(nonce || start.counter - 1), such as GCM's tag mask, from
+// a spare lane of the last batch when that does not add a batch. Six
+// arguments keep the call in registers on x86-64, and its lambdas are forced
+// inline: Clang outlined the per-batch one, which cost 20 instructions per
+// batch on AArch64.
+inline void ctr(const CipherState& cipher, const CtrStart& start, std::span<Byte> out,
+                const Byte* in, Block* preceding) noexcept {
+    const auto& nonce = start.nonce;
     const auto& engine = cipher.engine;
     const auto* keys = cipher.keys.data();
-    std::uint32_t counter = ctr_first_counter;
+    std::uint32_t counter = start.counter;
     if (const auto* plan = engine.plan) {
         // Batches as wide as the wide batch take its wide keys. They and the
         // prefix are prepared on first use, once per call instead of in every
@@ -97,7 +101,7 @@ inline void ctr(const CipherState& cipher, const Iv96& nonce, std::span<Byte> ou
         secure_zero(stream.data(), 16 * std::size_t(period));
     }
     if (preceding)
-        *preceding = engine.block(keys, counter_block(nonce, ctr_first_counter - 1));
+        *preceding = engine.block(keys, counter_block(nonce, start.counter - 1));
     while (!out.empty()) {
         const auto stream = engine.block(keys, counter_block(nonce, counter++));
         const auto chunk = std::min(out.size(), stream.size());

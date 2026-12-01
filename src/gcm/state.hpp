@@ -3,7 +3,7 @@
 #define INCLUDED_GCM_STATE_HPP_sXpgFV
 // Internal key context behind mkv::Gcm and the GCM operations on it.
 
-#include "common/compiler.hpp"
+#include "common/bytes.hpp"
 #include "engine/engine.hpp"
 #include "gcm/ghash.hpp"
 
@@ -12,7 +12,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <limits>
 #include <optional>
 #include <span>
@@ -28,12 +27,16 @@ struct State {
 };
 
 // Expands the key and sets up the engine and GHASH for the named
-// implementations, which must be available.
+// implementations, which must be available and not `automatic`.
 void initialize(State&, const Key256&, backend::Cipher, backend::Ghash) noexcept;
 
 // Computes H with the engine and sets up the GHASH implementation named by
 // state.ghash_backend.
 void setup_ghash(State&) noexcept;
+
+// The counter of the first payload block. Counter 1 gives the tag mask
+// E(J0).
+inline constexpr std::uint32_t payload_counter = 2;
 
 // The GCM limits: 2^32 - 2 blocks of data and 2^64 - 1 bits of AAD.
 inline bool lengths_valid(std::uint64_t aad_size, std::uint64_t size) noexcept {
@@ -54,30 +57,11 @@ std::size_t open_many(const State&, std::span<Gcm::OpenRequest>) noexcept;
 // GHASH of the padded AAD and data and the lengths block.
 Block authenticate(const State&, std::span<const Byte> aad, std::span<const Byte> data) noexcept;
 
-// Whether input and output are the same buffer or disjoint, as seal and open
-// require. std::less gives a total order on pointers.
-inline bool same_or_disjoint(std::span<const Byte> in, std::span<const Byte> out) noexcept {
-    if (in.empty() || in.data() == out.data())
-        return true;
-    const std::less<const Byte*> before;
-    return !before(in.data(), out.data() + out.size()) ||
-           !before(out.data(), in.data() + in.size());
-}
-
 // The argument checks of seal and open.
 inline bool arguments_valid(std::span<const Byte> in, std::span<const Byte> out,
                             std::span<const Byte> aad) noexcept {
     return out.size() == in.size() && lengths_valid(aad.size(), in.size()) &&
            same_or_disjoint(in, out);
-}
-
-// Compares in constant time.
-inline bool tags_equal(const Block& expected, const Gcm::Tag& received) noexcept {
-    unsigned difference = 0;
-    for (std::size_t i = 0; i < expected.size(); ++i)
-        difference |= expected[i] ^ received[i];
-    // Require the complete reduction before using the authentication result.
-    return value_barrier(difference) == 0;
 }
 
 } // namespace mkv::detail::gcm

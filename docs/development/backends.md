@@ -6,7 +6,7 @@
 |---|---|
 | `include/mkv/` | Public headers: shared types, one header per mode, and `backend.hpp` for choosing implementations explicitly |
 | `src/mkv128/` | MKV-128 S-box arithmetic, key schedule and portable block functions shared by every mode |
-| `src/engine/` | The interface between the modes and the kernels (`engine.hpp`: CTR batches and their plan, wide-key and lane batches), CTR over an engine, packing several nonces into lane batches, and the portable cipher's engine (`portable.cpp`) |
+| `src/engine/` | The interface between the modes and the kernels (`engine.hpp`: CTR batches and their plan, wide-key and lane batches), key setup for any cipher implementation (`setup.cpp`), CTR over an engine from any counter, packing several nonces into lane batches, and the portable cipher's engine (`portable.cpp`) |
 | `src/gcm/` | The GCM mode: the public class (`gcm.cpp`), its key context (`state.hpp`), single packets (`seal_open.cpp`), several packets (`many.cpp`) and portable GHASH |
 | `src/arch/dispatch.hpp` | The interface each architecture implements: available implementations, runtime detection, and filling a key schedule and engine or GHASH powers |
 | `src/arch/prefix_planes.hpp` | The cached-prefix CTR kernel, shared by the SIMD backends of every architecture through an Ops object per backend |
@@ -14,7 +14,7 @@
 | `src/arch/x86/` | x86-64 kernels, runtime detection and their description as cipher engines |
 | `src/arch/wasm/` | WebAssembly SIMD128 kernels and their description as a cipher engine, chosen at build time |
 | `src/arch/arm64/` | AArch64 kernels (the NEON kernels in `neon_kernels.hpp`, compiled once for baseline Armv8-A and once with SHA3), runtime detection and their description as cipher engines |
-| `src/common/` | Compiler-specific primitives with portable fallbacks, and byte helpers |
+| `src/common/` | Compiler-specific primitives with portable fallbacks, byte helpers shared by the modes (buffer overlap checks and constant-time tag comparison), and the opaque storage of the public classes' key contexts |
 
 Code outside `src/arch/` must stay portable C++20. It must not use intrinsics,
 inline assembly or compiler builtins except through `src/common/compiler.hpp`.
@@ -47,7 +47,11 @@ storage, which a `static_assert` in `src/gcm/gcm.cpp` checks.
 ### Adding a mode
 
 Add a public header under `include/mkv/` and the mode under `src/<mode>/`,
-built on `src/mkv128/`. The SIMD CTR kernels take a 96-bit IV and a 32-bit
+built on the engine: `detail::setup_cipher` expands the key for the chosen
+cipher, `detail::arch::choose` resolves `automatic` and checks
+availability for the mode's `create`, and `detail::ctr` computes keystream
+from any counter. Keep the key context in the public class's fixed storage
+with `src/common/storage.hpp`. The SIMD CTR kernels take a 96-bit IV and a 32-bit
 big-endian counter (the GCM `inc32` layout). A mode with another counter or
 block layout needs its own kernel entry points in each architecture.
 

@@ -16,6 +16,14 @@ using Block = std::array<Byte, 16>;
 // 256-bit key is implemented so far.
 using Key256 = std::array<Byte, 32>;
 
+namespace backend {
+
+// Implementations, defined in <mkv/backend.hpp>, which is needed only to
+// choose a specific one, for example in tests and benchmarks.
+enum class Cipher : std::uint8_t;
+enum class Ghash : std::uint8_t;
+
+} // namespace backend
 } // namespace mkv
 
 #endif // INCLUDED_MKV_TYPES_HPP_AJHXcS

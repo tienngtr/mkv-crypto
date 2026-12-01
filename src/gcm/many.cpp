@@ -76,8 +76,10 @@ void in_chunks(const State& state, std::span<Request> requests, Shared shared) n
     secure_zero(prefixes.data(), sizeof(prefixes));
 }
 
-// The payload bytes for counter c (from 2) of a packet.
-std::size_t offset_of(std::uint32_t counter) noexcept { return 16 * std::size_t(counter - 2); }
+// The payload bytes for counter c (from payload_counter) of a packet.
+std::size_t offset_of(std::uint32_t counter) noexcept {
+    return 16 * std::size_t(counter - payload_counter);
+}
 
 template <class Span> Span block_of(Span bytes, std::uint32_t counter) noexcept {
     const auto offset = offset_of(counter);
@@ -148,7 +150,7 @@ std::size_t open_many(const State& state, std::span<Gcm::OpenRequest> requests) 
                       if (!members[k]->authentic)
                           continue;
                       const auto last = last_counter(members[k]->ciphertext.size());
-                      for (std::uint32_t c = 2; c <= last; ++c)
+                      for (auto c = payload_counter; c <= last; ++c)
                           payload->add(*members[k], prefixes[k], c);
                   }
               });

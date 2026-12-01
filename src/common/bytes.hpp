@@ -2,11 +2,15 @@
 #ifndef INCLUDED_COMMON_BYTES_HPP_m7Tq2L
 #define INCLUDED_COMMON_BYTES_HPP_m7Tq2L
 
+#include "common/compiler.hpp"
+
 #include <mkv/types.hpp>
 
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
+#include <span>
 
 namespace mkv::detail {
 
@@ -22,6 +26,25 @@ inline void xor_bytes(Byte* out, const Byte* in, const Byte* stream, std::size_t
     }
     for (; i < size; ++i)
         out[i] = in[i] ^ stream[i];
+}
+
+// Whether input and output are the same buffer or disjoint, as the modes
+// require. std::less gives a total order on pointers.
+inline bool same_or_disjoint(std::span<const Byte> in, std::span<const Byte> out) noexcept {
+    if (in.empty() || in.data() == out.data())
+        return true;
+    const std::less<const Byte*> before;
+    return !before(in.data(), out.data() + out.size()) ||
+           !before(out.data(), in.data() + in.size());
+}
+
+// Compares two tags in constant time.
+inline bool tags_equal(const Block& expected, const Block& received) noexcept {
+    unsigned difference = 0;
+    for (std::size_t i = 0; i < expected.size(); ++i)
+        difference |= expected[i] ^ received[i];
+    // Require the complete reduction before using the authentication result.
+    return value_barrier(difference) == 0;
 }
 
 } // namespace mkv::detail

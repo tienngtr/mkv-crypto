@@ -10,14 +10,6 @@
 #include <span>
 
 namespace mkv {
-namespace backend {
-
-// Defined in <mkv/backend.hpp>, which is needed only to choose a specific
-// implementation, for example in tests and benchmarks.
-enum class Cipher : std::uint8_t;
-enum class Ghash : std::uint8_t;
-
-} // namespace backend
 
 // GCM (NIST SP 800-38D) over MKV-128 with a 256-bit key, a 96-bit nonce and
 // a 128-bit tag.

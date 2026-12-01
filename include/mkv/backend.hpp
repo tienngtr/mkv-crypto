@@ -2,10 +2,8 @@
 #ifndef INCLUDED_MKV_BACKEND_HPP_H2lVRI
 #define INCLUDED_MKV_BACKEND_HPP_H2lVRI
 // Advanced API for choosing specific implementations, mainly for tests and
-// benchmarks. Applications normally use the automatic selection made by the
-// Gcm(key) constructor.
-
-#include <mkv/gcm.hpp>
+// benchmarks. Each mode's create function takes these choices; applications
+// normally use the automatic selection of its constructor.
 
 #include <cstdint>
 #include <span>

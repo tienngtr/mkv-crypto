@@ -8,6 +8,8 @@
 
 #include "mkv128/mkv128.hpp"
 
+#include <mkv/backend.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -164,6 +166,10 @@ struct CipherState {
 
 // The portable cipher's engine, which every build has.
 void setup_portable(const Key256& key, CipherState& state) noexcept;
+
+// Expands the key and sets up the engine for an available cipher other
+// than `automatic`, the portable one or one of the architecture's.
+void setup_cipher(backend::Cipher cipher, const Key256& key, CipherState& state) noexcept;
 
 } // namespace mkv::detail
 

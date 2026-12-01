@@ -10,6 +10,7 @@
 #include <mkv/backend.hpp>
 #include <mkv/types.hpp>
 
+#include <optional>
 #include <span>
 
 namespace mkv::detail::arch {
@@ -26,6 +27,24 @@ bool supported(backend::Ghash) noexcept;
 // The fastest available choice, which may be `portable`.
 backend::Cipher best_cipher() noexcept;
 backend::Ghash best_ghash() noexcept;
+
+// The requested implementation, or the fastest available one for
+// `automatic`. Returns nothing if the requested one is unavailable.
+inline std::optional<backend::Cipher> choose(backend::Cipher cipher) noexcept {
+    if (cipher == backend::Cipher::automatic)
+        return best_cipher();
+    if (!backend::available(cipher))
+        return std::nullopt;
+    return cipher;
+}
+
+inline std::optional<backend::Ghash> choose(backend::Ghash ghash) noexcept {
+    if (ghash == backend::Ghash::automatic)
+        return best_ghash();
+    if (!backend::available(ghash))
+        return std::nullopt;
+    return ghash;
+}
 
 // The GHASH that best_ghash returns without carryless multiplication.
 // `portable_mul` needs 64-bit multiplication that takes the same time for

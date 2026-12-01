@@ -52,7 +52,7 @@ MKV_INLINE OpenResult fast_open(const State& state, const Iv96& nonce, std::span
 #ifdef MKV_GCM_FAST_REJECT
     constexpr bool good = true;
     const std::size_t first = 0;
-    std::uint32_t counter = ctr_first_counter;
+    std::uint32_t counter = payload_counter;
 #else
     run(1, stream.data(), nullptr);
     Block mask;
@@ -108,7 +108,7 @@ MKV_INLINE OpenResult short_open(const State& state, const Iv96& nonce, std::spa
     static constexpr std::array<Byte, short_open_bytes> zero{};
     alignas(64) std::array<Byte, short_open_bytes> stream;
     Block mask;
-    ctr(state.cipher, nonce, std::span(stream).first(size), zero.data(), &mask);
+    ctr(state.cipher, {nonce, payload_counter}, std::span(stream).first(size), zero.data(), &mask);
     const bool good = tags_equal(xor_block(authenticate(state, aad, ciphertext), mask), tag);
     if (good)
         xor_bytes(plaintext.data(), ciphertext.data(), stream.data(), size);
@@ -178,11 +178,7 @@ void initialize(State& state, const Key256& key, backend::Cipher cipher,
     state = State{};
     state.cipher_backend = cipher;
     state.ghash_backend = ghash;
-    if (cipher == backend::Cipher::portable) {
-        setup_portable(key, state.cipher);
-    } else {
-        arch::setup_cipher(cipher, key, state.cipher);
-    }
+    setup_cipher(cipher, key, state.cipher);
     setup_ghash(state);
 }
 
@@ -207,7 +203,7 @@ std::optional<Gcm::Tag> seal(const State& state, const Iv96& nonce, std::span<co
     if (!arguments_valid(plaintext, ciphertext, aad))
         return std::nullopt;
     Block mask;
-    ctr(state.cipher, nonce, ciphertext, plaintext.data(), &mask);
+    ctr(state.cipher, {nonce, payload_counter}, ciphertext, plaintext.data(), &mask);
     return xor_block(authenticate(state, aad, ciphertext), mask);
 }
 
@@ -225,7 +221,7 @@ bool open(const State& state, const Iv96& nonce, std::span<const Byte> ciphertex
 #endif
     if (!tags_equal(xor_block(authenticate(state, aad, ciphertext), tag_mask(state, nonce)), tag))
         return false;
-    ctr(state.cipher, nonce, plaintext, ciphertext.data(), nullptr);
+    ctr(state.cipher, {nonce, payload_counter}, plaintext, ciphertext.data(), nullptr);
     return true;
 }
 
