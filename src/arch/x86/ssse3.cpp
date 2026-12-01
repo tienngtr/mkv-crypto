@@ -211,8 +211,8 @@ void ssse3_wide_ctr16(const std::uint32_t* wide, const Block& prefix, std::uint3
     prefix_ctr(Sse(), wide, prefix, counter, out, in);
 }
 
-void ssse3_lanes_ctr16(const std::uint32_t* wide, const Block* prefixes,
-                       const std::uint32_t* counters, Byte* out) noexcept {
+void ssse3_lanes_ctr16(const std::uint32_t* wide, const Block* prefixes, const Byte* counters,
+                       Byte* out) noexcept {
     lanes_ctr(Sse(), wide, prefixes, counters, out);
 }
 

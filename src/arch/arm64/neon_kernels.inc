@@ -469,8 +469,8 @@ void neon_wide_keys(const Block* keys, std::uint32_t* wide) noexcept {
     make_wide_keys<Neon>(keys, wide);
 }
 
-void neon_lanes_ctr16(const std::uint32_t* wide, const Block* prefixes,
-                      const std::uint32_t* counters, Byte* out) noexcept {
+void neon_lanes_ctr16(const std::uint32_t* wide, const Block* prefixes, const Byte* counters,
+                      Byte* out) noexcept {
     lanes_ctr(Neon(), wide, prefixes, counters, out);
 }
 

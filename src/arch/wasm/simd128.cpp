@@ -433,7 +433,7 @@ void simd128_wide_keys(const Block* keys, WideKey* wide) noexcept {
     make_wide_keys<Simd128>(keys, wide);
 }
 
-void simd128_lanes_ctr16(const WideKey* wide, const Block* prefixes, const std::uint32_t* counters,
+void simd128_lanes_ctr16(const WideKey* wide, const Block* prefixes, const Byte* counters,
                          Byte* out) noexcept {
     lanes_ctr(Simd128(), wide, prefixes, counters, out);
 }

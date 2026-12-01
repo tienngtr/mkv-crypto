@@ -30,9 +30,10 @@ template <class Request, class Handler> class LanePacker {
         secure_zero(stream_.data(), sizeof(stream_));
     }
 
-    // Adds the blocks of counters first to last. prefix is the engine's
-    // prefix of the request's nonce. The lane count stays in a register:
-    // the byte stores would make the compiler reload a member after each.
+    // Adds the blocks of counters first to last, at most 255 (see
+    // LanesFunction). prefix is the engine's prefix of the request's nonce.
+    // The lane count stays in a register: the byte stores would make the
+    // compiler reload a member after each.
     void add(Request& request, const Block& prefix, std::uint32_t first,
              std::uint32_t last) noexcept {
         const auto width = lanes_.width;
@@ -44,7 +45,7 @@ template <class Request, class Handler> class LanePacker {
                 used = 0;
             }
             prefixes_[used] = prefix;
-            counters_[used] = counter;
+            counters_[used] = static_cast<Byte>(counter);
             owners_[used] = {&request, counter};
             ++used;
         }
@@ -75,7 +76,7 @@ template <class Request, class Handler> class LanePacker {
     Handler& handler_;
     alignas(64) WideKeys wide_;
     alignas(64) std::array<Block, max_batch_width> prefixes_;
-    std::array<std::uint32_t, max_batch_width> counters_;
+    alignas(64) std::array<Byte, max_batch_width> counters_;
     std::array<Owner, max_batch_width> owners_;
     alignas(64) std::array<Byte, 16 * max_batch_width> stream_;
     unsigned used_ = 0;

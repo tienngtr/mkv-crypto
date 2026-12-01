@@ -16,7 +16,11 @@ namespace {
 // batches. Larger ones lose more to the separate keystream pass than they
 // gain from a shared last batch: 1,400-byte packets sealed 7% slower in
 // shared AVX2 batches on Zen 3+, while 512-byte packets sealed 5% faster
-// and 256-byte packets 15% faster on a Cortex-A76.
+// and 256-byte packets 15% faster on a Cortex-A76. The last counter of such
+// a packet, 1 + its blocks, is at most 2 * width and fits the one-byte
+// counters of the lane batches.
+static_assert(2 * max_batch_width <= 255);
+
 bool fits_lanes(const LaneBatch* lanes, std::size_t size) noexcept {
     return lanes && (size + 15) / 16 + 1 <= 2 * std::size_t(lanes->width);
 }

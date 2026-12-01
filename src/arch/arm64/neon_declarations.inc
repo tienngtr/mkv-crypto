@@ -26,7 +26,7 @@ void neon_wide_ctr16(const std::uint32_t*, const Block&, std::uint32_t, Byte*,
                      const Byte*) noexcept;
 // Keystream blocks with a nonce per lane: block i uses the cached prefix
 // prefixes[i] and the counter counters[i].
-void neon_lanes_ctr16(const std::uint32_t*, const Block*, const std::uint32_t*, Byte*) noexcept;
+void neon_lanes_ctr16(const std::uint32_t*, const Block*, const Byte*, Byte*) noexcept;
 // Independent blocks (BlocksFunction) in batches of 16.
 void neon_blocks16(const Block*, const Byte*, Byte*, std::size_t, const UnitTweaks*) noexcept;
 // The inverse batch, over the same schedule.

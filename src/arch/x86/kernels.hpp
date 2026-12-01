@@ -28,7 +28,7 @@ void ssse3_prefix_ctr16(const Block*, const Iv96&, const Block&, std::uint32_t, 
 void ssse3_wide_keys(const Block*, std::uint32_t*) noexcept;
 void ssse3_wide_ctr16(const std::uint32_t*, const Block&, std::uint32_t, Byte*,
                       const Byte*) noexcept;
-void ssse3_lanes_ctr16(const std::uint32_t*, const Block*, const std::uint32_t*, Byte*) noexcept;
+void ssse3_lanes_ctr16(const std::uint32_t*, const Block*, const Byte*, Byte*) noexcept;
 // 2, 4, 6 or 8 blocks in the single-block layout, for short runs; they
 // ignore the prefix.
 void avx2_ctr2(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*, const Byte*) noexcept;
@@ -45,7 +45,7 @@ void avx2_wide_keys(const Block*, std::uint32_t*) noexcept;
 // cores derived from Skylake.
 void skylake_wide_ctr32(const std::uint32_t*, const Block&, std::uint32_t, Byte*,
                         const Byte*) noexcept;
-void skylake_lanes_ctr32(const std::uint32_t*, const Block*, const std::uint32_t*, Byte*) noexcept;
+void skylake_lanes_ctr32(const std::uint32_t*, const Block*, const Byte*, Byte*) noexcept;
 void skylake_prefix_ctr32(const Block*, const Iv96&, const Block&, std::uint32_t, Byte*,
                           const Byte*) noexcept;
 void avx2_wide_ctr32(const std::uint32_t*, const Block&, std::uint32_t, Byte*,
@@ -62,9 +62,9 @@ void vbmi_wide_ctr64(const std::uint32_t*, const Block&, std::uint32_t, Byte*,
                      const Byte*) noexcept;
 // Keystream blocks with a nonce per lane: block i uses the cached prefix
 // prefixes[i] and the counter counters[i].
-void avx2_lanes_ctr32(const std::uint32_t*, const Block*, const std::uint32_t*, Byte*) noexcept;
-void gfni_lanes_ctr32(const std::uint32_t*, const Block*, const std::uint32_t*, Byte*) noexcept;
-void vbmi_lanes_ctr64(const std::uint32_t*, const Block*, const std::uint32_t*, Byte*) noexcept;
+void avx2_lanes_ctr32(const std::uint32_t*, const Block*, const Byte*, Byte*) noexcept;
+void gfni_lanes_ctr32(const std::uint32_t*, const Block*, const Byte*, Byte*) noexcept;
+void vbmi_lanes_ctr64(const std::uint32_t*, const Block*, const Byte*, Byte*) noexcept;
 // Independent blocks for the modes of independent blocks (BlocksFunction):
 // batches of 16, 32 or 64 blocks, with SSSE3 single blocks for short tails.
 void ssse3_blocks16(const Block*, const Byte*, Byte*, std::size_t, const UnitTweaks*) noexcept;

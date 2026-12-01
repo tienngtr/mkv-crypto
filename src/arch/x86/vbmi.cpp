@@ -135,8 +135,8 @@ void vbmi_prefix_ctr64(const Block* keys, const Iv96&, const Block& prefix, std:
     prefix_ctr_from_keys<Vbmi>(keys, prefix, counter, out, in);
 }
 
-void vbmi_lanes_ctr64(const std::uint32_t* wide, const Block* prefixes,
-                      const std::uint32_t* counters, Byte* out) noexcept {
+void vbmi_lanes_ctr64(const std::uint32_t* wide, const Block* prefixes, const Byte* counters,
+                      Byte* out) noexcept {
     lanes_ctr(Vbmi(), wide, prefixes, counters, out);
 }
 

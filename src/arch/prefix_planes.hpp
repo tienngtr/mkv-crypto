@@ -313,10 +313,13 @@ MKV_INLINE void prefix_ctr(const Ops& ops, const WideKey* keys, const Block& pre
 // Ops::width keystream blocks with a nonce per lane, for batches of short
 // packets: block i is the counter block with counters[i] of the nonce whose
 // cached prefix is prefixes[i]. The transpose that turns planes into rows is
-// its own inverse, so it also turns the prefixes into planes.
+// its own inverse, so it also turns the prefixes into planes. The counters
+// are bytes (see LanesFunction), which form the low plane of word 3
+// directly: building four planes from 32-bit counters with byte stores
+// took 190 of the AVX2 batch's 2,380 cycles on Zen 3+.
 template <PlaneOps Ops>
 MKV_INLINE void lanes_ctr(const Ops& ops, const WideKey* keys, const Block* prefixes,
-                          const std::uint32_t* counters, Byte* out) {
+                          const Byte* counters, Byte* out) {
     typename Ops::Vector planes[16], scratch[16], state[16];
     MKV_UNROLL
     for (unsigned i = 0; i < 16; ++i)
@@ -328,12 +331,8 @@ MKV_INLINE void lanes_ctr(const Ops& ops, const WideKey* keys, const Block* pref
     MKV_UNROLL
     for (unsigned i = 0; i < 12; ++i)
         state[i] = planes[i];
-    for (unsigned i = 0; i < 4; ++i) {
-        alignas(64) Byte lanes[Ops::width];
-        for (unsigned j = 0; j < Ops::width; ++j)
-            lanes[j] = static_cast<Byte>(counters[j] >> (24 - 8 * i));
-        state[12 + i] = Ops::load_lanes(lanes);
-    }
+    state[12] = state[13] = state[14] = Ops::byte(0);
+    state[15] = Ops::load_lanes(counters);
     prefix_rounds(ops, keys, state, [&](unsigned i) { return planes[i]; });
     MKV_UNROLL
     for (unsigned i = 0; i < 16; ++i)

@@ -107,9 +107,11 @@ using WideKeysFunction = void (*)(const Block* keys, WideKey* wide) noexcept;
 using WideCtrFunction = void (*)(const WideKey* wide, const Block& prefix, std::uint32_t counter,
                                  Byte* out, const Byte* in) noexcept;
 // Writes width keystream blocks: block i is E(nonce_i || counters[i]), where
-// prefixes[i] is the engine's prefix of nonce_i.
-using LanesFunction = void (*)(const WideKey* wide, const Block* prefixes,
-                               const std::uint32_t* counters, Byte* out) noexcept;
+// prefixes[i] is the engine's prefix of nonce_i. Packets that share lane
+// batches have at most 2 * max_batch_width blocks, so each counter is one
+// byte; counters is aligned to 64 bytes.
+using LanesFunction = void (*)(const WideKey* wide, const Block* prefixes, const Byte* counters,
+                               Byte* out) noexcept;
 
 // The per-packet context of the wide batches.
 struct WideContext {

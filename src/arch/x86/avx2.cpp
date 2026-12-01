@@ -348,8 +348,8 @@ void avx2_wide_ctr32(const std::uint32_t* wide, const Block& prefix, std::uint32
     prefix_ctr(Avx2Prefix<4>(), wide, prefix, counter, out, in);
 }
 
-void avx2_lanes_ctr32(const std::uint32_t* wide, const Block* prefixes,
-                      const std::uint32_t* counters, Byte* out) noexcept {
+void avx2_lanes_ctr32(const std::uint32_t* wide, const Block* prefixes, const Byte* counters,
+                      Byte* out) noexcept {
     lanes_ctr(Avx2Prefix<4>(), wide, prefixes, counters, out);
 }
 
@@ -363,8 +363,8 @@ void skylake_wide_ctr32(const std::uint32_t* wide, const Block& prefix, std::uin
     prefix_ctr(Avx2Prefix<2>(), wide, prefix, counter, out, in);
 }
 
-void skylake_lanes_ctr32(const std::uint32_t* wide, const Block* prefixes,
-                         const std::uint32_t* counters, Byte* out) noexcept {
+void skylake_lanes_ctr32(const std::uint32_t* wide, const Block* prefixes, const Byte* counters,
+                         Byte* out) noexcept {
     lanes_ctr(Avx2Prefix<2>(), wide, prefixes, counters, out);
 }
 
