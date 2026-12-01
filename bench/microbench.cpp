@@ -2,7 +2,7 @@
 // Microbenchmarks of single operations with nanobench: key setup, seal, open
 // and rejection per packet size, seal_many and open_many per packet, GMAC,
 // raw CTR and ECB over the same cipher per message size, and XTS per
-// 512- and 4,096-byte sector. On
+// 512- and 4,096-byte sector and per request of consecutive sectors. On
 // Linux, nanobench also reports cycles and instructions per operation where
 // perf events are allowed. --json FILE writes the results for
 // bench/compare_micro.py, which compares two builds.
@@ -37,6 +37,14 @@ constexpr std::size_t many_sizes[] = {16, 64};
 // XTS data units: the 512-byte and 4,096-byte sectors that disk encryption
 // such as dm-crypt encrypts one unit at a time.
 constexpr std::size_t sector_sizes[] = {512, 4096};
+
+// Disk requests of consecutive sectors: a random 4 KiB access with 512-byte
+// sectors, and a 128 KiB sequential access with 4,096-byte sectors.
+struct Request {
+    std::size_t sectors, sector_size;
+};
+
+constexpr Request requests[] = {{8, 512}, {32, 4096}};
 constexpr unsigned many_packets = 64;
 
 template <class Backend>
@@ -143,6 +151,34 @@ void run_xts(nb::Bench& bench, const Gcm& gcm, std::size_t size) {
     });
 }
 
+// A request of consecutive sectors, one call per sector.
+void run_xts_request(nb::Bench& bench, const Gcm& gcm, Request request) {
+    const auto size = request.sectors * request.sector_size;
+    std::vector<Byte> input(size, 7), output(size);
+    raw::Xts::Key key;
+    for (unsigned i = 0; i < key.size(); ++i)
+        key[i] = static_cast<Byte>(i + 1);
+    const auto xts = *raw::Xts::create(key, gcm.cipher());
+    const auto name = [&](const char* operation) {
+        return std::string(operation) + " " + std::to_string(request.sectors) + "x" +
+               std::to_string(request.sector_size) + " B";
+    };
+    std::uint64_t first = 0;
+    use_unit(bench, "request", 1);
+    for (bool decrypt : {false, true})
+        bench.run(name(decrypt ? "xts decrypt" : "xts encrypt"), [&] {
+            first += request.sectors;
+            for (std::size_t s = 0; s < request.sectors; ++s) {
+                const auto at = s * request.sector_size;
+                const auto from = std::span(input).subspan(at, request.sector_size);
+                const auto to = std::span(output).subspan(at, request.sector_size);
+                const auto tweak = raw::Xts::data_unit_tweak(first + s);
+                nb::doNotOptimizeAway(decrypt ? xts.decrypt(tweak, from, to)
+                                              : xts.encrypt(tweak, from, to));
+            }
+        });
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -197,6 +233,8 @@ int main(int argc, char** argv) {
         run_other_modes(bench, key, gcm, size);
     for (auto size : sector_sizes)
         run_xts(bench, gcm, size);
+    for (auto request : requests)
+        run_xts_request(bench, gcm, request);
     if (json) {
         auto results = earlier_results;
         results.insert(results.end(), bench.results().begin(), bench.results().end());
