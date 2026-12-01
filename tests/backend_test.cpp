@@ -31,8 +31,9 @@ TEST(Backend, AutomaticResolvesToAvailableImplementations) {
     EXPECT_TRUE(backend::available(gcm.ghash()));
 }
 
-TEST(Backend, AutomaticGhashUsesMultiplicationsOnlyInWebAssembly) {
-#ifdef __wasm__
+TEST(Backend, AutomaticPortableGhashUsesMultiplicationsOnlyOnKnownTargets) {
+#if defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64) ||         \
+    defined(__wasm__)
     constexpr auto portable = Ghash::portable_mul;
 #else
     constexpr auto portable = Ghash::portable;

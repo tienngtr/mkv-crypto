@@ -56,7 +56,7 @@ block layout needs its own kernel entry points in each architecture.
 | Implementation | Minimum hardware | Details |
 |---|---|---|
 | `Cipher::portable`, `Ghash::portable` | Any target | Bitsliced GF(16) S-box arithmetic on 32-bit words, with a two-block CTR batch on 64-bit words and a four-block batch that keeps 64 bytes in byte planes for every round, and two-limb bit-serial GHASH |
-| `Ghash::portable_mul` | Any target; automatic in WebAssembly builds | GHASH with 64-bit integer multiplications on operands split into every fourth bit (after BearSSL's `ghash_ctmul64`): six multiplications of 16 products per block, bit reversal for the high halves, and one reduction per four blocks with H^1..H^4 in the key. Native builds never choose it automatically, because it is constant-time only where MUL takes the same time for every operand |
+| `Ghash::portable_mul` | Any target; automatic without carryless multiplication on x86-64, AArch64 and WebAssembly | GHASH with 64-bit integer multiplications on operands split into every fourth bit (after BearSSL's `ghash_ctmul64`): six multiplications of 16 products per block, bit reversal for the high halves, and one reduction per four blocks with H^1..H^4 in the key. Other targets never choose it automatically, because it is constant-time only where MUL takes the same time for every operand |
 | `Cipher::x86_ssse3` | SSSE3 | Single-block and 16-block cached CTR kernels with register shuffles |
 | `Cipher::x86_avx2` | SSSE3, AVX2, OS support for YMM state | 32-block cached CTR kernel, with 4- and 6-block kernels for short runs and SSSE3 single blocks for tails |
 | `Cipher::x86_gfni` | SSSE3, AVX2, GFNI, OS support for YMM state | 32-block cached CTR using GFNI for the S-box and the LFSR step |
@@ -159,12 +159,18 @@ select bytes within registers and never address tables in memory. GHASH
 uses fixed-work masks or carryless multiplication. Tag verification checks
 all 16 bytes before branching on authentication success.
 `Ghash::portable_mul` assumes that 64-bit integer multiplication takes the
-same time for all operands. That holds on mainstream x86-64 and AArch64 cores
-and on RISC-V cores with Zkt, but not on every core, so native builds use it
-only when the caller selects it. WebAssembly builds choose it automatically:
-engines compile `i64.mul` to the host's multiplication instruction, and
-browsers and Node.js run mainly on x86-64 and AArch64 cores. Callers that
-target engines on other hosts select `Ghash::portable`.
+same time for all operands. That holds on x86-64 and AArch64 cores, where
+Intel's DOIT and Arm's DIT lists include it with the addition, XOR and
+register table lookups that the other paths rely on. It also holds on
+RISC-V cores with Zkt, but not on every core. Builds for x86-64 and AArch64
+therefore use it automatically when the CPU has no carryless
+multiplication: x86-64 without PCLMULQDQ, AArch64 without PMULL (such as
+the Cortex-A72 of a Raspberry Pi 4), MSVC builds for ARM64, and
+portable-only builds. WebAssembly builds use it too: engines compile
+`i64.mul` to the host's multiplication instruction, and browsers and
+Node.js run mainly on x86-64 and AArch64 cores. Other targets use it only
+when the caller selects it, and callers that target engines on other hosts
+select `Ghash::portable`.
 The WebAssembly swizzle compiles to PSHUFB on x86-64 and TBL on AArch64, so
 its secret indices select bytes within registers there too. The portable
 cipher uses only AND, OR, XOR, subtraction and shifts or rotations by

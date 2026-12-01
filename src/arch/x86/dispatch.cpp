@@ -294,7 +294,7 @@ Cipher best_cipher() noexcept {
 Ghash best_ghash() noexcept {
     return supported(Ghash::x86_vpclmul)  ? Ghash::x86_vpclmul
            : supported(Ghash::x86_pclmul) ? Ghash::x86_pclmul
-                                          : Ghash::portable;
+                                          : fallback_ghash;
 }
 
 void setup_cipher(Cipher id, const Key256& key, CipherState& cipher) noexcept {

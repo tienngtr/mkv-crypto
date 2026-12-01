@@ -73,9 +73,9 @@ iostreams in test code.
 Use separate build directories for the portable-only and fast-reject
 variants tested in CI. The portable-only build leaves out the
 architecture-specific code, as on other architectures. Automatic dispatch
-selects the portable cipher and GHASH (`portable-mul` in WebAssembly
-builds), and `mkv::backend::available` reports the other implementations as
-unavailable.
+selects the portable cipher and GHASH (`portable-mul` on x86-64, AArch64
+and WebAssembly), and `mkv::backend::available` reports the other
+implementations as unavailable.
 
 ```sh
 cmake -S . -B build-portable -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \

@@ -144,7 +144,7 @@ bool supported(Ghash ghash) noexcept { return ghash == Ghash::arm64_pmull && has
 Cipher best_cipher() noexcept { return has_sha3() ? Cipher::arm64_neon_sha3 : Cipher::arm64_neon; }
 
 Ghash best_ghash() noexcept {
-    return supported(Ghash::arm64_pmull) ? Ghash::arm64_pmull : Ghash::portable;
+    return supported(Ghash::arm64_pmull) ? Ghash::arm64_pmull : fallback_ghash;
 }
 
 void setup_cipher(Cipher id, const Key256& key, CipherState& cipher) noexcept {
