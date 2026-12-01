@@ -62,6 +62,24 @@ class Xts {
     [[nodiscard]] bool encrypt_in_place(const Tweak& tweak, std::span<Byte> data) const noexcept;
     [[nodiscard]] bool decrypt_in_place(const Tweak& tweak, std::span<Byte> data) const noexcept;
 
+    // Encrypts or decrypts consecutive data units of unit_size bytes, such
+    // as the sectors of one disk request, numbered first_unit,
+    // first_unit + 1, ... with the tweaks of data_unit_tweak: the same as
+    // one call per unit, but faster for short units, since the units'
+    // tweaks are encrypted together and batches run across units. in and
+    // out must have the same size, a whole number of units, and be the same
+    // buffer or disjoint; unit_size must be from min_data_unit to
+    // max_data_unit, and the unit numbers must not pass 2^64 - 1. Returns
+    // false without writing otherwise.
+    [[nodiscard]] bool encrypt_units(std::uint64_t first_unit, std::size_t unit_size,
+                                     std::span<const Byte> in, std::span<Byte> out) const noexcept;
+    [[nodiscard]] bool decrypt_units(std::uint64_t first_unit, std::size_t unit_size,
+                                     std::span<const Byte> in, std::span<Byte> out) const noexcept;
+    [[nodiscard]] bool encrypt_units_in_place(std::uint64_t first_unit, std::size_t unit_size,
+                                              std::span<Byte> data) const noexcept;
+    [[nodiscard]] bool decrypt_units_in_place(std::uint64_t first_unit, std::size_t unit_size,
+                                              std::span<Byte> data) const noexcept;
+
     // The implementation in use. See <mkv/backend.hpp>.
     [[nodiscard]] backend::Cipher cipher() const noexcept;
 

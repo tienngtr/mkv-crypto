@@ -171,19 +171,20 @@ inline std::optional<detail::CipherState> aes_cipher(std::span<const Byte> key, 
 
 template <unsigned Rounds>
 void aes_inverse_blocks(const Block*, const Block* keys, const Byte* in, Byte* out,
-                        std::size_t count, Block* tweak) noexcept {
+                        std::size_t count, const detail::UnitTweaks* tweaks) noexcept {
     aes::Schedule schedule;
     schedule.rounds = Rounds;
     std::copy_n(keys, Rounds + 1, schedule.keys.begin());
     for (std::size_t i = 0; i < count; ++i) {
         Block block;
         std::copy_n(in + 16 * i, 16, block.begin());
-        if (tweak)
-            block = detail::xor_block(block, *tweak);
+        if (tweaks)
+            block = detail::xor_block(block, detail::unit_tweak(*tweaks, i));
         block = aes::decrypt(schedule, block);
-        if (tweak) {
-            block = detail::xor_block(block, *tweak);
-            detail::double_tweak(*tweak);
+        if (tweaks) {
+            auto& tweak = detail::unit_tweak(*tweaks, i);
+            block = detail::xor_block(block, tweak);
+            detail::double_tweak(tweak);
         }
         std::copy_n(block.begin(), 16, out + 16 * i);
     }

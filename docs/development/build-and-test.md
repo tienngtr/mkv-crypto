@@ -56,7 +56,7 @@ build/mkv_tests --gtest_filter='Gcm.*'
 | `tests/gcm_test.cpp` | MKV-128-GCM fixtures, rejection, argument checks and agreement with the portable implementation |
 | `tests/ctr_test.cpp` | The CTR code with AES engines against NIST SP 800-38A, and `mkv::raw::Ctr`: GCM fixtures, start counters across byte carries and up to 2^32 - 1, rejection and agreement with the portable implementation |
 | `tests/gmac_test.cpp` | MKV-128-GMAC agreement with GCM, verification and implementation selection |
-| `tests/xts_test.cpp` | The XTS code with AES engines against IEEE 1619 vectors, including ciphertext stealing, and `mkv::raw::Xts`: XTS built from ECB of each key half for every size from 16 to 80 bytes and longer units, in place, equal key halves, rejection and implementation selection |
+| `tests/xts_test.cpp` | The XTS code with AES engines against IEEE 1619 vectors, including ciphertext stealing, and `mkv::raw::Xts`: XTS built from ECB of each key half for every size from 16 to 80 bytes and longer units, several units per call against one call per unit, in place, equal key halves, rejection and implementation selection |
 | `tests/ecb_test.cpp` | The block batches and inverse cipher with AES engines against NIST SP 800-38A, and `mkv::raw::Ecb`: TCVN vector, every block count up to 70 against single blocks, rejection and implementation selection |
 | `tests/backend_test.cpp` | Implementation lists, availability and selection |
 | `tests/arch/<arch>_test.cpp` | Architecture kernels, compiled only for that architecture |
@@ -173,7 +173,9 @@ must be rejected without writing; portable ECB of GCM's first counter
 blocks must give GCM's keystream. XTS of the message, with a second key
 half derived from the key and nonce, must match XTS built from portable
 ECB and decrypt back; messages under a block and equal key halves must be
-rejected. The input chooses the key,
+rejected, and so must `encrypt_units` against one call per unit, with unit
+sizes and first unit numbers near 2^64 chosen by the input. The input
+chooses the key,
 nonce, AAD, message length up to 4,200 bytes and buffer alignment, so SIMD
 batch and tail sizes are reached early. Building it requires Clang, and it also instruments the
 library with AddressSanitizer and UndefinedBehaviorSanitizer.

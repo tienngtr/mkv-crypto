@@ -23,66 +23,109 @@ namespace {
 template <bool Encrypt>
 void run(const BlockCipherState& data, Block& tweak, const Byte* in, Byte* out,
          std::size_t blocks) noexcept {
+    const UnitTweaks tweaks{&tweak, blocks ? blocks : 1};
     if constexpr (Encrypt)
-        encrypt_blocks(data, in, out, blocks, &tweak);
+        encrypt_blocks(data, in, out, blocks, &tweaks);
     else
-        decrypt_blocks(data, in, out, blocks, &tweak);
+        decrypt_blocks(data, in, out, blocks, &tweaks);
+}
+
+// One data unit with its encrypted tweak t. Without a partial last block,
+// every block takes the next tweak. With one of r bytes, encryption turns
+// the last whole block P[m-1] into CC, whose first r bytes become the
+// partial ciphertext C[m]; P[m] padded with the rest of CC then encrypts
+// with the next tweak to C[m-1]. Decryption reverses that: C[m-1] decrypts
+// with the later tweak to PP, whose first r bytes are P[m], and C[m] padded
+// with the rest of PP decrypts with the earlier tweak to P[m-1].
+template <bool Encrypt>
+void unit(const BlockCipherState& data, Block t, std::span<const Byte> in,
+          std::span<Byte> out) noexcept {
+    const auto whole = in.size() / 16, partial = in.size() % 16;
+    if (!partial) {
+        run<Encrypt>(data, t, in.data(), out.data(), whole);
+        secure_zero(&t, sizeof(t));
+        return;
+    }
+    const auto last = 16 * (whole - 1);
+    run<Encrypt>(data, t, in.data(), out.data(), whole - 1);
+    auto later = t;
+    double_tweak(later);
+    Block first_pass, second_input;
+    std::copy_n(in.data() + last + 16, partial, second_input.begin());
+    run<Encrypt>(data, Encrypt ? t : later, in.data() + last, first_pass.data(), 1);
+    std::copy(first_pass.begin() + partial, first_pass.end(), second_input.begin() + partial);
+    std::copy_n(first_pass.begin(), partial, out.data() + last + 16);
+    run<Encrypt>(data, Encrypt ? later : t, second_input.data(), out.data() + last, 1);
+    secure_zero(&t, sizeof(t));
+    secure_zero(&later, sizeof(later));
+    secure_zero(&first_pass, sizeof(first_pass));
+    secure_zero(&second_input, sizeof(second_input));
+}
+
+// Up to this many data units share one call of the tweak cipher's batch
+// and of the data cipher's batches.
+constexpr std::size_t units_per_call = 64;
+
+template <bool Encrypt>
+void units(const BlockCipherState& data, const CipherState& tweak_cipher,
+           BlocksFunction tweak_blocks, std::uint64_t first_unit, std::size_t unit_size,
+           std::span<const Byte> in, std::span<Byte> out) noexcept {
+    Block tweaks[units_per_call];
+    const auto count = in.size() / unit_size;
+    for (std::size_t done = 0; done < count;) {
+        const auto n = std::min(units_per_call, count - done);
+        for (std::size_t k = 0; k < n; ++k) {
+            tweaks[k] = Block{};
+            const auto number = first_unit + done + k;
+            for (unsigned i = 0; i < 8; ++i)
+                tweaks[k][i] = static_cast<Byte>(number >> (8 * i));
+        }
+        if (tweak_blocks)
+            tweak_blocks(tweak_cipher.keys.data(), tweaks[0].data(), tweaks[0].data(), n, nullptr);
+        else
+            for (std::size_t k = 0; k < n; ++k)
+                tweaks[k] = tweak_cipher.engine.block(tweak_cipher.keys.data(), tweaks[k]);
+        const auto from = in.subspan(done * unit_size, n * unit_size);
+        const auto to = out.subspan(done * unit_size, n * unit_size);
+        if (unit_size % 16 == 0) {
+            // The batches run across unit boundaries.
+            const UnitTweaks unit_tweaks{tweaks, unit_size / 16};
+            if constexpr (Encrypt)
+                encrypt_blocks(data, from.data(), to.data(), from.size() / 16, &unit_tweaks);
+            else
+                decrypt_blocks(data, from.data(), to.data(), from.size() / 16, &unit_tweaks);
+        } else {
+            for (std::size_t k = 0; k < n; ++k)
+                unit<Encrypt>(data, tweaks[k], from.subspan(k * unit_size, unit_size),
+                              to.subspan(k * unit_size, unit_size));
+        }
+        done += n;
+    }
+    secure_zero(tweaks, sizeof(tweaks));
 }
 
 } // namespace
 
-// Without a partial last block, every block takes the next tweak. With one
-// of r bytes, the last whole block P[m-1] encrypts to CC, whose first r
-// bytes become the partial ciphertext C[m]; P[m] padded with the rest of CC
-// then encrypts with the next tweak to C[m-1].
 void xts_encrypt(const BlockCipherState& data, const CipherState& tweak_cipher, const Block& tweak,
                  std::span<const Byte> in, std::span<Byte> out) noexcept {
-    auto t = tweak_cipher.engine.block(tweak_cipher.keys.data(), tweak);
-    const auto whole = in.size() / 16, partial = in.size() % 16;
-    if (!partial) {
-        run<true>(data, t, in.data(), out.data(), whole);
-        secure_zero(&t, sizeof(t));
-        return;
-    }
-    const auto last = 16 * (whole - 1);
-    run<true>(data, t, in.data(), out.data(), whole - 1);
-    Block cc, pp;
-    run<true>(data, t, in.data() + last, cc.data(), 1);
-    std::copy_n(in.data() + last + 16, partial, pp.begin());
-    std::copy(cc.begin() + partial, cc.end(), pp.begin() + partial);
-    std::copy_n(cc.begin(), partial, out.data() + last + 16);
-    run<true>(data, t, pp.data(), out.data() + last, 1);
-    secure_zero(&t, sizeof(t));
-    secure_zero(&cc, sizeof(cc));
-    secure_zero(&pp, sizeof(pp));
+    unit<true>(data, tweak_cipher.engine.block(tweak_cipher.keys.data(), tweak), in, out);
 }
 
-// The reverse: C[m-1] decrypts with the tweak after the one it would
-// otherwise take, to PP, whose first r bytes are P[m]; C[m] padded with the
-// rest of PP decrypts with the earlier tweak to P[m-1].
 void xts_decrypt(const BlockCipherState& data, const CipherState& tweak_cipher, const Block& tweak,
                  std::span<const Byte> in, std::span<Byte> out) noexcept {
-    auto t = tweak_cipher.engine.block(tweak_cipher.keys.data(), tweak);
-    const auto whole = in.size() / 16, partial = in.size() % 16;
-    if (!partial) {
-        run<false>(data, t, in.data(), out.data(), whole);
-        secure_zero(&t, sizeof(t));
-        return;
-    }
-    const auto last = 16 * (whole - 1);
-    run<false>(data, t, in.data(), out.data(), whole - 1);
-    auto later = t;
-    double_tweak(later);
-    Block cc, pp;
-    std::copy_n(in.data() + last + 16, partial, cc.begin());
-    run<false>(data, later, in.data() + last, pp.data(), 1);
-    std::copy(pp.begin() + partial, pp.end(), cc.begin() + partial);
-    std::copy_n(pp.begin(), partial, out.data() + last + 16);
-    run<false>(data, t, cc.data(), out.data() + last, 1);
-    secure_zero(&t, sizeof(t));
-    secure_zero(&later, sizeof(later));
-    secure_zero(&cc, sizeof(cc));
-    secure_zero(&pp, sizeof(pp));
+    unit<false>(data, tweak_cipher.engine.block(tweak_cipher.keys.data(), tweak), in, out);
+}
+
+void xts_encrypt_units(const BlockCipherState& data, const CipherState& tweak_cipher,
+                       BlocksFunction tweak_blocks, std::uint64_t first_unit, std::size_t unit_size,
+                       std::span<const Byte> in, std::span<Byte> out) noexcept {
+    units<true>(data, tweak_cipher, tweak_blocks, first_unit, unit_size, in, out);
+}
+
+void xts_decrypt_units(const BlockCipherState& data, const CipherState& tweak_cipher,
+                       BlocksFunction tweak_blocks, std::uint64_t first_unit, std::size_t unit_size,
+                       std::span<const Byte> in, std::span<Byte> out) noexcept {
+    units<false>(data, tweak_cipher, tweak_blocks, first_unit, unit_size, in, out);
 }
 
 } // namespace detail
@@ -95,12 +138,22 @@ using detail::state_of;
 struct XtsState {
     detail::BlockCipherState data;
     detail::CipherState tweak;
+    detail::BlocksFunction tweak_blocks;
     backend::Cipher cipher_backend;
 };
 
 bool valid(std::span<const Byte> in, std::span<const Byte> out) noexcept {
     return out.size() == in.size() && detail::xts_size_valid(in.size()) &&
            detail::same_or_disjoint(in, out);
+}
+
+bool valid_units(std::uint64_t first_unit, std::size_t unit_size, std::span<const Byte> in,
+                 std::span<const Byte> out) noexcept {
+    if (out.size() != in.size() || !detail::xts_size_valid(unit_size) ||
+        in.size() % unit_size != 0 || !detail::same_or_disjoint(in, out))
+        return false;
+    const std::uint64_t units = in.size() / unit_size;
+    return units == 0 || units - 1 <= ~std::uint64_t{0} - first_unit;
 }
 
 } // namespace
@@ -123,6 +176,7 @@ std::optional<Xts> Xts::create(const Key& key, backend::Cipher cipher) noexcept 
     state.cipher_backend = *chosen;
     detail::setup_block_cipher(*chosen, data_key, state.data);
     detail::setup_cipher(*chosen, tweak_key, state.tweak);
+    state.tweak_blocks = detail::block_batch_function(*chosen);
     detail::secure_zero(data_key.data(), data_key.size());
     detail::secure_zero(tweak_key.data(), tweak_key.size());
     return xts;
@@ -163,6 +217,36 @@ bool Xts::decrypt(const Tweak& tweak, std::span<const Byte> in,
     const auto& state = state_of<XtsState>(storage_);
     detail::xts_decrypt(state.data, state.tweak, tweak, in, out);
     return true;
+}
+
+bool Xts::encrypt_units(std::uint64_t first_unit, std::size_t unit_size, std::span<const Byte> in,
+                        std::span<Byte> out) const noexcept {
+    if (!valid_units(first_unit, unit_size, in, out))
+        return false;
+    const auto& state = state_of<XtsState>(storage_);
+    detail::xts_encrypt_units(state.data, state.tweak, state.tweak_blocks, first_unit, unit_size,
+                              in, out);
+    return true;
+}
+
+bool Xts::decrypt_units(std::uint64_t first_unit, std::size_t unit_size, std::span<const Byte> in,
+                        std::span<Byte> out) const noexcept {
+    if (!valid_units(first_unit, unit_size, in, out))
+        return false;
+    const auto& state = state_of<XtsState>(storage_);
+    detail::xts_decrypt_units(state.data, state.tweak, state.tweak_blocks, first_unit, unit_size,
+                              in, out);
+    return true;
+}
+
+bool Xts::encrypt_units_in_place(std::uint64_t first_unit, std::size_t unit_size,
+                                 std::span<Byte> data) const noexcept {
+    return encrypt_units(first_unit, unit_size, data, data);
+}
+
+bool Xts::decrypt_units_in_place(std::uint64_t first_unit, std::size_t unit_size,
+                                 std::span<Byte> data) const noexcept {
+    return decrypt_units(first_unit, unit_size, data, data);
 }
 
 bool Xts::encrypt_in_place(const Tweak& tweak, std::span<Byte> data) const noexcept {

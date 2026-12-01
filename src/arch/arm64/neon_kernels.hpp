@@ -472,7 +472,7 @@ void neon_wide_ctr16(const std::uint32_t* wide, const Block& prefix, std::uint32
 constexpr unsigned neon_min_tail = 5;
 
 void neon_blocks16(const Block* keys, const Byte* in, Byte* out, std::size_t count,
-                   Block* tweak) noexcept {
+                   const UnitTweaks* tweak) noexcept {
     blocks_in_planes<Neon, neon_min_tail, neon_block>(keys, in, out, count, tweak);
 }
 
@@ -480,7 +480,7 @@ void neon_blocks16(const Block* keys, const Byte* in, Byte* out, std::size_t cou
 // took 3,540 cycles against 780 per single block, and with EOR3 3,200 to
 // 3,330 on the Cortex-X925, X4 and A720 against about 700.
 void neon_inverse_blocks16(const Block* keys, const Block*, const Byte* in, Byte* out,
-                           std::size_t count, Block* tweak) noexcept {
+                           std::size_t count, const UnitTweaks* tweak) noexcept {
     inverse_blocks_in_planes<NeonInverse, neon_min_tail, neon_inverse_block>(keys, in, out, count,
                                                                              tweak);
 }

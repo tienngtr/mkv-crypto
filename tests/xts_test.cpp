@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <string>
 
 namespace mkv::test {
 namespace {
@@ -280,6 +281,88 @@ TEST(Xts, InPlaceMatchesSeparateBuffers) {
     });
 }
 
+bool untouched(std::span<const Byte> bytes) {
+    return std::ranges::all_of(bytes, [](Byte x) { return x == 0xa5; });
+}
+
+// Unit sizes from one block to 4,096 bytes, with partial blocks, and runs
+// that cross the 64 units encrypted per call, against one call per unit.
+TEST(Xts, UnitsMatchOneCallPerUnit) {
+    const auto key = test_key();
+    static std::array<Byte, 36864> data, expected, got, back;
+    for (unsigned i = 0; i < data.size(); ++i)
+        data[i] = static_cast<Byte>(31 * i + (i >> 9));
+
+    struct Case {
+        std::size_t unit_size, units;
+    };
+
+    constexpr Case cases[] = {{16, 70},  {17, 70},  {48, 65},  {512, 3}, {512, 64},
+                              {512, 70}, {1000, 9}, {4096, 1}, {4096, 9}};
+    const auto count = for_each_cipher(key, [&](Cipher cipher, const Xts& xts) {
+        for (const auto& c : cases)
+            for (std::uint64_t first : {std::uint64_t{0}, ~std::uint64_t{0} - (c.units - 1)}) {
+                const auto size = c.unit_size * c.units;
+                const auto in = std::span(data).first(size);
+                for (std::size_t k = 0; k < c.units; ++k)
+                    ASSERT_TRUE(xts.encrypt(
+                        Xts::data_unit_tweak(first + k), in.subspan(k * c.unit_size, c.unit_size),
+                        std::span(expected).subspan(k * c.unit_size, c.unit_size)));
+                const auto label = [&] {
+                    return std::string(backend::name(cipher)) + ", " + std::to_string(c.units) +
+                           " units of " + std::to_string(c.unit_size) + " from " +
+                           std::to_string(first);
+                };
+                ASSERT_TRUE(xts.encrypt_units(first, c.unit_size, in, std::span(got).first(size)))
+                    << label();
+                EXPECT_TRUE(std::equal(got.begin(), got.begin() + size, expected.begin()))
+                    << label() << ": encryption";
+                ASSERT_TRUE(xts.decrypt_units(first, c.unit_size, std::span(expected).first(size),
+                                              std::span(back).first(size)));
+                EXPECT_TRUE(std::equal(back.begin(), back.begin() + size, in.begin()))
+                    << label() << ": decryption";
+                std::copy(in.begin(), in.end(), back.begin());
+                ASSERT_TRUE(
+                    xts.encrypt_units_in_place(first, c.unit_size, std::span(back).first(size)));
+                EXPECT_TRUE(std::equal(back.begin(), back.begin() + size, expected.begin()))
+                    << label() << ": encryption in place";
+                ASSERT_TRUE(
+                    xts.decrypt_units_in_place(first, c.unit_size, std::span(back).first(size)));
+                EXPECT_TRUE(std::equal(back.begin(), back.begin() + size, in.begin()))
+                    << label() << ": decryption in place";
+            }
+    });
+    EXPECT_GT(count, 0u);
+}
+
+TEST(Xts, UnitsRejectBadArguments) {
+    const auto xts = Xts::create(test_key());
+    ASSERT_TRUE(xts.has_value());
+    const Data data;
+    const auto in = std::span(data.bytes);
+    std::array<Byte, 1024> out;
+    out.fill(0xa5);
+    const auto last = ~std::uint64_t{0};
+    EXPECT_FALSE(xts->encrypt_units(0, 512, in.first(1000), std::span(out).first(1000)))
+        << "partial unit";
+    EXPECT_FALSE(xts->encrypt_units(0, 15, in.first(30), std::span(out).first(30)))
+        << "units under a block";
+    EXPECT_FALSE(xts->encrypt_units(0, 0, {}, {})) << "unit size 0";
+    EXPECT_FALSE(xts->encrypt_units(0, Xts::max_data_unit + 16, {}, {})) << "units too long";
+    EXPECT_FALSE(xts->encrypt_units(0, 512, in.first(512), std::span(out).first(1024)))
+        << "longer output";
+    EXPECT_FALSE(xts->decrypt_units(last, 512, in.first(1024), std::span(out).first(1024)))
+        << "unit numbers past 2^64 - 1";
+    EXPECT_TRUE(untouched(out)) << "rejected call wrote output";
+    EXPECT_FALSE(
+        xts->encrypt_units(0, 32, std::span(out).first(64), std::span(out).subspan(16, 64)))
+        << "partially overlapping buffers";
+    EXPECT_TRUE(untouched(out)) << "rejected call wrote output";
+    EXPECT_TRUE(xts->encrypt_units(last, 512, in.first(512), std::span(out).first(512)))
+        << "the last unit number";
+    EXPECT_TRUE(xts->encrypt_units(last, 512, {}, {})) << "no units";
+}
+
 TEST(Xts, TweakAndKeyHalvesChangeTheCiphertext) {
     const auto key = test_key();
     const Data data;
@@ -305,10 +388,6 @@ TEST(Xts, DataUnitTweakIsLittleEndian) {
     EXPECT_EQ(tweak, hex_array<16>(tweak_123456789a));
     EXPECT_EQ(Xts::data_unit_tweak(0xffffffffffffffff),
               hex_array<16>("ffffffffffffffff0000000000000000"));
-}
-
-bool untouched(std::span<const Byte> bytes) {
-    return std::ranges::all_of(bytes, [](Byte x) { return x == 0xa5; });
 }
 
 TEST(Xts, RejectsShortDataUnitsAndBadBuffers) {

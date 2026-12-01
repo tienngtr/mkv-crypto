@@ -153,6 +153,11 @@ if (!xts || !xts->encrypt_in_place(mkv::raw::Xts::data_unit_tweak(sector), data)
     fail();
 ```
 
+For a request of consecutive sectors, `encrypt_units(first_sector,
+sector_size, in, out)` does the same as one call per sector, numbered from
+`first_sector`, and is faster for short sectors: it encrypts the sectors'
+tweaks together and runs the cipher's batches across sector boundaries.
+
 To select a specific implementation, for example in tests and benchmarks,
 include `<mkv/backend.hpp>` and call the mode's `create`, such as
 `mkv::Gcm::create(key, cipher, ghash)`. It returns `std::nullopt` when the

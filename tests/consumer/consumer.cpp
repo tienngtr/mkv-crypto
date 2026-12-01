@@ -15,7 +15,9 @@ bool xts_round_trip(std::span<mkv::Byte> buffer) {
     key[32] = 1;
     const auto xts = mkv::raw::Xts::create(key);
     const auto tweak = mkv::raw::Xts::data_unit_tweak(3);
-    return xts && xts->encrypt_in_place(tweak, buffer) && xts->decrypt_in_place(tweak, buffer);
+    return xts && xts->encrypt_in_place(tweak, buffer) && xts->decrypt_in_place(tweak, buffer) &&
+           xts->encrypt_units_in_place(7, 16, buffer.first(544)) &&
+           xts->decrypt_units_in_place(7, 16, buffer.first(544));
 }
 
 } // namespace

@@ -364,19 +364,19 @@ void skylake_prefix_ctr32(const Block* keys, const Iv96&, const Block& prefix,
 // single block, and on the P-cores of a Core i9-14900 537 ns against 105.
 // Skylake-derived cores pad from six (see skylake_inverse_blocks32).
 void avx2_blocks32(const Block* keys, const Byte* in, Byte* out, std::size_t count,
-                   Block* tweak) noexcept {
+                   const UnitTweaks* tweak) noexcept {
     blocks_in_planes<Avx2Prefix<4>, 5, ssse3_block>(keys, in, out, count, tweak);
 }
 
 void skylake_blocks32(const Block* keys, const Byte* in, Byte* out, std::size_t count,
-                      Block* tweak) noexcept {
+                      const UnitTweaks* tweak) noexcept {
     blocks_in_planes<Avx2Prefix<2>, 6, ssse3_block>(keys, in, out, count, tweak);
 }
 
 // Final runs of five blocks or more take a padded inverse batch: on Zen 3+,
 // it took 2,715 cycles against 2,966 for five SSSE3 single blocks.
 void avx2_inverse_blocks32(const Block* keys, const Block*, const Byte* in, Byte* out,
-                           std::size_t count, Block* tweak) noexcept {
+                           std::size_t count, const UnitTweaks* tweak) noexcept {
     inverse_blocks_in_planes<Avx2Inverse, 5, ssse3_inverse_block>(keys, in, out, count, tweak);
 }
 
@@ -384,7 +384,7 @@ void avx2_inverse_blocks32(const Block* keys, const Block*, const Byte* in, Byte
 // took 710 to 800 ns against 132 to 144 per single block, in both
 // directions.
 void skylake_inverse_blocks32(const Block* keys, const Block*, const Byte* in, Byte* out,
-                              std::size_t count, Block* tweak) noexcept {
+                              std::size_t count, const UnitTweaks* tweak) noexcept {
     inverse_blocks_in_planes<SkylakeInverse<2>, 6, ssse3_inverse_block>(keys, in, out, count,
                                                                         tweak);
 }

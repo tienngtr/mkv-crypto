@@ -30,6 +30,19 @@ void xts_encrypt(const BlockCipherState& data, const CipherState& tweak_cipher, 
 void xts_decrypt(const BlockCipherState& data, const CipherState& tweak_cipher, const Block& tweak,
                  std::span<const Byte> in, std::span<Byte> out) noexcept;
 
+// The same for consecutive data units of unit_size bytes, whose size
+// xts_size_valid accepts, numbered first_unit, first_unit + 1, ... in
+// IEEE 1619's little-endian tweak encoding without passing 2^64 - 1; in
+// holds a whole number of them. tweak_blocks, the tweak cipher's batch
+// function, encrypts the tweaks of many units at once if it is not null,
+// and the data cipher's batches run across unit boundaries.
+void xts_encrypt_units(const BlockCipherState& data, const CipherState& tweak_cipher,
+                       BlocksFunction tweak_blocks, std::uint64_t first_unit, std::size_t unit_size,
+                       std::span<const Byte> in, std::span<Byte> out) noexcept;
+void xts_decrypt_units(const BlockCipherState& data, const CipherState& tweak_cipher,
+                       BlocksFunction tweak_blocks, std::uint64_t first_unit, std::size_t unit_size,
+                       std::span<const Byte> in, std::span<Byte> out) noexcept;
+
 } // namespace mkv::detail
 
 #endif // INCLUDED_RAW_XTS_HPP_e8Lq3T

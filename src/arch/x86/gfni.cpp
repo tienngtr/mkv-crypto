@@ -148,13 +148,13 @@ void gfni_wide_ctr32(const std::uint32_t* wide, const Block& prefix, std::uint32
 // only from ten blocks (1,380 ns against 138); like the CTR plans, this
 // follows the faster cores.
 void gfni_blocks32(const Block* keys, const Byte* in, Byte* out, std::size_t count,
-                   Block* tweak) noexcept {
+                   const UnitTweaks* tweak) noexcept {
     blocks_in_planes<Gfni, 5, ssse3_block>(keys, in, out, count, tweak);
 }
 
 // Final runs pad from five blocks, as for encryption.
 void gfni_inverse_blocks32(const Block* keys, const Block*, const Byte* in, Byte* out,
-                           std::size_t count, Block* tweak) noexcept {
+                           std::size_t count, const UnitTweaks* tweak) noexcept {
     inverse_blocks_in_planes<GfniInverse, 5, ssse3_inverse_block>(keys, in, out, count, tweak);
 }
 

@@ -108,19 +108,21 @@ namespace {
 // with XTS tweaks if tweak is not null. Spreading the keys for the batch of
 // four costs about a block, which four blocks repay over two pairs.
 template <class Quad, class Pair, class Single>
-void portable_run(const Block* keys, const Byte* in, Byte* out, std::size_t count, Block* tweak,
-                  Quad quad, Pair pair, Single single) noexcept {
+void portable_run(const Block* keys, const Byte* in, Byte* out, std::size_t count,
+                  const UnitTweaks* unit_tweaks, Quad quad, Pair pair, Single single) noexcept {
     Block blocks[4], tweaks[4];
+    std::size_t position = 0;
     const auto load = [&](std::size_t n) {
         std::memcpy(blocks, in, 16 * n);
-        if (tweak) {
-            fill_tweaks(tweaks, n, *tweak);
+        if (unit_tweaks) {
+            fill_unit_tweaks(tweaks, n, *unit_tweaks, position);
+            position += n;
             for (std::size_t b = 0; b < n; ++b)
                 blocks[b] = xor_block(blocks[b], tweaks[b]);
         }
     };
     const auto store = [&](std::size_t n) {
-        if (tweak)
+        if (unit_tweaks)
             for (std::size_t b = 0; b < n; ++b)
                 blocks[b] = xor_block(blocks[b], tweaks[b]);
         std::memcpy(out, blocks, 16 * n);
@@ -155,13 +157,13 @@ void portable_run(const Block* keys, const Byte* in, Byte* out, std::size_t coun
 } // namespace
 
 void portable_blocks(const Block* keys, const Byte* in, Byte* out, std::size_t count,
-                     Block* tweak) noexcept {
-    portable_run(keys, in, out, count, tweak, portable_quad, portable_pair, portable_block);
+                     const UnitTweaks* tweaks) noexcept {
+    portable_run(keys, in, out, count, tweaks, portable_quad, portable_pair, portable_block);
 }
 
 void portable_inverse_blocks(const Block* keys, const Byte* in, Byte* out, std::size_t count,
-                             Block* tweak) noexcept {
-    portable_run(keys, in, out, count, tweak, portable_inverse_quad, portable_inverse_pair,
+                             const UnitTweaks* tweaks) noexcept {
+    portable_run(keys, in, out, count, tweaks, portable_inverse_quad, portable_inverse_pair,
                  portable_inverse_block);
 }
 
@@ -170,8 +172,8 @@ void setup_portable_inverse(const Key256& key, InverseCipherState& state) noexce
     expand(key, state.keys, portable_twice);
     portable_prepare(state.keys);
     state.blocks = [](const Block*, const Block* inverse_keys, const Byte* in, Byte* out,
-                      std::size_t count, Block* tweak) noexcept {
-        portable_inverse_blocks(inverse_keys, in, out, count, tweak);
+                      std::size_t count, const UnitTweaks* tweaks) noexcept {
+        portable_inverse_blocks(inverse_keys, in, out, count, tweaks);
     };
 }
 

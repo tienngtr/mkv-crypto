@@ -11,6 +11,10 @@
 // give GCM's keystream. XTS of the message, with a second key half derived
 // from the key and nonce, must match XTS built from portable ECB, decrypt
 // back, and be rejected for messages under a block or equal key halves.
+// The message split into units of an input-chosen size must encrypt with
+// one encrypt_units call as with one call per unit, from a first unit
+// number near 2^64 for odd forged bits, where calls that would pass
+// 2^64 - 1 must be rejected.
 //
 // Input layout: 32-byte key, 12-byte nonce, then bytes choosing the AAD
 // length, the message length (up to 4,200), the buffer alignment and the
@@ -271,6 +275,33 @@ void check_xts(const raw::Xts& xts, const Input& in, const raw::Xts::Tweak& twea
     require(std::ranges::equal(out, in.message));
 }
 
+void check_xts_units(const raw::Xts& xts, const Input& in) {
+    const std::size_t unit_size =
+        16 * (1 + in.nonce[0] % 40) + (in.nonce[1] & 1 ? in.nonce[2] % 16 : 0);
+    const auto units = in.message.size() / unit_size;
+    const auto data = in.message.first(units * unit_size);
+    std::uint64_t first = 0;
+    for (unsigned i = 0; i < 8; ++i)
+        first |= std::uint64_t{in.key[i]} << (8 * i);
+    if (in.forged_bit & 1)
+        first = ~std::uint64_t{0} - in.key[8] % 8;
+    const bool valid = units == 0 || units - 1 <= ~std::uint64_t{0} - first;
+    std::vector<Byte> out(data.size(), 0x5a);
+    require(xts.encrypt_units(first, unit_size, data, out) == valid);
+    if (!valid) {
+        require(std::all_of(out.begin(), out.end(), [](Byte x) { return x == 0x5a; }));
+        return;
+    }
+    std::vector<Byte> expected(data.size());
+    for (std::size_t k = 0; k < units; ++k)
+        require(xts.encrypt(raw::Xts::data_unit_tweak(first + k),
+                            data.subspan(k * unit_size, unit_size),
+                            std::span(expected).subspan(k * unit_size, unit_size)));
+    require(out == expected);
+    require(xts.decrypt_units_in_place(first, unit_size, out));
+    require(std::ranges::equal(out, data));
+}
+
 template <class Backend> bool available(std::span<const Backend> list, std::string_view wanted) {
     return std::ranges::any_of(list, [&](Backend candidate) {
         return backend::name(candidate) == wanted && backend::available(candidate);
@@ -389,8 +420,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                                       : std::vector<Byte>();
         check_xts(*raw::Xts::create(xts_key), in, tweak, xts_expected);
         for (auto cipher : backend::ciphers())
-            if (backend::available(cipher))
-                check_xts(*raw::Xts::create(xts_key, cipher), in, tweak, xts_expected);
+            if (backend::available(cipher)) {
+                const auto xts = raw::Xts::create(xts_key, cipher);
+                check_xts(*xts, in, tweak, xts_expected);
+                check_xts_units(*xts, in);
+            }
     }
     return 0;
 }

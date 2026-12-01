@@ -174,15 +174,16 @@ MKV_INLINE void inverse_block_batch(const Ops& ops, const WideKey* keys, const B
 }
 
 // count blocks in batches of Ops::width with keys replicated once per call,
-// with XTS tweaks if tweak is not null (see BlocksFunction): each batch
+// with XTS tweaks if unit_tweaks is not null (see UnitTweaks): each batch
 // generates its tweak rows and XORs them while loading and storing. A final
 // run of at least MinTail blocks takes one more batch through a buffer;
 // shorter ones use Single, the backend's block function or inverse block
 // function, which costs less per call than the batch divided by MinTail - 1.
 template <PlaneOps Ops, unsigned MinTail, bool Inverse, BlockFunction Single, bool Tweaked>
 MKV_INLINE void batches_in_planes(const Block* keys, const Byte* in, Byte* out, std::size_t count,
-                                  Block* tweak) {
+                                  const UnitTweaks* unit_tweaks) {
     constexpr std::size_t width = Ops::width;
+    std::size_t position = 0;
     const bool padded = count % width >= MinTail;
     if (count >= width || padded) {
         alignas(64) WideKey wide[wide_key_words];
@@ -192,7 +193,8 @@ MKV_INLINE void batches_in_planes(const Block* keys, const Byte* in, Byte* out, 
         const auto batch = [&](const Byte* from, Byte* to, std::size_t blocks) MKV_INLINE_LAMBDA {
             const Byte* rows = nullptr;
             if constexpr (Tweaked) {
-                fill_tweaks(tweaks, blocks, *tweak);
+                fill_unit_tweaks(tweaks, blocks, *unit_tweaks, position);
+                position += blocks;
                 rows = tweaks[0].data();
             }
             if constexpr (Inverse)
@@ -218,11 +220,12 @@ MKV_INLINE void batches_in_planes(const Block* keys, const Byte* in, Byte* out, 
         Block block;
         std::memcpy(block.data(), in, 16);
         if constexpr (Tweaked)
-            block = xor_block(block, *tweak);
+            block = xor_block(block, unit_tweak(*unit_tweaks, position));
         block = Single(keys, block);
         if constexpr (Tweaked) {
-            block = xor_block(block, *tweak);
-            double_tweak(*tweak);
+            auto& tweak = unit_tweak(*unit_tweaks, position++);
+            block = xor_block(block, tweak);
+            double_tweak(tweak);
         }
         std::memcpy(out, block.data(), 16);
     }
@@ -233,18 +236,18 @@ MKV_INLINE void batches_in_planes(const Block* keys, const Byte* in, Byte* out, 
 // nothing for the tweaks.
 template <PlaneOps Ops, unsigned MinTail, BlockFunction Single>
 MKV_INLINE void blocks_in_planes(const Block* keys, const Byte* in, Byte* out, std::size_t count,
-                                 Block* tweak) {
-    if (tweak)
-        batches_in_planes<Ops, MinTail, false, Single, true>(keys, in, out, count, tweak);
+                                 const UnitTweaks* tweaks) {
+    if (tweaks)
+        batches_in_planes<Ops, MinTail, false, Single, true>(keys, in, out, count, tweaks);
     else
         batches_in_planes<Ops, MinTail, false, Single, false>(keys, in, out, count, nullptr);
 }
 
 template <PlaneOps Ops, unsigned MinTail, BlockFunction Single>
 MKV_INLINE void inverse_blocks_in_planes(const Block* keys, const Byte* in, Byte* out,
-                                         std::size_t count, Block* tweak) {
-    if (tweak)
-        batches_in_planes<Ops, MinTail, true, Single, true>(keys, in, out, count, tweak);
+                                         std::size_t count, const UnitTweaks* tweaks) {
+    if (tweaks)
+        batches_in_planes<Ops, MinTail, true, Single, true>(keys, in, out, count, tweaks);
     else
         batches_in_planes<Ops, MinTail, true, Single, false>(keys, in, out, count, nullptr);
 }

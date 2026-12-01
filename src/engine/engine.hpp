@@ -180,12 +180,41 @@ inline void fill_tweaks(Block* tweaks, std::size_t count, Block& tweak) noexcept
     store(high, tweak.data() + 8);
 }
 
+// The XTS tweaks of a run of blocks in consecutive data units of
+// unit_blocks blocks: block i of the run is XORed before and after the
+// cipher with units[k] * x^j for k = i / unit_blocks and j = i % unit_blocks,
+// and each units[k] is left multiplied by x once per block of unit k. One
+// data unit is {&tweak, count}.
+struct UnitTweaks {
+    Block* units;
+    std::size_t unit_blocks;
+};
+
+// Writes the tweaks of count blocks from block position of the run to rows.
+inline void fill_unit_tweaks(Block* rows, std::size_t count, const UnitTweaks& tweaks,
+                             std::size_t position) noexcept {
+    while (count) {
+        const auto unit = position / tweaks.unit_blocks;
+        const auto left = tweaks.unit_blocks - position % tweaks.unit_blocks;
+        const auto n = count < left ? count : left;
+        fill_tweaks(rows, n, tweaks.units[unit]);
+        rows += n;
+        count -= n;
+        position += n;
+    }
+}
+
+// The tweak of block position of the run, to XOR around one block; the
+// caller then advances it with double_tweak.
+inline Block& unit_tweak(const UnitTweaks& tweaks, std::size_t position) noexcept {
+    return tweaks.units[position / tweaks.unit_blocks];
+}
+
 // Encrypts, or for an inverse cipher decrypts, count independent blocks
-// from in to out, which is in itself or disjoint from it. If tweak is not
-// null, block i is XORed with tweak * x^i before and after the cipher, as
-// in XTS, and tweak is left multiplied by x^count.
+// from in to out, which is in itself or disjoint from it, with the XTS
+// tweaks of UnitTweaks if tweaks is not null.
 using BlocksFunction = void (*)(const Block* keys, const Byte* in, Byte* out, std::size_t count,
-                                Block* tweak) noexcept;
+                                const UnitTweaks* tweaks) noexcept;
 
 struct CipherEngine {
     BlockFunction block = nullptr;
@@ -220,7 +249,8 @@ struct CipherState {
 // disjoint from it, with the forward cipher's schedule keys or the inverse
 // cipher's schedule inverse_keys, or both.
 using InverseBlocksFunction = void (*)(const Block* keys, const Block* inverse_keys, const Byte* in,
-                                       Byte* out, std::size_t count, Block* tweak) noexcept;
+                                       Byte* out, std::size_t count,
+                                       const UnitTweaks* tweaks) noexcept;
 
 // The inverse cipher: its own schedule, if it needs one (the portable
 // inverse cipher does; the SIMD ones take the forward schedule), and the
@@ -246,47 +276,52 @@ void setup_portable(const Key256& key, CipherState& state) noexcept;
 void setup_portable_inverse(const Key256& key, InverseCipherState& state) noexcept;
 // The portable cipher's batches of independent blocks.
 void portable_blocks(const Block* keys, const Byte* in, Byte* out, std::size_t count,
-                     Block* tweak) noexcept;
+                     const UnitTweaks* tweaks) noexcept;
 // The portable inverse cipher's batches over its schedule from
 // setup_portable_inverse.
 void portable_inverse_blocks(const Block* inverse_keys, const Byte* in, Byte* out,
-                             std::size_t count, Block* tweak) noexcept;
+                             std::size_t count, const UnitTweaks* tweaks) noexcept;
 
 // Expands the key and sets up the engine for an available cipher other
 // than `automatic`, the portable one or one of the architecture's.
 void setup_cipher(backend::Cipher cipher, const Key256& key, CipherState& state) noexcept;
+
+// The batch function for independent blocks over the schedule that
+// setup_cipher fills for cipher.
+BlocksFunction block_batch_function(backend::Cipher cipher) noexcept;
 
 // The same with block batches and the inverse cipher.
 void setup_block_cipher(backend::Cipher cipher, const Key256& key,
                         BlockCipherState& state) noexcept;
 
 // Encrypts or decrypts count blocks from in to out, which is in itself or
-// disjoint, with tweaks as BlocksFunction describes if tweak is not null.
+// disjoint, with XTS tweaks if tweaks is not null.
 inline void encrypt_blocks(const BlockCipherState& state, const Byte* in, Byte* out,
-                           std::size_t count, Block* tweak = nullptr) noexcept {
+                           std::size_t count, const UnitTweaks* tweaks = nullptr) noexcept {
     const auto* keys = state.cipher.keys.data();
     if (state.blocks) {
-        state.blocks(keys, in, out, count, tweak);
+        state.blocks(keys, in, out, count, tweaks);
         return;
     }
     for (std::size_t i = 0; i < count; ++i) {
         Block block;
         std::memcpy(block.data(), in + 16 * i, 16);
-        if (tweak)
-            block = xor_block(block, *tweak);
+        if (tweaks)
+            block = xor_block(block, unit_tweak(*tweaks, i));
         block = state.cipher.engine.block(keys, block);
-        if (tweak) {
-            block = xor_block(block, *tweak);
-            double_tweak(*tweak);
+        if (tweaks) {
+            auto& tweak = unit_tweak(*tweaks, i);
+            block = xor_block(block, tweak);
+            double_tweak(tweak);
         }
         std::memcpy(out + 16 * i, block.data(), 16);
     }
 }
 
 inline void decrypt_blocks(const BlockCipherState& state, const Byte* in, Byte* out,
-                           std::size_t count, Block* tweak = nullptr) noexcept {
+                           std::size_t count, const UnitTweaks* tweaks = nullptr) noexcept {
     state.inverse.blocks(state.cipher.keys.data(), state.inverse.keys.data(), in, out, count,
-                         tweak);
+                         tweaks);
 }
 
 } // namespace mkv::detail

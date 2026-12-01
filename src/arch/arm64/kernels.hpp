@@ -3,6 +3,7 @@
 #define INCLUDED_ARCH_ARM64_KERNELS_HPP_Wm4dQe
 // AArch64 MKV-128 and GHASH kernels. Advanced SIMD is part of the AArch64
 // baseline. The PMULL kernels must only be called after runtime detection.
+#include "engine/engine.hpp"
 #include "mkv128/mkv128.hpp"
 
 #include <cstddef>

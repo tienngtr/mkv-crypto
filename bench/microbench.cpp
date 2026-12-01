@@ -151,7 +151,8 @@ void run_xts(nb::Bench& bench, const Gcm& gcm, std::size_t size) {
     });
 }
 
-// A request of consecutive sectors, one call per sector.
+// A request of consecutive sectors, one call per sector and one call for
+// all of them.
 void run_xts_request(nb::Bench& bench, const Gcm& gcm, Request request) {
     const auto size = request.sectors * request.sector_size;
     std::vector<Byte> input(size, 7), output(size);
@@ -176,6 +177,14 @@ void run_xts_request(nb::Bench& bench, const Gcm& gcm, Request request) {
                 nb::doNotOptimizeAway(decrypt ? xts.decrypt(tweak, from, to)
                                               : xts.encrypt(tweak, from, to));
             }
+        });
+    // The same request in one call.
+    for (bool decrypt : {false, true})
+        bench.run(name(decrypt ? "xts decrypt_units" : "xts encrypt_units"), [&] {
+            first += request.sectors;
+            nb::doNotOptimizeAway(
+                decrypt ? xts.decrypt_units(first, request.sector_size, input, output)
+                        : xts.encrypt_units(first, request.sector_size, input, output));
         });
 }
 
