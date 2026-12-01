@@ -109,7 +109,12 @@ MKV_INLINE void inverse_round_pair(const Ops& ops, typename Ops::Vector* state,
         auto s0 = t[4 * w], s1 = t[4 * w + 1], s2 = t[4 * w + 2], s3 = t[4 * w + 3];
         MKV_UNROLL
         for (unsigned step = 0; step < 4; ++step) {
-            const auto dropped = s3 ^ s1 ^ s2 ^ ops.xtime(s0 ^ s2);
+            // With xor3, the sum is one instruction and xtime_xor adds it.
+            typename Ops::Vector dropped;
+            if constexpr (HasXor3<Ops>)
+                dropped = ops.xtime_xor(s0 ^ s2, Ops::xor3(s3, s1, s2));
+            else
+                dropped = s3 ^ s1 ^ s2 ^ ops.xtime(s0 ^ s2);
             s3 = s2;
             s2 = s1;
             s1 = s0;

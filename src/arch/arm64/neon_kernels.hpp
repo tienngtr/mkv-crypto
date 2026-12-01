@@ -231,7 +231,9 @@ MKV_INLINE Vector inverse_sbox(Vector y, const NeonInverseBox& t, const Box& box
     return vqtbx2q_u8(product, t.zero, vaddq_u8(h, box.reduction));
 }
 
-// The Ops of the inverse batch, with the LFSR step of the forward one.
+// The Ops of the inverse batch, with the LFSR step of the forward one. The
+// inverse round pairs keep all four words per group: with EOR3, groups of
+// one or two words cost 2-7% more on a Cortex-X925 and Cortex-A720.
 struct NeonInverse : Neon {
     NeonInverseBox inverse;
 
