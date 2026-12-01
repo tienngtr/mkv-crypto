@@ -371,8 +371,15 @@ In order of expected value:
    under V8 on x86-64. Chrome on the Oppo Find X8 (three runs) is slower at
    every size: seal 1,400 B +1.4%, 256 B +2.7%, 64 B (6 blocks) +9%, GMAC
    1,400 B +4%, 64 B +24%; `portable-mul`'s scalar multiplications are
-   relatively faster on its cores. Firefox runs on the Oppo stopped partway
-   and varied by up to 80%, so they are not usable. The threshold stays at
+   relatively faster on its cores. Firefox 160 for Android (four runs each,
+   with the program in a Web Worker, since Firefox stops a page script
+   that blocks for about 35 s): on the Pixel 5a much as Chrome, seal
+   1,400 B −15%, reject −26%, GMAC −31%, GMAC 64 B +13%; on the Oppo seal
+   1,400 B +51%, reject +69%, GMAC 1,400 B +94%, 64 B +113%. Its CTR and
+   ECB, whose code did not change, took 2.9 times as long as in Chrome on
+   the Oppo and longer than on the Pixel, so the worker probably ran on the
+   Cortex-A720 cores (not checked), where the dot products cost far more
+   than `portable-mul`. The threshold stays at
    5 blocks, since wasm cannot tell the CPU apart. A lowering cheaper on
    AArch64 (`i32x4.extmul_low_i16x8_s` and `extmul_high` with the pair
    sums deferred, costlier on x86-64), or one engine-independent choice by
