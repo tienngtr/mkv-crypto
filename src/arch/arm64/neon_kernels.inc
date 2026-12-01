@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // The NEON kernels, included once per instruction set: by neon.cpp for
 // baseline Armv8-A into namespace armv8, and by neon_sha3.cpp, compiled with
-// FEAT_SHA3, into namespace sha3. With SHA3, three-way XORs use EOR3.
+// FEAT_SHA3, into namespace sha3. With SHA3, three-way XORs use EOR3. It
+// defines the kernels in the namespace MKV_NEON_ISA names, so it has no
+// include guard and no other file includes it.
 #include "arch/arm64/kernels.hpp"
 #include "arch/block_planes.hpp"
 #include "arch/inverse_box.hpp"

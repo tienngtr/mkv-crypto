@@ -46,6 +46,9 @@ C++. Name the guard `INCLUDED_`, then the header path in upper case with
 every other character replaced by `_`, then `_` and six random letters or
 digits. Public header paths start at `mkv/`, and internal and test header
 paths start below `src/` or `tests/`. Close the guard with a comment.
+Files meant to be included more than once, or once per configuration with
+a macro set before them, such as `src/arch/arm64/neon_kernels.inc`, end in
+`.inc` and have no guard.
 
 ```cpp
 // SPDX-License-Identifier: MIT

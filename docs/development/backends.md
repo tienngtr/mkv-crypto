@@ -16,7 +16,7 @@
 | `src/arch/portable/` | Dispatch for builds without architecture-specific code |
 | `src/arch/x86/` | x86-64 kernels, runtime detection and their description as cipher engines |
 | `src/arch/wasm/` | WebAssembly SIMD128 kernels and their description as a cipher engine, chosen at build time |
-| `src/arch/arm64/` | AArch64 kernels (the NEON kernels in `neon_kernels.hpp`, compiled once for baseline Armv8-A and once with SHA3), runtime detection and their description as cipher engines |
+| `src/arch/arm64/` | AArch64 kernels (the NEON kernels in `neon_kernels.inc`, compiled once for baseline Armv8-A and once with SHA3), runtime detection and their description as cipher engines |
 | `src/common/` | Compiler-specific primitives with portable fallbacks, byte helpers shared by the modes (buffer overlap checks and constant-time tag comparison), and the opaque storage of the public classes' key contexts |
 
 Code outside `src/arch/` must stay portable C++20. It must not use intrinsics,
@@ -29,7 +29,7 @@ inline assembly or compiler builtins except through `src/common/compiler.hpp`.
 2. Implement `src/arch/dispatch.hpp` in `src/arch/<arch>/dispatch.cpp`.
    A SIMD backend gets the CTR kernel by implementing the `PlaneOps`
    concept in `src/arch/prefix_planes.hpp`, mainly its S-box and LFSR
-   step; `src/arch/arm64/neon_kernels.hpp` is the smallest example. The
+   step; `src/arch/arm64/neon_kernels.inc` is the smallest example. The
    same Ops give the batch of independent blocks in
    `src/arch/block_planes.hpp`, and with an inverse S-box
    (`inverse_substitute`) its inverse; `block_batches` returns both.
