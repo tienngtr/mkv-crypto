@@ -295,19 +295,21 @@ void skylake_prefix_ctr32(const Block* keys, const Iv96&, const Block& prefix,
 // Tails of five blocks or more take a batch of 32: on Zen 3+, a padded
 // batch with its key replication took 2,540 cycles against 528 per SSSE3
 // single block.
-void avx2_blocks32(const Block* keys, const Byte* in, Byte* out, std::size_t count) noexcept {
-    blocks_in_planes<Avx2Prefix<4>, 5, ssse3_block>(keys, in, out, count);
+void avx2_blocks32(const Block* keys, const Byte* in, Byte* out, std::size_t count,
+                   Block* tweak) noexcept {
+    blocks_in_planes<Avx2Prefix<4>, 5, ssse3_block>(keys, in, out, count, tweak);
 }
 
-void skylake_blocks32(const Block* keys, const Byte* in, Byte* out, std::size_t count) noexcept {
-    blocks_in_planes<Avx2Prefix<2>, 5, ssse3_block>(keys, in, out, count);
+void skylake_blocks32(const Block* keys, const Byte* in, Byte* out, std::size_t count,
+                      Block* tweak) noexcept {
+    blocks_in_planes<Avx2Prefix<2>, 5, ssse3_block>(keys, in, out, count, tweak);
 }
 
 // Final runs of six blocks or more take a padded inverse batch: on Zen 3+,
 // it took 3,010 cycles against 579 per SSSE3 single block.
 void avx2_inverse_blocks32(const Block* keys, const Block*, const Byte* in, Byte* out,
-                           std::size_t count) noexcept {
-    inverse_blocks_in_planes<Avx2Inverse, 6, ssse3_inverse_block>(keys, in, out, count);
+                           std::size_t count, Block* tweak) noexcept {
+    inverse_blocks_in_planes<Avx2Inverse, 6, ssse3_inverse_block>(keys, in, out, count, tweak);
 }
 
 // Exhaustive check of the AVX2 S-box against the reference definition.

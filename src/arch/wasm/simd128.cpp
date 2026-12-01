@@ -412,15 +412,16 @@ void simd128_lanes_ctr16(const WideKey* wide, const Block* prefixes, const std::
 // Final runs of seven blocks or more take a padded batch of 16: under V8 on
 // Zen 3+, it took 880 ns with its key replication, against 143 per single
 // block.
-void simd128_blocks16(const Block* keys, const Byte* in, Byte* out, std::size_t count) noexcept {
-    blocks_in_planes<Simd128, 7, simd128_block>(keys, in, out, count);
+void simd128_blocks16(const Block* keys, const Byte* in, Byte* out, std::size_t count,
+                      Block* tweak) noexcept {
+    blocks_in_planes<Simd128, 7, simd128_block>(keys, in, out, count, tweak);
 }
 
 // Final runs of eight blocks or more take a padded inverse batch: under V8
 // on Zen 3+, it took 1,130 ns against 146 per single block.
 void simd128_inverse_blocks16(const Block* keys, const Block*, const Byte* in, Byte* out,
-                              std::size_t count) noexcept {
-    inverse_blocks_in_planes<Simd128Inverse, 8, simd128_inverse_block>(keys, in, out, count);
+                              std::size_t count, Block* tweak) noexcept {
+    inverse_blocks_in_planes<Simd128Inverse, 8, simd128_inverse_block>(keys, in, out, count, tweak);
 }
 
 void simd128_wide_ctr16(const WideKey* wide, const Block& prefix, std::uint32_t counter, Byte* out,

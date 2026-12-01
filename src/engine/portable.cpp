@@ -102,61 +102,67 @@ void setup_portable(const Key256& key, CipherState& state) noexcept {
     };
 }
 
-// Independent blocks in batches of four, then a pair and a single block.
-// Spreading the keys for the batch of four costs about a block, which four
-// blocks repay over two pairs.
-void portable_blocks(const Block* keys, const Byte* in, Byte* out, std::size_t count) noexcept {
-    Block blocks[4];
+namespace {
+
+// Independent blocks in batches of four, then a pair and a single block,
+// with XTS tweaks if tweak is not null. Spreading the keys for the batch of
+// four costs about a block, which four blocks repay over two pairs.
+template <class Quad, class Pair, class Single>
+void portable_run(const Block* keys, const Byte* in, Byte* out, std::size_t count, Block* tweak,
+                  Quad quad, Pair pair, Single single) noexcept {
+    Block blocks[4], tweaks[4];
+    const auto load = [&](std::size_t n) {
+        std::memcpy(blocks, in, 16 * n);
+        if (tweak) {
+            fill_tweaks(tweaks, n, *tweak);
+            for (std::size_t b = 0; b < n; ++b)
+                blocks[b] = xor_block(blocks[b], tweaks[b]);
+        }
+    };
+    const auto store = [&](std::size_t n) {
+        if (tweak)
+            for (std::size_t b = 0; b < n; ++b)
+                blocks[b] = xor_block(blocks[b], tweaks[b]);
+        std::memcpy(out, blocks, 16 * n);
+        in += 16 * n;
+        out += 16 * n;
+        count -= n;
+    };
     if (count >= 4) {
         alignas(64) WideKeys wide;
         portable_quad_keys(keys, wide.data());
-        for (; count >= 4; count -= 4, in += 64, out += 64) {
-            std::memcpy(blocks, in, 64);
-            portable_quad(wide.data(), blocks, blocks);
-            std::memcpy(out, blocks, 64);
+        while (count >= 4) {
+            load(4);
+            quad(wide.data(), blocks, blocks);
+            store(4);
         }
         secure_zero(wide.data(), sizeof(wide));
     }
     if (count >= 2) {
-        std::memcpy(blocks, in, 32);
-        portable_pair(keys, blocks, blocks);
-        std::memcpy(out, blocks, 32);
-        count -= 2, in += 32, out += 32;
+        load(2);
+        pair(keys, blocks, blocks);
+        store(2);
     }
     if (count) {
-        std::memcpy(blocks, in, 16);
-        blocks[0] = portable_block(keys, blocks[0]);
-        std::memcpy(out, blocks, 16);
+        load(1);
+        blocks[0] = single(keys, blocks[0]);
+        store(1);
     }
     secure_zero(blocks, sizeof(blocks));
+    secure_zero(tweaks, sizeof(tweaks));
 }
 
-// Like portable_blocks, with the inverse cipher.
-void portable_inverse_blocks(const Block* keys, const Byte* in, Byte* out,
-                             std::size_t count) noexcept {
-    Block blocks[4];
-    if (count >= 4) {
-        alignas(64) WideKeys wide;
-        portable_quad_keys(keys, wide.data());
-        for (; count >= 4; count -= 4, in += 64, out += 64) {
-            std::memcpy(blocks, in, 64);
-            portable_inverse_quad(wide.data(), blocks, blocks);
-            std::memcpy(out, blocks, 64);
-        }
-        secure_zero(wide.data(), sizeof(wide));
-    }
-    if (count >= 2) {
-        std::memcpy(blocks, in, 32);
-        portable_inverse_pair(keys, blocks, blocks);
-        std::memcpy(out, blocks, 32);
-        count -= 2, in += 32, out += 32;
-    }
-    if (count) {
-        std::memcpy(blocks, in, 16);
-        blocks[0] = portable_inverse_block(keys, blocks[0]);
-        std::memcpy(out, blocks, 16);
-    }
-    secure_zero(blocks, sizeof(blocks));
+} // namespace
+
+void portable_blocks(const Block* keys, const Byte* in, Byte* out, std::size_t count,
+                     Block* tweak) noexcept {
+    portable_run(keys, in, out, count, tweak, portable_quad, portable_pair, portable_block);
+}
+
+void portable_inverse_blocks(const Block* keys, const Byte* in, Byte* out, std::size_t count,
+                             Block* tweak) noexcept {
+    portable_run(keys, in, out, count, tweak, portable_inverse_quad, portable_inverse_pair,
+                 portable_inverse_block);
 }
 
 // The inverse cipher takes the same schedule as the forward one.
@@ -164,8 +170,8 @@ void setup_portable_inverse(const Key256& key, InverseCipherState& state) noexce
     expand(key, state.keys, portable_twice);
     portable_prepare(state.keys);
     state.blocks = [](const Block*, const Block* inverse_keys, const Byte* in, Byte* out,
-                      std::size_t count) noexcept {
-        portable_inverse_blocks(inverse_keys, in, out, count);
+                      std::size_t count, Block* tweak) noexcept {
+        portable_inverse_blocks(inverse_keys, in, out, count, tweak);
     };
 }
 

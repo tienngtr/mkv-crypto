@@ -147,14 +147,15 @@ void vbmi_wide_ctr64(const std::uint32_t* wide, const Block& prefix, std::uint32
 
 // Tails of three blocks or more take a batch of 64 (1,606 cycles against
 // 725 per single block in llvm-mca's Granite Rapids model).
-void vbmi_blocks64(const Block* keys, const Byte* in, Byte* out, std::size_t count) noexcept {
-    blocks_in_planes<Vbmi, 3, ssse3_block>(keys, in, out, count);
+void vbmi_blocks64(const Block* keys, const Byte* in, Byte* out, std::size_t count,
+                   Block* tweak) noexcept {
+    blocks_in_planes<Vbmi, 3, ssse3_block>(keys, in, out, count, tweak);
 }
 
 // Final runs pad from three blocks, as for encryption.
 void vbmi_inverse_blocks64(const Block* keys, const Block*, const Byte* in, Byte* out,
-                           std::size_t count) noexcept {
-    inverse_blocks_in_planes<VbmiInverse, 3, ssse3_inverse_block>(keys, in, out, count);
+                           std::size_t count, Block* tweak) noexcept {
+    inverse_blocks_in_planes<VbmiInverse, 3, ssse3_inverse_block>(keys, in, out, count, tweak);
 }
 
 } // namespace mkv::detail

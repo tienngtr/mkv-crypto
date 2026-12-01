@@ -144,14 +144,15 @@ void gfni_wide_ctr32(const std::uint32_t* wide, const Block& prefix, std::uint32
 
 // Tails of four blocks or more take a batch of 32 (2,262 cycles against
 // 725 per single block in llvm-mca's Granite Rapids model).
-void gfni_blocks32(const Block* keys, const Byte* in, Byte* out, std::size_t count) noexcept {
-    blocks_in_planes<Gfni, 4, ssse3_block>(keys, in, out, count);
+void gfni_blocks32(const Block* keys, const Byte* in, Byte* out, std::size_t count,
+                   Block* tweak) noexcept {
+    blocks_in_planes<Gfni, 4, ssse3_block>(keys, in, out, count, tweak);
 }
 
 // Final runs pad from four blocks, as for encryption.
 void gfni_inverse_blocks32(const Block* keys, const Block*, const Byte* in, Byte* out,
-                           std::size_t count) noexcept {
-    inverse_blocks_in_planes<GfniInverse, 4, ssse3_inverse_block>(keys, in, out, count);
+                           std::size_t count, Block* tweak) noexcept {
+    inverse_blocks_in_planes<GfniInverse, 4, ssse3_inverse_block>(keys, in, out, count, tweak);
 }
 
 } // namespace mkv::detail

@@ -39,16 +39,43 @@ MKV_INLINE void full_rounds(const Ops& ops, const WideKey* keys,
     }
 }
 
-// Encrypts Ops::width blocks from in to out, which may be in itself. Row i
+// The rows of Ops::width blocks, XORed with their tweaks if tweaks is not
+// null, and the reverse.
+template <PlaneOps Ops>
+MKV_INLINE void load_rows(typename Ops::Vector (&state)[16], const Byte* in, const Byte* tweaks) {
+    MKV_UNROLL
+    for (unsigned i = 0; i < 16; ++i)
+        state[i] = Ops::load_row(in + 16 * i);
+    if (tweaks) {
+        MKV_UNROLL
+        for (unsigned i = 0; i < 16; ++i)
+            state[i] ^= Ops::load_row(tweaks + 16 * i);
+    }
+}
+
+template <PlaneOps Ops>
+MKV_INLINE void store_rows(Byte* out, const typename Ops::Vector (&state)[16], const Byte* tweaks) {
+    if (tweaks) {
+        MKV_UNROLL
+        for (unsigned i = 0; i < 16; ++i)
+            Ops::xor_row(out + 16 * i, tweaks + 16 * i, state[i]);
+    } else {
+        MKV_UNROLL
+        for (unsigned i = 0; i < 16; ++i)
+            Ops::store_row(out + 16 * i, state[i]);
+    }
+}
+
+// Encrypts Ops::width blocks from in to out, which may be in itself, with
+// the tweak rows of XTS if tweaks is not null. Row i
 // of the transposed state is byte i of the blocks that Ops::load_row puts in
 // its lanes; the transpose is its own inverse, so store_row writes each
 // block back where it came from.
 template <PlaneOps Ops>
-MKV_INLINE void block_batch(const Ops& ops, const WideKey* keys, const Byte* in, Byte* out) {
+MKV_INLINE void block_batch(const Ops& ops, const WideKey* keys, const Byte* in, Byte* out,
+                            const Byte* tweaks) {
     typename Ops::Vector state[16], scratch[16];
-    MKV_UNROLL
-    for (unsigned i = 0; i < 16; ++i)
-        state[i] = Ops::load_row(in + 16 * i);
+    load_rows<Ops>(state, in, tweaks);
     transpose_step<Ops, 1>(scratch, state);
     transpose_step<Ops, 2>(state, scratch);
     transpose_step<Ops, 4>(scratch, state);
@@ -58,9 +85,7 @@ MKV_INLINE void block_batch(const Ops& ops, const WideKey* keys, const Byte* in,
     transpose_step<Ops, 2>(state, scratch);
     transpose_step<Ops, 4>(scratch, state);
     transpose_step<Ops, 8>(state, scratch);
-    MKV_UNROLL
-    for (unsigned i = 0; i < 16; ++i)
-        Ops::store_row(out + 16 * i, state[i]);
+    store_rows<Ops>(out, state, tweaks);
 }
 
 // The inverse of a round pair with the same wide keys, mirroring the SIMD
@@ -104,12 +129,10 @@ MKV_INLINE void inverse_round_pair(const Ops& ops, typename Ops::Vector* state,
 
 // Decrypts Ops::width blocks from in to out, which may be in itself.
 template <PlaneOps Ops>
-MKV_INLINE void inverse_block_batch(const Ops& ops, const WideKey* keys, const Byte* in,
-                                    Byte* out) {
+MKV_INLINE void inverse_block_batch(const Ops& ops, const WideKey* keys, const Byte* in, Byte* out,
+                                    const Byte* tweaks) {
     typename Ops::Vector state[16], scratch[16];
-    MKV_UNROLL
-    for (unsigned i = 0; i < 16; ++i)
-        state[i] = Ops::load_row(in + 16 * i);
+    load_rows<Ops>(state, in, tweaks);
     transpose_step<Ops, 1>(scratch, state);
     transpose_step<Ops, 2>(state, scratch);
     transpose_step<Ops, 4>(scratch, state);
@@ -124,76 +147,83 @@ MKV_INLINE void inverse_block_batch(const Ops& ops, const WideKey* keys, const B
     transpose_step<Ops, 2>(state, scratch);
     transpose_step<Ops, 4>(scratch, state);
     transpose_step<Ops, 8>(state, scratch);
-    MKV_UNROLL
-    for (unsigned i = 0; i < 16; ++i)
-        Ops::store_row(out + 16 * i, state[i]);
+    store_rows<Ops>(out, state, tweaks);
 }
 
-// count blocks in batches of Ops::width with keys replicated once per call.
-// A final run of at least MinTail blocks takes one more batch through a
-// buffer; shorter ones go to tail(in, out, count).
-template <PlaneOps Ops, unsigned MinTail, bool Inverse, class Tail>
+// count blocks in batches of Ops::width with keys replicated once per call,
+// with XTS tweaks if tweak is not null (see BlocksFunction): each batch
+// generates its tweak rows and XORs them while loading and storing. A final
+// run of at least MinTail blocks takes one more batch through a buffer;
+// shorter ones use Single, the backend's block function or inverse block
+// function, which costs less per call than the batch divided by MinTail - 1.
+template <PlaneOps Ops, unsigned MinTail, bool Inverse, BlockFunction Single, bool Tweaked>
 MKV_INLINE void batches_in_planes(const Block* keys, const Byte* in, Byte* out, std::size_t count,
-                                  Tail tail) {
+                                  Block* tweak) {
     constexpr std::size_t width = Ops::width;
     const bool padded = count % width >= MinTail;
     if (count >= width || padded) {
         alignas(64) WideKey wide[wide_key_words];
         make_wide_keys<Ops>(keys, wide);
+        alignas(64) Block tweaks[width];
         const Ops ops;
-        const auto batch = [&](const Byte* from, Byte* to) MKV_INLINE_LAMBDA {
+        const auto batch = [&](const Byte* from, Byte* to, std::size_t blocks) MKV_INLINE_LAMBDA {
+            const Byte* rows = nullptr;
+            if constexpr (Tweaked) {
+                fill_tweaks(tweaks, blocks, *tweak);
+                rows = tweaks[0].data();
+            }
             if constexpr (Inverse)
-                inverse_block_batch(ops, wide, from, to);
+                inverse_block_batch(ops, wide, from, to, rows);
             else
-                block_batch(ops, wide, from, to);
+                block_batch(ops, wide, from, to, rows);
         };
         for (; count >= width; count -= width, in += 16 * width, out += 16 * width)
-            batch(in, out);
+            batch(in, out, width);
         if (padded) {
             alignas(64) Byte buffer[16 * width] = {};
             std::memcpy(buffer, in, 16 * count);
-            batch(buffer, buffer);
+            batch(buffer, buffer, count);
             std::memcpy(out, buffer, 16 * count);
             secure_zero(buffer, sizeof(buffer));
             count = 0;
         }
         secure_zero(wide, sizeof(wide));
+        if constexpr (Tweaked)
+            secure_zero(tweaks, sizeof(tweaks));
     }
-    if (count)
-        tail(in, out, count);
+    for (; count; --count, in += 16, out += 16) {
+        Block block;
+        std::memcpy(block.data(), in, 16);
+        if constexpr (Tweaked)
+            block = xor_block(block, *tweak);
+        block = Single(keys, block);
+        if constexpr (Tweaked) {
+            block = xor_block(block, *tweak);
+            double_tweak(*tweak);
+        }
+        std::memcpy(out, block.data(), 16);
+    }
 }
 
-// The engine's BlocksFunction for a backend. Final runs shorter than
-// MinTail use Single, the backend's block function, which costs less per
-// call than the batch divided by MinTail - 1.
+// The engine's BlocksFunction and InverseBlocksFunction for a backend, over
+// the same schedule. ECB and XTS get separate code, so that ECB pays
+// nothing for the tweaks.
 template <PlaneOps Ops, unsigned MinTail, BlockFunction Single>
-MKV_INLINE void blocks_in_planes(const Block* keys, const Byte* in, Byte* out, std::size_t count) {
-    batches_in_planes<Ops, MinTail, false>(keys, in, out, count,
-                                           [keys](const Byte* from, Byte* to, std::size_t n) {
-                                               for (; n; --n, from += 16, to += 16) {
-                                                   Block block;
-                                                   std::memcpy(block.data(), from, 16);
-                                                   block = Single(keys, block);
-                                                   std::memcpy(to, block.data(), 16);
-                                               }
-                                           });
+MKV_INLINE void blocks_in_planes(const Block* keys, const Byte* in, Byte* out, std::size_t count,
+                                 Block* tweak) {
+    if (tweak)
+        batches_in_planes<Ops, MinTail, false, Single, true>(keys, in, out, count, tweak);
+    else
+        batches_in_planes<Ops, MinTail, false, Single, false>(keys, in, out, count, nullptr);
 }
 
-// The InverseBlocksFunction for a backend, over the same schedule as the
-// forward batches. Final runs shorter than MinTail use Single, the
-// backend's inverse block function.
 template <PlaneOps Ops, unsigned MinTail, BlockFunction Single>
 MKV_INLINE void inverse_blocks_in_planes(const Block* keys, const Byte* in, Byte* out,
-                                         std::size_t count) {
-    batches_in_planes<Ops, MinTail, true>(keys, in, out, count,
-                                          [keys](const Byte* from, Byte* to, std::size_t n) {
-                                              for (; n; --n, from += 16, to += 16) {
-                                                  Block block;
-                                                  std::memcpy(block.data(), from, 16);
-                                                  block = Single(keys, block);
-                                                  std::memcpy(to, block.data(), 16);
-                                              }
-                                          });
+                                         std::size_t count, Block* tweak) {
+    if (tweak)
+        batches_in_planes<Ops, MinTail, true, Single, true>(keys, in, out, count, tweak);
+    else
+        batches_in_planes<Ops, MinTail, true, Single, false>(keys, in, out, count, nullptr);
 }
 
 } // namespace mkv::detail

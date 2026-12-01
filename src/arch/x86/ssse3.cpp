@@ -218,15 +218,16 @@ void ssse3_lanes_ctr16(const std::uint32_t* wide, const Block* prefixes,
 
 // Tails of six blocks or more take a batch of 16: on Zen 3+, a batch with
 // its key replication took 3,080 cycles against 528 per single block.
-void ssse3_blocks16(const Block* keys, const Byte* in, Byte* out, std::size_t count) noexcept {
-    blocks_in_planes<Sse, 6, ssse3_block>(keys, in, out, count);
+void ssse3_blocks16(const Block* keys, const Byte* in, Byte* out, std::size_t count,
+                    Block* tweak) noexcept {
+    blocks_in_planes<Sse, 6, ssse3_block>(keys, in, out, count, tweak);
 }
 
 // Final runs of six blocks or more take a padded inverse batch: on Zen 3+,
 // it took about 3,100 cycles against 579 per single block.
 void ssse3_inverse_blocks16(const Block* keys, const Block*, const Byte* in, Byte* out,
-                            std::size_t count) noexcept {
-    inverse_blocks_in_planes<SseInverse, 6, ssse3_inverse_block>(keys, in, out, count);
+                            std::size_t count, Block* tweak) noexcept {
+    inverse_blocks_in_planes<SseInverse, 6, ssse3_inverse_block>(keys, in, out, count, tweak);
 }
 
 } // namespace mkv::detail

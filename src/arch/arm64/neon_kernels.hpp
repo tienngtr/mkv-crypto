@@ -475,15 +475,17 @@ constexpr unsigned neon_min_tail = 4;
 constexpr unsigned neon_min_tail = 5;
 #endif
 
-void neon_blocks16(const Block* keys, const Byte* in, Byte* out, std::size_t count) noexcept {
-    blocks_in_planes<Neon, neon_min_tail, neon_block>(keys, in, out, count);
+void neon_blocks16(const Block* keys, const Byte* in, Byte* out, std::size_t count,
+                   Block* tweak) noexcept {
+    blocks_in_planes<Neon, neon_min_tail, neon_block>(keys, in, out, count, tweak);
 }
 
 // Final runs pad as for encryption: on a Cortex-A76, a padded inverse batch
 // took 3,540 cycles against 780 per single block.
 void neon_inverse_blocks16(const Block* keys, const Block*, const Byte* in, Byte* out,
-                           std::size_t count) noexcept {
-    inverse_blocks_in_planes<NeonInverse, neon_min_tail, neon_inverse_block>(keys, in, out, count);
+                           std::size_t count, Block* tweak) noexcept {
+    inverse_blocks_in_planes<NeonInverse, neon_min_tail, neon_inverse_block>(keys, in, out, count,
+                                                                             tweak);
 }
 
 // Exhaustive check of the NEON S-box against the reference definition.

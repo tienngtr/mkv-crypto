@@ -17,61 +17,16 @@ namespace mkv {
 namespace detail {
 namespace {
 
-std::uint64_t load_little_endian(const Byte* bytes) noexcept {
-    std::uint64_t value = 0;
-    for (unsigned i = 0; i < 8; ++i)
-        value |= std::uint64_t{bytes[i]} << (8 * i);
-    return value;
-}
-
-void store_little_endian(std::uint64_t value, Byte* bytes) noexcept {
-    for (unsigned i = 0; i < 8; ++i)
-        bytes[i] = static_cast<Byte>(value >> (8 * i));
-}
-
-// Multiplies the tweak by x in GF(2^128) with IEEE 1619's byte order, in
-// which byte 0 holds the lowest coefficients: a one-bit shift of the
-// 128-bit little-endian value, with x^128 = x^7 + x^2 + x + 1 (0x87) folded
-// into the low byte.
-void double_tweak(Block& tweak) noexcept {
-    const auto low = load_little_endian(tweak.data());
-    const auto high = load_little_endian(tweak.data() + 8);
-    store_little_endian(low << 1 ^ (0x87u & (0u - (high >> 63))), tweak.data());
-    store_little_endian(high << 1 | low >> 63, tweak.data() + 8);
-}
-
-// Blocks per call of the block batches: the widest SIMD batch.
-constexpr std::size_t chunk_blocks = max_batch_width;
-
 // Encrypts or decrypts blocks of in to out, block j with tweak * x^j, and
-// leaves tweak multiplied by x^blocks. The tweaked inputs are collected in
-// a buffer so that the cipher sees whole batches.
+// leaves tweak multiplied by x^blocks. The batches XOR the tweaks while
+// loading and storing their rows.
 template <bool Encrypt>
 void run(const BlockCipherState& data, Block& tweak, const Byte* in, Byte* out,
          std::size_t blocks) noexcept {
-    alignas(64) Byte buffer[16 * chunk_blocks];
-    Block tweaks[chunk_blocks];
-    std::size_t used = 0;
-    while (blocks) {
-        const auto count = std::min(blocks, chunk_blocks);
-        for (std::size_t i = 0; i < count; ++i) {
-            tweaks[i] = tweak;
-            xor_bytes(buffer + 16 * i, in + 16 * i, tweak.data(), 16);
-            double_tweak(tweak);
-        }
-        if constexpr (Encrypt)
-            encrypt_blocks(data, buffer, buffer, count);
-        else
-            decrypt_blocks(data, buffer, buffer, count);
-        for (std::size_t i = 0; i < count; ++i)
-            xor_bytes(out + 16 * i, buffer + 16 * i, tweaks[i].data(), 16);
-        used = std::max(used, count);
-        in += 16 * count;
-        out += 16 * count;
-        blocks -= count;
-    }
-    secure_zero(buffer, 16 * used);
-    secure_zero(tweaks, sizeof(Block) * used);
+    if constexpr (Encrypt)
+        encrypt_blocks(data, in, out, blocks, &tweak);
+    else
+        decrypt_blocks(data, in, out, blocks, &tweak);
 }
 
 } // namespace
