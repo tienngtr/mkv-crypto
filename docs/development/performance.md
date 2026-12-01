@@ -98,9 +98,20 @@ GHASH is most of a SIMD128 packet: per block, the bit-serial `portable`
 GHASH takes about 130 ns and `portable-mul` 34 ns, against 49 ns for the
 16-block cipher batch (40 ns with relaxed SIMD). In headless Firefox 160,
 `wasm-simd128` with `portable-mul` sealed in 7.8 µs (7.2 µs with relaxed
-SIMD), against 23.9 µs for the portable cipher. Chrome on a locked Pixel 5a
-ran the page throttled at about a tenth of native speed, where
-`wasm-simd128` was twice as fast as the portable cipher.
+SIMD), against 23.9 µs for the portable cipher.
+
+In Chrome on a Pixel 5a (V8 on AArch64; seals, medians of six trials):
+
+| Build | 1,200 B, `portable` | 1,200 B, `portable-mul` | 16 KiB, `portable` | 16 KiB, `portable-mul` |
+|---|---|---|---|---|
+| Portable cipher | 52.0 µs | 39.9 µs | 652 µs | 511 µs |
+| `wasm-simd128` | 34.4 µs | 24.2 µs | 431 µs | 276 µs |
+| `wasm-simd128`, relaxed SIMD | 34.6 µs | 23.4 µs | 428 µs | 277 µs |
+
+Per 16 KiB block, from seal and reject times, the SIMD128 cipher takes
+about 136 ns against 355 ns for the portable cipher, and GHASH 281 ns
+(`portable`) or 134 ns (`portable-mul`). Relaxed SIMD gains nothing there,
+since V8 already compiles swizzle to one TBL on AArch64.
 
 ## Comparison with the design paper
 
@@ -297,17 +308,20 @@ Gains are per 1,400-byte packet unless stated otherwise.
 In order of expected value:
 
 1. **GHASH in WebAssembly.** Without carryless multiplication, the default
-   bit-serial GHASH takes about half of a SIMD128 packet, and
-   `portable-mul` is four times faster. Engines compile `i64.mul` to the
-   host's multiply instruction, which is constant-time on 64-bit x86 and
-   Arm hosts, so choosing `portable-mul` automatically in WebAssembly
-   builds would halve packet times. A SIMD128 GHASH with
-   `i64x2.extmul_low_i32x4_u` (32-bit products, four bit classes) needs
-   more instructions per block by estimate and was not tried.
+   bit-serial GHASH takes about two thirds of a SIMD128 packet, and
+   `portable-mul` is four times faster on x86-64 and twice as fast on the
+   Pixel 5a. Engines compile `i64.mul` to the host's multiply instruction,
+   which is constant-time on 64-bit x86 and Arm hosts, so choosing
+   `portable-mul` automatically in WebAssembly builds would make 1,200-byte
+   packets 2.0 times faster on x86-64 and 1.4 times faster on the Pixel.
+   A SIMD128 GHASH with `i64x2.extmul_low_i32x4_u` (32-bit products, four
+   bit classes) needs more instructions per block by estimate and was not
+   tried.
 2. **WebAssembly on Arm hosts and in Safari.** The SIMD128 plan costs come
    from V8 on x86-64. On AArch64 hosts, V8 compiles swizzle to one TBL, so
-   the batches cost relatively less; measure on an unlocked phone, and in
-   Safari (JavaScriptCore), which needs a Mac or an iPhone.
+   the batches may cost relatively less; the Pixel 5a packet times above
+   come from the x86-64 plan, and its kernel costs were not measured.
+   Safari (JavaScriptCore) needs a Mac or an iPhone.
 3. **The NEON plans across core types.** The `arm64-neon` plan uses
    Cortex-A76 costs. On a Cortex-A55 the 3- and 4-block kernels gain
    nothing per block, so a 2-block run costs about 30% more there than two
