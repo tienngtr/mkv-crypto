@@ -128,7 +128,8 @@ elseif(mkv_arch STREQUAL "wasm")
   endif()
   target_sources(mkv_crypto PRIVATE
     src/arch/wasm/dispatch.cpp
-    src/arch/wasm/simd128.cpp)
+    src/arch/wasm/simd128.cpp
+    src/arch/wasm/simd128_ghash.cpp)
 else()
   target_sources(mkv_crypto PRIVATE src/arch/portable/dispatch.cpp)
 endif()

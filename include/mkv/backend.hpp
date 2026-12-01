@@ -32,11 +32,12 @@ enum class Ghash : std::uint8_t {
     // without carryless multiplication, but constant-time only where 64-bit
     // MUL takes the same time for every operand (on RISC-V, guaranteed by
     // Zkt). Chosen automatically without carryless multiplication only on
-    // x86-64, AArch64 and WebAssembly.
+    // x86-64, AArch64 and WebAssembly without SIMD128.
     portable_mul,
     x86_pclmul,
     x86_vpclmul,
     arm64_pmull,
+    wasm_simd128,
 };
 
 // Whether the implementation is compiled in and supported by this machine.

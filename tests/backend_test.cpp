@@ -58,7 +58,7 @@ TEST(Backend, CreateSucceedsExactlyForAvailableCiphers) {
 }
 
 TEST(Backend, CreateSucceedsExactlyForAvailableGhashes) {
-    for (unsigned value = 0; value <= unsigned(Ghash::arm64_pmull); ++value) {
+    for (unsigned value = 0; value <= unsigned(Ghash::wasm_simd128); ++value) {
         const auto ghash = static_cast<Ghash>(value);
         EXPECT_NE(backend::name(ghash), "unknown") << value;
         EXPECT_TRUE(ghash == Ghash::automatic || listed(backend::ghashes(), ghash) ||

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Direct checks of the WebAssembly SIMD128 kernels against the portable MKV-128 code.
 #include "arch/wasm/kernels.hpp"
+#include "ghash_check.hpp"
 #include "support.hpp"
 #include "tcvn_vectors.hpp"
 
@@ -147,6 +148,14 @@ TEST(Wasm, Simd128CtrLanesMatchPortableBlocks) {
             }
         }
     });
+}
+
+// Every run length up to five groups of eight, so that runs end in whole
+// groups, padded groups and portable-mul runs, split in two calls.
+TEST(Wasm, Simd128GhashMatchesPortable) {
+    ASSERT_TRUE(backend::available(backend::Ghash::wasm_simd128));
+    expect_ghash_matches_portable("wasm-simd128", detail::simd128_ghash_powers,
+                                  detail::simd128_ghash);
 }
 
 } // namespace

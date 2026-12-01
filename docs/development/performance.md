@@ -96,7 +96,9 @@ WebAssembly build used the portable code:
 
 GHASH is most of a SIMD128 packet: per block, the bit-serial `portable`
 GHASH takes about 130 ns and `portable-mul` 34 ns, against 49 ns for the
-16-block cipher batch (40 ns with relaxed SIMD). In headless Firefox 160,
+16-block cipher batch (40 ns with relaxed SIMD). The SIMD128 GHASH added
+since (`wasm-simd128`, below) takes 2.4 times less than `portable-mul` on
+long runs. In headless Firefox 160,
 `wasm-simd128` with `portable-mul` sealed in 7.8 µs (7.2 µs with relaxed
 SIMD), against 23.9 µs for the portable cipher.
 
@@ -295,6 +297,7 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | `tags_equal` compares 64-bit words instead of bytes, still with one OR of the differences and a value barrier | Per packet, two runs: `open_many` 16 B 338 to 318 and 337 to 321 cycles, 64 B 609 to 584 and 610 to 589; rejects of 256 and 1,400 bytes 3–4% fewer, other single packets within 2% | Zen 3+ (nanobench) |
 | `LanePacker::add` takes a run of counters and keeps the lane count in a local variable: with one call per block, the byte stores into the lane arrays made the compiler reload and store the count for every block | Per packet, two runs: `seal_many` 16 B 311 to 307 and 311 to 308 cycles, 64 B 578 to 567 twice; `open_many` 16 B 317 to 312 and 318 to 313, 64 B 584 to 558 and 583 to 560. Single packets, whose code did not change, moved by up to 3% with the code alignment | Zen 3+ (nanobench) |
 | One-byte lane counters: `fits_lanes` keeps every counter of a shared packet at most 2 × 64, so `LanePacker` stores bytes in an aligned array and `lanes_ctr` loads them as the low plane of word 3, the other three planes zero. The kernel built four planes from 32-bit counters with 128 byte stores and four loads that waited for them | `avx2_lanes_ctr32` 2,350 to 2,180 cycles per batch of 32 (`perf stat`; the single-nonce `avx2_wide_ctr32` takes 2,150). Cycles per packet, medians of five interleaved runs: `seal_many` 16 B 280 to 270, 64 B 538 to 515; `open_many` 16 B 282 to 279, 64 B 545 to 521. `x86-ssse3`, four runs: `seal_many` 16 B 648 to 640, 64 B 1,206 to 1,178; `open_many` 16 B 668 to 652, 64 B 1,243 to 1,188. Single packets, `ctr`, ECB and XTS have the same code and instruction counts; their cycles moved by −2% to +2% with its addresses. `wasm-simd128` under V8: within the noise of the runs | Zen 3+ (nanobench, `perf stat`) |
+| `Ghash::wasm_simd128`, the automatic GHASH of SIMD128 builds: `portable-mul`'s integer products of every fourth bit, on 16-bit pieces with `i32x4.dot_i16x8_s`, which V8 compiles to one PMADDWD on x86-64 (`i64x2.mul` takes eight instructions there, and `i64x2.extmul_low_i32x4_u` two unpacks and a PMULUDQ). A group of eight blocks has one 16-bit lane per block and its power of H, so each dot product also adds the products of two blocks. Three Karatsuba levels give 27 leaf products of 16-bit pieces, each 16 dot products of the four sets of bits, shifted down to bits 0, 4, 8 and 12 so that they stay positive and a sum of two products never carries out of a column. The leaves of H^8..H^1 are split into sets once per call, those of the data in the leaf loop. Runs of up to four blocks use `portable-mul`, final runs of five to seven a group padded with zero blocks, and the key holds H^1..H^8, with H^6 and H^8 as squares | GHASH per block against `portable-mul`, alternating runs: 1 to 4 blocks the same, 5 blocks 1.19×, 8 blocks 1.95×, 64 blocks (1 KiB) 2.3×, 4,096 blocks (64 KiB) 2.4× (17 against 41 ns in these runs). llvm-mca (`znver3`) on V8's code: about 460 cycles per group, 14 per leaf of 48 vector instructions with 16 PMADDWD. `mkv_microbench` medians of eight alternating runs: seal 1,400 B 9.24 to 7.19 µs, open 8.86 to 6.94 µs, reject 4.65 to 2.80 µs; 256 B 2.36 to 2.01, 1.98 to 1.66 and 1.80 to 1.45 µs; 64 B 7-9% less; GMAC 1,400 B 3.80 to 1.85 µs; 16-byte packets within the noise of the runs; key setup 1.30 to 1.47 µs for the four further powers. Wiping the 1,728 bytes of H's leaves from the stack after each call, as the cipher kernels wipe their wide keys, added 0–4% to most of these in six alternating runs (GMAC 256 B 526 to 561 ns), within runs that spread 15–30% | Zen 3+ (V8) |
 
 ## Tried and dropped
 
@@ -350,14 +353,22 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | Lane prefixes in planes without the input transpose, for example from the prefix batch's planes: lane j of a lane batch needs a byte of each prefix plane chosen per lane | Upper bound, with the transpose removed (wrong output): `avx2_lanes_ctr32` 2,185 to 2,150 cycles per batch of 32, about 2 cycles per 16-byte packet | Zen 3+ (`perf stat`) | The gather from prefix planes needs a byte permute across 64 nonces of a chunk, which AVX2 lacks: about 12 operations per plane against the transpose's 4 unpacks and a load |
 | The lane batch's output as 32-byte stores of row pairs (`VPERM2I128` of two rows' vectors) instead of `VEXTRACTI128` and two 16-byte stores per vector | `avx2_lanes_ctr32` 2,195 to 2,183 cycles per batch, five runs | Zen 3+ (`perf stat`) | 16 fewer stores per batch save under one cycle per packet; not worth an Ops hook. Without the output transpose at all (wrong output), the batch took 2,125 |
 | Skipping the S-boxes of the three zero counter planes in the first round pair of the lane batch, whose outputs depend only on the key and could be stored with the wide keys | Upper bound, with the S-boxes left out (wrong output): 2,188 to 2,159 cycles per batch | Zen 3+ (`perf stat`) | About 2 cycles per 16-byte packet for three more wide-key words per key and a different first round pair for lanes |
+| `wasm-simd128` GHASH variants: the four sets of bits of the 27 data leaves stored per group (108 vector stores) instead of split in the leaf loop; the 27-leaf loop fully unrolled; a padded group from four blocks instead of five; H^5..H^8 by four multiplications instead of two and two squares | Stored sets: 2.0 to 2.2 times faster than `portable-mul` on long runs instead of 2.4, with 27 cycles per set of stores by llvm-mca. Unrolled, in a prototype: the same time per block. Four blocks: 0.93-0.94 times the speed of `portable-mul` as a padded group, 0.95-0.97 through `portable-mul` with H reversed per call. Key setup with four multiplications 17% slower than with `portable-mul` alone (1,497 to 1,751 ns), against 14% | Zen 3+ (V8) | Zen 3 stores one vector per cycle, and a padded group costs about as much as five `portable-mul` blocks |
 
 ## Open directions
 
 In order of expected value:
 
-1. **A SIMD128 GHASH.** One with `i64x2.extmul_low_i32x4_u` (32-bit
-   products, four bit classes) needs more instructions per block than
-   `portable-mul` by estimate and was not tried.
+1. **`wasm-simd128` GHASH on AArch64 and in other engines.** It was
+   measured only under V8 on x86-64. V8 compiles `i32x4.dot_i16x8_s` to
+   SMULL, SMULL2 and ADDP on AArch64, three instructions for one PMADDWD,
+   so check that it still beats `portable-mul` in Chrome on the Pixel 5a,
+   and in Firefox and Safari. In the leaf loop, 32 of the 48 vector
+   instructions per leaf are not multiplications. Operands shifted within
+   the positive 16-bit range (the sets of bits 0 to 2 in place, and shifted
+   copies of two sets of each operand) would leave only three of the 16
+   products to shift after the masks, about four instructions fewer per
+   leaf (8%), for two more stored vectors of H per leaf.
 2. **WebAssembly in Safari.** The SIMD128 plan costs come from V8 on
    x86-64. On the Pixel 5a the kernels cost about the same relative to a
    single block, so the plan differs only for runs of exactly 7 blocks

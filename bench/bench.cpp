@@ -33,7 +33,8 @@ using Clock = std::chrono::steady_clock;
 using Operation = std::function<void(const Nonce&, const Byte*, Byte*, std::size_t, Tag&)>;
 using Aad = std::span<const Byte>;
 
-// Whether a GHASH implementation uses carryless multiplication.
+// Whether a GHASH implementation is architecture-specific: carryless
+// multiplication, or SIMD128 dot products.
 bool accelerated(Ghash ghash) { return ghash != Ghash::portable && ghash != Ghash::portable_mul; }
 
 constexpr auto usage =

@@ -55,6 +55,8 @@ std::string_view name(Ghash ghash) noexcept {
         return "x86-vpclmul";
     case arm64_pmull:
         return "arm64-pmull";
+    case wasm_simd128:
+        return "wasm-simd128";
     }
     return "unknown";
 }

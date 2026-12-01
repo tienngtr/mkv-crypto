@@ -14,7 +14,7 @@ using backend::Cipher;
 using backend::Ghash;
 
 constexpr std::array cipher_list{Cipher::portable, Cipher::wasm_simd128};
-constexpr std::array ghash_list{Ghash::portable, Ghash::portable_mul};
+constexpr std::array ghash_list{Ghash::portable, Ghash::portable_mul, Ghash::wasm_simd128};
 
 // Batches and plan, with costs in nanoseconds per call under Node.js 26
 // (V8) on a Ryzen 7 PRO 6850HS (Zen 3+); a single block takes 163. The
@@ -62,11 +62,11 @@ std::span<const Ghash> ghashes() noexcept { return ghash_list; }
 
 bool supported(Cipher cipher) noexcept { return cipher == Cipher::wasm_simd128; }
 
-bool supported(Ghash) noexcept { return false; }
+bool supported(Ghash ghash) noexcept { return ghash == Ghash::wasm_simd128; }
 
 Cipher best_cipher() noexcept { return Cipher::wasm_simd128; }
 
-Ghash best_ghash() noexcept { return fallback_ghash; }
+Ghash best_ghash() noexcept { return Ghash::wasm_simd128; }
 
 void setup_cipher(Cipher, const Key256& key, CipherState& cipher) noexcept {
     expand(key, cipher.keys, simd128_twice);
@@ -76,7 +76,9 @@ void setup_cipher(Cipher, const Key256& key, CipherState& cipher) noexcept {
 
 BlockBatches block_batches(Cipher) noexcept { return {simd128_blocks16, simd128_inverse_blocks16}; }
 
-// Unreachable: no GHASH besides the portable ones is available.
-GhashFunction setup_ghash(Ghash, GhashPowers&) noexcept { return portable_ghash; }
+GhashFunction setup_ghash(Ghash, GhashPowers& powers) noexcept {
+    simd128_ghash_powers(powers.data());
+    return simd128_ghash;
+}
 
 } // namespace mkv::detail::arch

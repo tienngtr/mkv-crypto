@@ -42,6 +42,11 @@ void simd128_inverse_blocks16(const Block*, const Block*, const Byte*, Byte*, st
                               const UnitTweaks*) noexcept;
 bool simd128_sbox_selftest() noexcept;
 
+// GHASH with 16-bit dot products (backend::Ghash::wasm_simd128), and the
+// powers of H it takes in place of H.
+void simd128_ghash(Block&, const Block*, const Byte*, std::size_t) noexcept;
+void simd128_ghash_powers(Block*) noexcept;
+
 } // namespace mkv::detail
 
 #endif // INCLUDED_ARCH_WASM_KERNELS_HPP_Tq3vNb

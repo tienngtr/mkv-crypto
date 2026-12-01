@@ -94,7 +94,7 @@ TEST(Gmac, CreateSucceedsExactlyForAvailableImplementations) {
                   Gmac::create(Key256{}, cipher, Ghash::portable).has_value())
             << backend::name(cipher);
     }
-    for (unsigned value = 0; value <= unsigned(Ghash::arm64_pmull); ++value) {
+    for (unsigned value = 0; value <= unsigned(Ghash::wasm_simd128); ++value) {
         const auto ghash = static_cast<Ghash>(value);
         EXPECT_EQ(backend::available(ghash),
                   Gmac::create(Key256{}, Cipher::portable, ghash).has_value())

@@ -237,12 +237,12 @@ jobs:
         include:
           - name: simd128
             options: ""
-            require: --require-cipher wasm-simd128
+            require: --require-cipher wasm-simd128 --require-ghash wasm-simd128
           - name: scalar
             options: -DMKV_WASM_SIMD128=OFF
           - name: relaxed-simd
             options: -DMKV_WASM_RELAXED_SIMD=ON
-            require: --require-cipher wasm-simd128
+            require: --require-cipher wasm-simd128 --require-ghash wasm-simd128
     name: emscripten (${{ matrix.name }})
     runs-on: ubuntu-24.04
     env:
