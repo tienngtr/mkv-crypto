@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: MIT
+// The SSSE3 backend: single blocks in one register each (the single-block
+// layout that the other SIMD backends copy) and 16-block byte-sliced
+// batches, both with the PSHUFB S-box of shuffle_sbox.hpp.
+//
 // With only 16 registers and two-operand instructions, Clang's forced
 // unrolling of the shared kernel spills: the 16-block batch took 3,500
 // cycles with it and 2,770 without on Zen 3+ (2,990 before the kernel was

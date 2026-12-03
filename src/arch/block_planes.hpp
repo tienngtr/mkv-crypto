@@ -4,7 +4,8 @@
 // Batches of independent blocks for the modes that encrypt arbitrary
 // blocks, such as ECB and XTS, shared by the SIMD backends like the CTR
 // kernel in prefix_planes.hpp. A batch transposes Ops::width blocks into
-// byte planes, runs every round on them and transposes them back; unlike
+// byte planes (byte-slicing), runs every round on them and transposes them
+// back; unlike
 // CTR, no part of the first round is shared between the blocks. The
 // inverse batches decrypt the same way with Ops::inverse_substitute.
 #include "arch/prefix_planes.hpp"

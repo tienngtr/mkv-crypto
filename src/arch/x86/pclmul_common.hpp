@@ -12,7 +12,9 @@
 //   once per reduction, and both PCLMULQDQ and VPCLMULQDQ took fewer cycles
 //   on Zen 3+ and in llvm-mca's Granite Rapids, Ice Lake and Zen 4 models.
 // - Reduction folds the low 64 bits twice with one multiply each by the
-//   reflected polynomial, so it runs once per group of blocks.
+//   reflected polynomial. It runs once per group of blocks, each multiplied
+//   by its own power of H (aggregated reduction, as in Gueron and
+//   Kounavis's Intel white paper on PCLMULQDQ and GCM).
 #include "arch/x86/kernels.hpp"
 #include "arch/x86/vector_operators.hpp"
 

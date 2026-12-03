@@ -11,7 +11,9 @@
 
 namespace mkv::detail {
 
-// NIST bit ordering, with the polynomial and accumulator in two 64-bit limbs.
+// The bit-serial multiplication of NIST SP 800-38D (Algorithm 1), with
+// masks instead of branches. NIST bit ordering, with the polynomial and
+// accumulator in two 64-bit limbs.
 void portable_ghash(Block& value, const Block* h, const Byte* data, std::size_t blocks) noexcept {
     auto hi = load_be64(value.data());
     auto lo = load_be64(value.data() + 8);
@@ -44,10 +46,11 @@ void portable_ghash(Block& value, const Block* h, const Byte* data, std::size_t 
 namespace {
 
 // The low 64 bits of the carryless product of x and y, with integer
-// multiplications: each operand is split into the four sets of every fourth
+// multiplications ("multiplication with holes", after BearSSL's
+// ghash_ctmul64): each operand is split into the four sets of every fourth
 // bit, so that no column of an integer product sums more than 15 ones and
-// never carries into the next bit of the same set. After BearSSL's
-// ghash_ctmul64.
+// the carries fall into the three-bit holes, never into the next bit of
+// the same set.
 MKV_INLINE std::uint64_t multiply_low(std::uint64_t x, std::uint64_t y) noexcept {
     constexpr std::uint64_t m0 = 0x1111'1111'1111'1111u, m1 = m0 << 1, m2 = m0 << 2, m3 = m0 << 3;
     const std::uint64_t x0 = x & m0, x1 = x & m1, x2 = x & m2, x3 = x & m3;
@@ -215,9 +218,9 @@ void portable_mul_powers(Block* powers) noexcept {
     }
 }
 
-// Groups of group_blocks blocks, then the remaining ones: block j of a group
-// of n is multiplied by H^(n - j), with the running value added to the
-// first, and the group is reduced once.
+// Groups of group_blocks blocks, then the remaining ones, with aggregated
+// reduction: block j of a group of n is multiplied by H^(n - j), with the
+// running value added to the first, and the group is reduced once.
 void portable_mul_ghash(Block& value, const Block* powers, const Byte* data,
                         std::size_t blocks) noexcept {
     auto y1 = load_be64(value.data());

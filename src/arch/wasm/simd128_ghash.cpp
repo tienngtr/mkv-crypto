@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 // GHASH on SIMD128, which has no carryless multiplication. As in
-// portable-mul, operands split into every fourth bit multiply as integers
+// portable-mul (multiplication with holes), operands split into every
+// fourth bit multiply as integers
 // whose columns never carry into the next bit of the same set, but here
 // i32x4.dot_i16x8_s (PMADDWD on x86-64) forms eight 16-bit products per
 // instruction. A group of eight blocks has one 16-bit lane per block, each
 // multiplied by its power of H from H^8 to H^1, and the dot product adds the
 // products of two blocks, which the group sums anyway before its one
-// reduction. Three Karatsuba levels turn a 128-bit product into 27 products
+// reduction (aggregated reduction). Three Karatsuba levels turn a 128-bit product into 27 products
 // of 16-bit pieces, each 16 dot products of the four sets of bits.
 #include "arch/wasm/kernels.hpp"
 #include "common/compiler.hpp"

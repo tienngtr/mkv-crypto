@@ -42,7 +42,8 @@
 
 namespace mkv::detail {
 
-// Returns x unchanged while hiding its value from the optimizer, so that
+// A value barrier, like BoringSSL's value_barrier_w: returns x unchanged
+// while hiding its value from the optimizer, so that
 // fixed-work mask arithmetic is not turned back into secret-dependent
 // branches.
 template <class T> MKV_INLINE T value_barrier(T x) noexcept {

@@ -2,7 +2,18 @@
 #ifndef INCLUDED_ARCH_PREFIX_PLANES_HPP_q7RcWm
 #define INCLUDED_ARCH_PREFIX_PLANES_HPP_q7RcWm
 // The cached-prefix CTR kernel shared by the SIMD backends of every
-// architecture. Everything is inlined into one function per backend: word
+// architecture, byte-sliced and with counter-mode caching:
+// - Byte-slicing: a batch of Ops::width blocks is held as 16 vectors, where
+//   vector i holds byte i of every block, so one instruction applies a step
+//   to the same byte of all blocks, and MixWords's word rotations become a
+//   renaming of vectors.
+// - Counter-mode caching, after Bernstein and Schwabe's
+//   "New AES software speed records" (2008): with
+//   a 96-bit nonce, the counter is word 3 of the input block. Words 0..2 of
+//   the first round and, since XWords gives word 3 the XOR of words 0..2,
+//   word 3 of the second round up to XWords depend only on the nonce. The
+//   engine computes them once per nonce as the prefix (prepare_prefix).
+// Everything is inlined into one function per backend: word
 // indices are compile-time constants, and an Ops object (see PlaneOps)
 // holds the tables and constants that its S-box keeps in registers for the
 // whole batch.

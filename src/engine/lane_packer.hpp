@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 #ifndef INCLUDED_ENGINE_LANE_PACKER_HPP_c8Rv3N
 #define INCLUDED_ENGINE_LANE_PACKER_HPP_c8Rv3N
-// Packs keystream blocks of several nonces into an engine's lane batches.
+// Packs keystream blocks of several nonces into an engine's lane batches:
+// multi-buffer processing, which fills a batch from several short packets.
 
 #include "common/compiler.hpp"
 #include "engine/engine.hpp"

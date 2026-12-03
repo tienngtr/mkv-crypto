@@ -31,7 +31,8 @@ void run(const BlockCipherState& data, Block& tweak, const Byte* in, Byte* out,
 }
 
 // One data unit with its encrypted tweak t. Without a partial last block,
-// every block takes the next tweak. With one of r bytes, encryption turns
+// every block takes the next tweak. A partial last block uses IEEE 1619's
+// ciphertext stealing: with one of r bytes, encryption turns
 // the last whole block P[m-1] into CC, whose first r bytes become the
 // partial ciphertext C[m]; P[m] padded with the rest of CC then encrypts
 // with the next tweak to C[m-1]. Decryption reverses that: C[m-1] decrypts

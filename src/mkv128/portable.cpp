@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// The portable block cipher. Each S-box layer is bitsliced: the block is
+// The portable block cipher. Each S-box layer is bitsliced (Biham's
+// technique, which turns table lookups into fixed logic): the block is
 // transposed into four 32-bit planes, where plane b holds bit b of the low
 // nibble of every byte in its low half and bit b of the high nibble in its
 // high half. The GF(16) arithmetic of sbox then works on all 32 nibbles at
@@ -328,7 +329,8 @@ Words<std::uint64_t> both(const Block& key) noexcept {
     return combine(words, words);
 }
 
-// Four blocks in byte planes for portable_quad: bit k of every byte in
+// Four blocks bitsliced for every round, as BearSSL's aes_ct64 does for
+// AES: bit k of every byte in
 // bit[k]. Lane 16 j + 4 w + b holds byte j of word w of block b, so that
 // the bytes j of all words form 16-lane segments, the LFSR registers.
 struct Bytes8 {

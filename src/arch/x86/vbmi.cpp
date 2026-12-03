@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: MIT
+// The AVX-512 VBMI backend: 64-block batches whose S-box is the whole
+// 256-byte table in four registers, looked up with two two-register byte
+// permutes (_mm512_permutex2var_epi8) and a blend on the top bit, and whose
+// xtime is one GF2P8AFFINEQB.
 #include "arch/block_planes.hpp"
 #include "arch/prefix_planes.hpp"
 #include "arch/x86/gfni_matrix.hpp"

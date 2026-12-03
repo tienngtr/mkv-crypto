@@ -1,4 +1,9 @@
 // SPDX-License-Identifier: MIT
+// The AVX2 backend: 32-block byte-sliced batches with a PSHUFB S-box like
+// shuffle_sbox.hpp's but with fewer micro-ops, an xtime that leaves a
+// constant offset (see LfsrOffset), and kernels of 2 to 8 blocks that run
+// the SSSE3 single-block layout in each 128-bit lane, for short CTR runs,
+// nonce prefixes and the key schedule.
 #include "arch/block_planes.hpp"
 #include "arch/inverse_sbox.hpp"
 #include "arch/prefix_planes.hpp"
