@@ -144,27 +144,40 @@ removing them would save little.
 
 The [design paper](../README.md#design-paper) (Table 6) reports software
 results for plain ECB encryption without authentication, in C++ without
-SIMD, on one core of an Intel i7-6700 at 3.4 GHz (Skylake). An i7-8700 has
-the same core design; its results here come from commit `574b0ee` built
-with GCC 13.3, pinned to one core running at about 4.4 GHz, timed by wall
-clock. The cycles per byte for the paper span its base and turbo clocks.
+SIMD, on one core of an Intel i7-6700 at 3.4 GHz (Skylake). The cycles per
+byte for the paper span its base and turbo clocks.
+
+An i7-8700 has the same core design. Its results here come from commit
+`7e99115` built with GCC 13.3 (`-O3`), pinned to one core, which ran at
+about 4.55 GHz. They are wall-clock medians of 15 trials on 256 KiB buffers,
+and two runs agreed within 2%.
 
 | MKV-128/256, one core | Throughput | Cycles per byte |
 |---|---|---|
 | Paper, lookup tables (secret-indexed memory), ECB | 1,167 Mbit/s | 23–27 |
 | Paper, bitsliced, ECB | 233 Mbit/s | 117–137 |
-| `x86-avx2-prefix` + `x86-pclmul`, GCM, 256 KiB records | 6.1 Gbit/s | 5.8 |
-| `x86-avx2-prefix` + `x86-pclmul`, GCM, 1,400-byte packets | 5.2 Gbit/s | |
-| `x86-ssse3` + `x86-pclmul`, GCM, 256 KiB records | 2.3 Gbit/s | 15 |
+| `portable` (bitsliced), ECB encryption | 610 Mbit/s | 60 |
+| `x86-ssse3`, ECB encryption | 2.2 Gbit/s | 16 |
+| `x86-avx2`, ECB encryption | 6.2 Gbit/s | 5.8 |
+| `x86-avx2`, ECB decryption | 6.0 Gbit/s | 6.1 |
+| `x86-avx2` + `x86-pclmul`, GCM, 256 KiB records | 6.4 Gbit/s | 5.7 |
+| `x86-avx2` + `x86-pclmul`, GCM, 1,400-byte packets | 5.5 Gbit/s | |
+| `x86-ssse3` + `x86-pclmul`, GCM, 256 KiB records | 2.4 Gbit/s | 15 |
 | OpenSSL 3.0 AES-256-GCM, 256 KiB records | 40 Gbit/s | |
 
-With authentication and constant-time code, the AVX2 path takes about a
-fifth of the cycles per byte of the paper's lookup tables and a twentieth
-of its bitsliced code. The CTR batches gain from the fixed nonce prefix,
-which ECB cannot use. The single-block path, used for tails of up to three
-blocks and the tag mask, takes about 137 ns per block, slower than the
-paper's lookup tables. AES-GCM with the AES instructions remains about 6.6
-times faster.
+In ECB, the mode the paper measured:
+
+- The portable code, also bitsliced and constant-time without SIMD, takes
+  about half the cycles per byte of the paper's bitsliced code.
+- AVX2 takes about a quarter of the cycles per byte of the paper's lookup
+  tables.
+- A single block takes about 139 ns with SSSE3 or AVX2 (the single-block
+  path, also used for GCM tails of up to three blocks and the tag mask), or
+  about 40 cycles per byte, slower than the paper's lookup tables.
+
+GCM records of 256 KiB are slightly faster than ECB, because the CTR
+batches gain from the fixed nonce prefix, which ECB cannot use. AES-GCM with
+the AES instructions remains about 6 times faster.
 
 ## Hardware levels
 
