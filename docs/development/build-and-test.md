@@ -24,7 +24,7 @@ on x86-64 Linux, checks vendored-source and installed-package integration,
 checks formatting and [REUSE](conventions.md#license-comments) compliance,
 and runs the tests on these targets:
 
-- Android, built with the NDK: arm64-v8a with the AArch64 implementations
+- Android, built with NDK r30: arm64-v8a with the AArch64 implementations
   and armeabi-v7a, both under QEMU, and x86_64 natively with the x86
   implementations
 - WebAssembly built with Emscripten and run under Node.js, with SIMD128,
@@ -122,8 +122,8 @@ build-fast-reject/mkv_tests --require-cipher x86-avx2
 ### Testing other targets locally
 
 Static test binaries for other architectures run under QEMU user emulation
-(`qemu-aarch64`, `qemu-arm`). For Android, configure with the NDK toolchain
-file and let CTest use the emulator. The `android-arm64` preset does that
+(`qemu-aarch64`, `qemu-arm`). For Android, use NDK r30 (30.0.16248370), as
+CI does, configure with its toolchain file and let CTest use the emulator. The `android-arm64` preset does that
 with the NDK in `$ANDROID_NDK`; for the other ABIs, override `ANDROID_ABI`
 and the emulator, as the `android` CI job does.
 

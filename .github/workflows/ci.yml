@@ -194,8 +194,9 @@ jobs:
       - if: matrix.require
         run: qemu-${{ matrix.processor }} build/mkv_tests ${{ matrix.require }}
 
-  # Static Android test binaries from the runner's NDK. The Arm ABIs run
-  # under QEMU user emulation and x86_64 runs natively with the x86 code.
+  # Static Android test binaries from NDK r30, installed if the runner image
+  # lacks it. The Arm ABIs run under QEMU user emulation and x86_64 runs
+  # natively with the x86 code.
   android:
     runs-on: ubuntu-24.04
     strategy:
@@ -212,6 +213,7 @@ jobs:
             require: --require-cipher x86-avx2 --require-ghash x86-pclmul
     env:
       EMULATOR: ${{ matrix.emulator }}
+      NDK_VERSION: 30.0.16248370
     steps:
       - uses: actions/checkout@v6
         with:
@@ -221,8 +223,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends qemu-user
       - run: |
+          test -d "$ANDROID_HOME/ndk/$NDK_VERSION" ||
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+      - run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake" \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/$NDK_VERSION/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=24 \
             -DCMAKE_EXE_LINKER_FLAGS=-static \
             ${EMULATOR:+-DCMAKE_CROSSCOMPILING_EMULATOR=$EMULATOR}
