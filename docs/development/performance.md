@@ -60,16 +60,18 @@ and 9.07 µs per 1,400-byte seal with Clang 18, 200 and 8.66 µs with GCC 16.2
 (static glibc), and 209 cycles per block with Clang 23 (static glibc).
 
 On an Oppo Find X8 (MediaTek Dimensity 9400: one Cortex-X925 at 3.6 GHz,
-three Cortex-X4 and four Cortex-A720), Clang 18 (NDK r27), with
-`arm64-pmull` and `arm64-neon-sha3`, `mkv_microbench` medians per core.
-The phone's governor sets the clocks, so the X4 cores ran 1,400-byte packets
-slower than the A720 cores despite fewer cycles per block; compare cycles:
+three Cortex-X4 and four Cortex-A720), built with NDK r30 at `fec0c70`, with
+`arm64-neon-sha3` and `arm64-pmull`. Packet times are `mkv_microbench`
+medians per core. The phone's governor sets the clocks, so the X4 cores ran
+1,400-byte packets slower than the A720 cores despite fewer cycles per block;
+compare cycles. Short runs on the X925 took up to twice the cycles of long
+ones, so its counts are the lowest of five runs of 200,000 calls:
 
 | Core | Seal, 1,400 B | Seal, 64 B | `sha3-wide` | `neon-wide` | Single block (`sha3-block`) | PMULL |
 |---|---|---|---|---|---|---|
-| Cortex-X925 (CPU 7) | 3.55 µs | 0.57 µs | 70.0 cycles per block | 74.3 | 810 | 4.7 |
-| Cortex-X4 (CPU 4) | 9.70 µs | 1.35 µs | 157.3 | 173.7 | 822 | 5.9 |
-| Cortex-A720 (CPU 0) | 7.33 µs | 1.01 µs | 151.9 | 166.3 | 796 | 6.2 |
+| Cortex-X925 (CPU 7) | 3.62 µs | 0.52 µs | 68.7 cycles per block | 73.5 | 762 | 4.1 |
+| Cortex-X4 (CPU 4) | 9.84 µs | 1.21 µs | 156.8 | 174.0 | 774 | 5.3 |
+| Cortex-A720 (CPU 0) | 7.39 µs | 0.94 µs | 150.6 | 165.2 | 747 | 5.5 |
 
 Before the 32-entry exp tables and EOR3, the same cores took 85, 203 and
 195 cycles per block and sealed 1,400-byte packets in 4.29, 12.5 and
