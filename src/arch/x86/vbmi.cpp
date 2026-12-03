@@ -11,24 +11,24 @@
 namespace mkv::detail {
 namespace {
 
-constexpr std::array<Byte, 256> make_boxes() {
+constexpr std::array<Byte, 256> make_sbox_table() {
     std::array<Byte, 256> result{};
     for (unsigned i = 0; i < result.size(); ++i)
-        result[i] = box(static_cast<Byte>(i)) ^ 1;
+        result[i] = sbox(static_cast<Byte>(i)) ^ 1;
     return result;
 }
 
-alignas(64) constexpr auto boxes = make_boxes();
+alignas(64) constexpr auto sbox_table = make_sbox_table();
 
 // The inverse of the same S-box without its offset.
-constexpr std::array<Byte, 256> make_inverse_boxes() {
+constexpr std::array<Byte, 256> make_inverse_sbox_table() {
     std::array<Byte, 256> result{};
     for (unsigned i = 0; i < result.size(); ++i)
-        result[i] = inverse_box(static_cast<Byte>(i ^ 1));
+        result[i] = inverse_sbox(static_cast<Byte>(i ^ 1));
     return result;
 }
 
-alignas(64) constexpr auto inverse_boxes = make_inverse_boxes();
+alignas(64) constexpr auto inverse_sbox_table = make_inverse_sbox_table();
 
 struct Vbmi {
     using Vector = __m512i;
@@ -58,7 +58,7 @@ struct Vbmi {
     // no inline assembly and goes without.
     Vector box0, box1, box2, box3, xtime_matrix_;
 
-    MKV_INLINE explicit Vbmi(const Byte* table = boxes.data())
+    MKV_INLINE explicit Vbmi(const Byte* table = sbox_table.data())
         : box0(load_lanes(table)), box1(load_lanes(table + 64)), box2(load_lanes(table + 128)),
           box3(load_lanes(table + 192)),
           xtime_matrix_(_mm512_set1_epi64(static_cast<long long>(xtime_matrix))) {
@@ -123,7 +123,7 @@ struct Vbmi {
 
 // The Ops of the inverse batch: the same permutes on the inverse table.
 struct VbmiInverse : Vbmi {
-    MKV_INLINE VbmiInverse() : Vbmi(inverse_boxes.data()) {}
+    MKV_INLINE VbmiInverse() : Vbmi(inverse_sbox_table.data()) {}
 
     MKV_INLINE Vector inverse_substitute(Vector y) const { return substitute(y); }
 };

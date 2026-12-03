@@ -108,7 +108,7 @@ TEST(Ecb, MatchesTcvnA13) {
 TEST(Ecb, MatchesSingleBlocksForEveryCount) {
     const Inputs in;
     detail::Schedule keys;
-    detail::expand(in.key, keys, detail::portable_twice);
+    detail::expand(in.key, keys, detail::portable_double_round);
     detail::portable_prepare(keys);
     std::array<Byte, sizeof(in.data)> expected;
     for (std::size_t i = 0; i < in.data.size(); i += 16) {

@@ -38,7 +38,7 @@ constexpr Byte fourth_power(Byte byte) {
 
 constexpr auto encode_high = gfni_matrix([](Byte x) { return embed(x >> 4); });
 constexpr auto encode_low = gfni_matrix([](Byte x) { return embed(x & 15); });
-constexpr auto encode_high_eighth = gfni_matrix([](Byte x) { return embed(power4(x >> 4, 8)); });
+constexpr auto encode_high_eighth = gfni_matrix([](Byte x) { return embed(gf16_pow(x >> 4, 8)); });
 constexpr auto frobenius_fourth = gfni_matrix(fourth_power);
 constexpr auto frobenius_square = gfni_matrix([](Byte x) { return aes_field_multiply(x, x); });
 constexpr auto frobenius_eighth =

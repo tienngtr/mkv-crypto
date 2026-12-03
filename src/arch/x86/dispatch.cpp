@@ -235,7 +235,7 @@ bool avoids_512_bit_vectors() noexcept {
 // Intel cores derived from Skylake, which run byte shuffles on one port:
 // Skylake, Kaby Lake, Coffee Lake, Whiskey Lake, Comet Lake and Skylake-SP
 // with Cascade Lake and Cooper Lake. Their AVX2 prefix kernels interleave
-// two words per round-pair group. Haswell and Broadwell also have one
+// two words per round group. Haswell and Broadwell also have one
 // shuffle port but are not measured.
 bool skylake_core() noexcept {
     constexpr unsigned models[] = {0x4e, 0x5e, 0x55, 0x8e, 0x9e, 0xa5, 0xa6};
@@ -298,8 +298,8 @@ Ghash best_ghash() noexcept {
 }
 
 void setup_cipher(Cipher id, std::span<const Byte, 32> key, CipherState& cipher) noexcept {
-    expand(key, cipher.keys, supported(Cipher::x86_avx2) ? avx2_twice : ssse3_twice);
-    fold_box_constant(cipher.keys);
+    expand(key, cipher.keys, supported(Cipher::x86_avx2) ? avx2_double_round : ssse3_double_round);
+    fold_sbox_constant(cipher.keys);
     switch (id) {
     case Cipher::x86_avx2:
         cipher.engine = skylake_core() ? skylake_engine : avx2_engine;

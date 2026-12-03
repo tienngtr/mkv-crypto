@@ -9,10 +9,10 @@
 namespace mkv::detail {
 
 // The SIMD S-boxes omit the constant 0x01 output offset of the S-box, so
-// their round keys absorb it; see fold_box_constant.
-void ssse3_twice(const Block*, Block*) noexcept;
+// their round keys absorb it; see fold_sbox_constant.
+void ssse3_double_round(const Block*, Block*) noexcept;
 // The same for both derivations at once in one 256-bit register.
-void avx2_twice(const Block*, Block*) noexcept;
+void avx2_double_round(const Block*, Block*) noexcept;
 Block ssse3_block(const Block*, Block) noexcept;
 // The inverse cipher on one block, with the same schedule.
 Block ssse3_inverse_block(const Block*, Block) noexcept;
@@ -41,7 +41,7 @@ bool avx2_sbox_selftest() noexcept;
 // Round keys with each byte replicated to 32 bits (19 * 16 words), and the
 // AVX2 cached CTR kernel that takes them.
 void avx2_wide_keys(const Block*, std::uint32_t*) noexcept;
-// The AVX2 prefix kernels with two words per round-pair group, for Intel
+// The AVX2 prefix kernels with two words per round group, for Intel
 // cores derived from Skylake.
 void skylake_wide_ctr32(const std::uint32_t*, const Block&, std::uint32_t, Byte*,
                         const Byte*) noexcept;

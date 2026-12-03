@@ -5,7 +5,7 @@
 // blocks, such as ECB and XTS, shared by the SIMD backends like the CTR
 // kernel in prefix_planes.hpp. A batch transposes Ops::width blocks into
 // byte planes, runs every round on them and transposes them back; unlike
-// CTR, no part of the first round pair is shared between the blocks. The
+// CTR, no part of the first round is shared between the blocks. The
 // inverse batches decrypt the same way with Ops::inverse_substitute.
 #include "arch/prefix_planes.hpp"
 
@@ -13,25 +13,25 @@
 
 namespace mkv::detail {
 
-// All nine round pairs and the final key on byte planes.
+// All nine rounds and the final key on byte planes.
 template <class Ops>
 MKV_INLINE void full_rounds(const Ops& ops, const WideKey* keys,
                             typename Ops::Vector (&state)[16]) {
     if constexpr (HasXor3<Ops>) {
-        // Each MixWords adds the next round key, and the last one the final
+        // Each XWords adds the next round key, and the last one the final
         // key, as in prefix_rounds.
-        round_pairs<Ops>(ops, state, keys);
-        mix_words_keyed<Ops>(state, keys + 32);
+        round_on_all_words<Ops>(ops, state, keys);
+        xwords_keyed<Ops>(state, keys + 32);
         MKV_NO_LOOP_UNROLL
         for (unsigned round = 2; round < 18; round += 2) {
-            round_pairs<Ops, true>(ops, state, keys + 16 * round);
-            mix_words_keyed<Ops>(state, keys + 16 * (round + 2));
+            round_on_all_words<Ops, true>(ops, state, keys + 16 * round);
+            xwords_keyed<Ops>(state, keys + 16 * (round + 2));
         }
     } else {
         MKV_NO_LOOP_UNROLL
         for (unsigned round = 0; round < 18; round += 2) {
-            round_pairs<Ops>(ops, state, keys + 16 * round);
-            mix_words<Ops>(state);
+            round_on_all_words<Ops>(ops, state, keys + 16 * round);
+            xwords<Ops>(state);
         }
         MKV_UNROLL
         for (unsigned i = 0; i < 16; ++i)
@@ -88,22 +88,22 @@ MKV_INLINE void block_batch(const Ops& ops, const WideKey* keys, const Byte* in,
     store_rows<Ops>(out, state, tweaks);
 }
 
-// The inverse of a round pair with the same wide keys, mirroring the SIMD
+// The inverse of a round with the same wide keys, mirroring the SIMD
 // forward steps one by one, including the folded S-box constant and any
-// LFSR offset of Ops::xtime: MixWords undoes itself, each LFSR step runs
+// LFSR offset of Ops::xtime: XWords undoes itself, each LFSR step runs
 // backwards (from s1, s2, s3 and next, the dropped s0 is
 // next ^ s2 ^ s3 ^ xtime(s1 ^ s3)), and the word rotations reverse. Like
-// round_pair, it runs on words First..Last-1 phase by phase. Without Keyed,
-// it leaves out the first round key, which the next MixWords adds.
+// round_on_words, it runs on words First..Last-1 phase by phase. Without Keyed,
+// it leaves out the first round key, which the next XWords adds.
 template <class Ops, unsigned First, unsigned Last, bool Keyed = true>
-MKV_INLINE void inverse_round_pair(const Ops& ops, typename Ops::Vector* state,
-                                   const WideKey* keys) {
+MKV_INLINE void inverse_round_on_words(const Ops& ops, typename Ops::Vector* state,
+                                       const WideKey* keys) {
     typename Ops::Vector t[16];
     MKV_UNROLL
     for (unsigned i = 4 * First; i < 4 * Last; ++i)
         t[i] = ops.inverse_substitute(state[i]) ^ Ops::key(keys + 16 + i);
     // One word's four steps at a time: interleaving the steps of four words,
-    // as round_pair does, spilled registers and cost 10% on Zen 3+.
+    // as round_on_words does, spilled registers and cost 10% on Zen 3+.
     MKV_UNROLL
     for (unsigned w = First; w < Last; ++w) {
         auto s0 = t[4 * w], s1 = t[4 * w + 1], s2 = t[4 * w + 2], s3 = t[4 * w + 3];
@@ -138,7 +138,7 @@ MKV_INLINE void inverse_round_pair(const Ops& ops, typename Ops::Vector* state,
     }
 }
 
-// Words per inverse_round_pair call: Ops::inverse_group if given, else all
+// Words per inverse_round_on_words call: Ops::inverse_group if given, else all
 // four.
 template <class Ops> consteval unsigned words_per_inverse_group() {
     if constexpr (requires { Ops::inverse_group; })
@@ -148,22 +148,22 @@ template <class Ops> consteval unsigned words_per_inverse_group() {
 }
 
 template <class Ops, bool Keyed = true, unsigned First = 0>
-MKV_INLINE void inverse_round_pairs(const Ops& ops, typename Ops::Vector* state,
-                                    const WideKey* keys) {
+MKV_INLINE void inverse_round_on_all_words(const Ops& ops, typename Ops::Vector* state,
+                                           const WideKey* keys) {
     if constexpr (First < 4) {
         constexpr unsigned last = First + words_per_inverse_group<Ops>();
-        inverse_round_pair<Ops, First, last, Keyed>(ops, state, keys);
-        inverse_round_pairs<Ops, Keyed, last>(ops, state, keys);
+        inverse_round_on_words<Ops, First, last, Keyed>(ops, state, keys);
+        inverse_round_on_all_words<Ops, Keyed, last>(ops, state, keys);
     }
 }
 
 // For the inverse batches of backends with xor3: replaces the final key and
-// the first key of every round pair but the first by their MixWords, the
-// same operation on the replicated key words as on the byte planes. MixWords
-// is linear, so a key added before it is its MixWords added after it, and
-// mix_words_keyed then adds it as in the forward batches, as AES's
+// the first key of every round but the first by their XWords, the
+// same operation on the replicated key words as on the byte planes. XWords
+// is linear, so a key added before it is its XWords added after it, and
+// xwords_keyed then adds it as in the forward batches, as AES's
 // equivalent inverse cipher moves keys across InvMixColumns.
-inline void mix_inverse_keys(WideKey* wide) noexcept {
+inline void equivalent_inverse_keys(WideKey* wide) noexcept {
     for (unsigned round = 2; round < round_keys; round += 2) {
         WideKey* key = wide + 16 * round;
         for (unsigned i = 0; i < 4; ++i) {
@@ -177,7 +177,7 @@ inline void mix_inverse_keys(WideKey* wide) noexcept {
 }
 
 // Decrypts Ops::width blocks from in to out, which may be in itself. With
-// xor3, keys must have gone through mix_inverse_keys.
+// xor3, keys must have gone through equivalent_inverse_keys.
 template <PlaneOps Ops>
 MKV_INLINE void inverse_block_batch(const Ops& ops, const WideKey* keys, const Byte* in, Byte* out,
                                     const Byte* tweaks) {
@@ -188,23 +188,23 @@ MKV_INLINE void inverse_block_batch(const Ops& ops, const WideKey* keys, const B
     transpose_step<Ops, 4>(scratch, state);
     transpose_step<Ops, 8>(state, scratch);
     if constexpr (HasXor3<Ops>) {
-        // Each MixWords adds the key before it, as moved by
-        // mix_inverse_keys; the last round pair adds its own.
-        mix_words_keyed<Ops>(state, keys + 16 * 18);
+        // Each XWords adds the key before it, as moved by
+        // equivalent_inverse_keys; the last round adds its own.
+        xwords_keyed<Ops>(state, keys + 16 * 18);
         MKV_NO_LOOP_UNROLL
         for (unsigned round = 18; round > 2; round -= 2) {
-            inverse_round_pairs<Ops, false>(ops, state, keys + 16 * (round - 2));
-            mix_words_keyed<Ops>(state, keys + 16 * (round - 2));
+            inverse_round_on_all_words<Ops, false>(ops, state, keys + 16 * (round - 2));
+            xwords_keyed<Ops>(state, keys + 16 * (round - 2));
         }
-        inverse_round_pairs(ops, state, keys);
+        inverse_round_on_all_words(ops, state, keys);
     } else {
         MKV_UNROLL
         for (unsigned i = 0; i < 16; ++i)
             state[i] ^= Ops::key(keys + 16 * 18 + i);
         MKV_NO_LOOP_UNROLL
         for (unsigned round = 18; round > 0; round -= 2) {
-            mix_words<Ops>(state);
-            inverse_round_pairs(ops, state, keys + 16 * (round - 2));
+            xwords<Ops>(state);
+            inverse_round_on_all_words(ops, state, keys + 16 * (round - 2));
         }
     }
     transpose_step<Ops, 1>(scratch, state);
@@ -230,7 +230,7 @@ MKV_INLINE void batches_in_planes(const Block* keys, const Byte* in, Byte* out, 
         alignas(64) WideKey wide[wide_key_words];
         make_wide_keys<Ops>(keys, wide);
         if constexpr (Inverse && HasXor3<Ops>)
-            mix_inverse_keys(wide);
+            equivalent_inverse_keys(wide);
         alignas(64) Block tweaks[width];
         const Ops ops;
         const auto batch = [&](const Byte* from, Byte* to, std::size_t blocks) MKV_INLINE_LAMBDA {

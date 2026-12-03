@@ -2,11 +2,11 @@
 // The WebAssembly SIMD128 kernels, after the NEON ones: i8x16.swizzle
 // returns zero for any index past its 16-byte table, like TBL.
 #include "arch/block_planes.hpp"
-#include "arch/inverse_box.hpp"
+#include "arch/inverse_sbox.hpp"
 #include "arch/prefix_planes.hpp"
 #include "arch/wasm/kernels.hpp"
 #include "common/compiler.hpp"
-#include "mkv128/box_tables.hpp"
+#include "mkv128/sbox_tables.hpp"
 
 #include <wasm_simd128.h>
 
@@ -33,14 +33,14 @@ struct WasmTables {
     Block word_bytes[3]{};
 
     constexpr WasmTables() {
-        log1 = box_tables.log1;
+        log1 = sbox_tables.log1;
         log1[0] = 0xd5;
-        log11 = box_tables.log11;
-        log13 = box_tables.log13;
+        log11 = sbox_tables.log11;
+        log13 = sbox_tables.log13;
         log13[0] = 0xe5;
-        exp1 = box_tables.exp1;
+        exp1 = sbox_tables.exp1;
         for (unsigned i = 0; i < 16; ++i) {
-            exp11[i] = static_cast<Byte>(box_tables.exp11[i] << 4);
+            exp11[i] = static_cast<Byte>(sbox_tables.exp11[i] << 4);
             fifteen[i] = 15;
             reduction[i] = 0x2b;
             sixteen[i] = 16;
@@ -49,8 +49,8 @@ struct WasmTables {
         }
         for (unsigned i = 0; i < 15; ++i) {
             // 7 = 1 / 13 mod 15.
-            zero_low[i] = box_tables.inverse[box_tables.exp1[(7 * i) % 15]];
-            zero_high[i] = static_cast<Byte>(box_tables.inverse[box_tables.exp1[i]] << 4);
+            zero_low[i] = sbox_tables.inverse[sbox_tables.exp1[(7 * i) % 15]];
+            zero_high[i] = static_cast<Byte>(sbox_tables.inverse[sbox_tables.exp1[i]] << 4);
         }
     }
 };
@@ -67,11 +67,11 @@ template <class T> MKV_INLINE T opaque(T x) {
 // cannot see through. As v128.const, V8 rematerializes each constant from
 // immediates at every use (four or five instructions on x86-64) instead of
 // spilling it, which made the 16-block batch twice as slow.
-struct Box {
+struct SboxRegisters {
     Vector log1, log11, log13, exp1, exp11, zero_low, zero_high;
     Vector fifteen, reduction, sixteen, zero, word_bytes[3];
 
-    MKV_INLINE explicit Box(const WasmTables* t = opaque(&wasm_tables))
+    MKV_INLINE explicit SboxRegisters(const WasmTables* t = opaque(&wasm_tables))
         : log1(load(t->log1)), log11(load(t->log11)), log13(load(t->log13)), exp1(load(t->exp1)),
           exp11(load(t->exp11)), zero_low(load(t->zero_low)), zero_high(load(t->zero_high)),
           fifteen(load(t->fifteen)), reduction(load(t->reduction)), sixteen(load(t->sixteen)),
@@ -98,7 +98,7 @@ MKV_INLINE Vector lookup(Vector table, Vector index) {
 #endif
 }
 
-MKV_INLINE Vector sbox(Vector x, const Box& t) {
+MKV_INLINE Vector sbox(Vector x, const SboxRegisters& t) {
     const auto b_log = lookup(t.log1, x & t.fifteen);
     const auto a = wasm_u16x8_shr(x, 4) & t.fifteen;
     const auto h = wasm_i8x16_add(lookup(t.log13, a), b_log);
@@ -112,7 +112,7 @@ MKV_INLINE Vector sbox(Vector x, const Box& t) {
 
 // Multiplication by x in the LFSR field. Without opaque, LLVM turns the
 // doubling and the sign mask into byte shifts, which V8 expands on x86-64.
-MKV_INLINE Vector lfsr_xtime(Vector f, const Box& t) {
+MKV_INLINE Vector lfsr_xtime(Vector f, const SboxRegisters& t) {
     return wasm_i8x16_add(f, opaque(f)) ^ (wasm_i8x16_lt(f, t.zero) & t.reduction);
 }
 
@@ -121,7 +121,7 @@ struct Simd128 {
     using Vector = v128_t;
     static constexpr unsigned width = 16;
     static constexpr bool xtime_offset = false;
-    Box box;
+    SboxRegisters box;
 
     static Vector byte(int b) { return splat(b); }
 
@@ -184,18 +184,18 @@ struct WasmInverseTables {
     Block log1{}, log2{}, log4{}, exp7{}, exp7_high{}, zero_low{}, zero_high{};
 
     constexpr WasmInverseTables() {
-        log1 = inverse_box_tables.log1;
+        log1 = inverse_sbox_tables.log1;
         log1[0] = 0xe5;
-        log2 = inverse_box_tables.log2;
-        log4 = inverse_box_tables.log4;
+        log2 = inverse_sbox_tables.log2;
+        log4 = inverse_sbox_tables.log4;
         log4[0] = 0xd5;
-        exp7 = inverse_box_tables.exp7;
+        exp7 = inverse_sbox_tables.exp7;
         for (unsigned i = 0; i < 16; ++i)
             exp7_high[i] = static_cast<Byte>(exp7[i] << 4);
         for (unsigned i = 0; i < 15; ++i) {
-            zero_low[i] = static_cast<Byte>(box_tables.inverse[box_tables.exp1[i]] << 4);
+            zero_low[i] = static_cast<Byte>(sbox_tables.inverse[sbox_tables.exp1[i]] << 4);
             // 4 = 1 / 4 mod 15.
-            zero_high[i] = box_tables.inverse[box_tables.exp1[(4 * i) % 15]];
+            zero_high[i] = sbox_tables.inverse[sbox_tables.exp1[(4 * i) % 15]];
         }
     }
 };
@@ -203,11 +203,12 @@ struct WasmInverseTables {
 alignas(16) constexpr WasmInverseTables wasm_inverse_tables{};
 
 // The inverse S-box tables, loaded through a pointer the compiler cannot
-// see through, like Box.
-struct WasmInverseBox {
+// see through, like SboxRegisters.
+struct WasmInverseSboxRegisters {
     Vector log1, log2, log4, exp7, exp7_high, zero_low, zero_high;
 
-    MKV_INLINE explicit WasmInverseBox(const WasmInverseTables* t = opaque(&wasm_inverse_tables))
+    MKV_INLINE explicit WasmInverseSboxRegisters(
+        const WasmInverseTables* t = opaque(&wasm_inverse_tables))
         : log1(load(t->log1)), log2(load(t->log2)), log4(load(t->log4)), exp7(load(t->exp7)),
           exp7_high(load(t->exp7_high)), zero_low(load(t->zero_low)),
           zero_high(load(t->zero_high)) {}
@@ -220,7 +221,8 @@ struct WasmInverseBox {
 // and l stay past the tables in the zero cases, and h + 0x2b is log L (H
 // zero), 16 + 4 log H (L zero) or past both zero tables, which hold the
 // input of those cases: L^14 << 4 or H^14.
-MKV_INLINE Vector wasm_inverse_sbox(Vector y, const WasmInverseBox& t, const Box& box) {
+MKV_INLINE Vector wasm_inverse_sbox(Vector y, const WasmInverseSboxRegisters& t,
+                                    const SboxRegisters& box) {
     const auto low = y & box.fifteen;
     const auto high = wasm_u16x8_shr(y, 4) & box.fifteen;
     const auto h = wasm_i8x16_add(lookup(t.log1, low), lookup(t.log4, high));
@@ -234,7 +236,7 @@ MKV_INLINE Vector wasm_inverse_sbox(Vector y, const WasmInverseBox& t, const Box
 
 // The Ops of the inverse batch, with the LFSR step of the forward one.
 struct Simd128Inverse : Simd128 {
-    WasmInverseBox inverse;
+    WasmInverseSboxRegisters inverse;
 
     MKV_INLINE Vector inverse_substitute(Vector y) const {
         return wasm_inverse_sbox(y, inverse, box);
@@ -242,15 +244,18 @@ struct Simd128Inverse : Simd128 {
 };
 
 // One block: the four words of a round side by side in one register.
-template <bool Canonical> MKV_INLINE Vector substitute(Vector x, const Box& t) {
+template <bool Canonical> MKV_INLINE Vector substitute(Vector x, const SboxRegisters& t) {
     const auto y = sbox(x, t);
     if constexpr (Canonical)
         return y ^ splat(1);
     return y;
 }
 
+// A round up to XWords in the single-block layout, as in ssse3.cpp: the
+// rotation and the byte broadcasts are constant shuffles.
 template <bool Canonical = false>
-MKV_INLINE Vector local(Vector x, Vector first, Vector second, const Box& t) {
+MKV_INLINE Vector round_before_xwords(Vector x, Vector first, Vector second,
+                                      const SboxRegisters& t) {
     // The rotation of word i by i bytes, then each byte of the rotated
     // words replicated over its word.
     x = substitute<Canonical>(x ^ first, t);
@@ -274,20 +279,21 @@ MKV_INLINE Vector local(Vector x, Vector first, Vector second, const Box& t) {
 }
 
 template <bool Canonical = false>
-MKV_INLINE Vector layer(Vector x, Vector first, Vector second, const Box& t) {
-    // MixWords: with e = x rotated by two words, each word becomes the XOR
+MKV_INLINE Vector round_function(Vector x, Vector first, Vector second, const SboxRegisters& t) {
+    // XWords: with e = x rotated by two words, each word becomes the XOR
     // of the other three, which is e ^ swap(x ^ e) for swap exchanging the
     // words in each half.
-    x = local<Canonical>(x, first, second, t);
+    x = round_before_xwords<Canonical>(x, first, second, t);
     const auto e = wasm_i64x2_shuffle(x, x, 1, 0);
     const auto f = x ^ e;
     return e ^ wasm_i32x4_shuffle(f, f, 1, 0, 3, 2);
 }
 
-// The inverse of layer with the same keys: MixWords, which undoes itself,
-// then local backwards.
-MKV_INLINE Vector inverse_layer(Vector x, Vector first, Vector second, const Box& t,
-                                const WasmInverseBox& inverse) {
+// The inverse of round_function with the same keys: XWords, which undoes itself,
+// then round_before_xwords backwards.
+MKV_INLINE Vector inverse_round_function(Vector x, Vector first, Vector second,
+                                         const SboxRegisters& t,
+                                         const WasmInverseSboxRegisters& inverse) {
     const auto e = wasm_i64x2_shuffle(x, x, 1, 0);
     const auto f = x ^ e;
     x = e ^ wasm_i32x4_shuffle(f, f, 1, 0, 3, 2);
@@ -321,7 +327,7 @@ Block save(Vector x) {
 template <unsigned Registers>
 void small_ctr(const Block* keys, const Iv96& nonce, std::uint32_t counter, Byte* out,
                const Byte* in) noexcept {
-    const Box t;
+    const SboxRegisters t;
     Vector x[Registers];
     for (unsigned j = 0; j < Registers; ++j)
         x[j] = load(counter_block(nonce, counter + j));
@@ -329,7 +335,7 @@ void small_ctr(const Block* keys, const Iv96& nonce, std::uint32_t counter, Byte
         const auto first = load(keys[r]), second = load(keys[r + 1]);
         MKV_UNROLL
         for (unsigned j = 0; j < Registers; ++j)
-            x[j] = layer(x[j], first, second, t);
+            x[j] = round_function(x[j], first, second, t);
     }
     const auto last = load(keys[18]);
     for (unsigned j = 0; j < Registers; ++j) {
@@ -340,16 +346,16 @@ void small_ctr(const Block* keys, const Iv96& nonce, std::uint32_t counter, Byte
     }
 }
 
-// simd128_prepare_prefix on one nonce per register: the first round pair
-// of words 0..2, and the second of word 3 after MixWords.
+// simd128_prepare_prefix on one nonce per register: the first round
+// of words 0..2, and the second of word 3 after XWords.
 MKV_INLINE Vector prefix1(Vector counter0, Vector k0, Vector k1, Vector k2, Vector k3,
-                          const Box& t) {
+                          const SboxRegisters& t) {
     const auto zero = splat(0);
-    const auto cached = local(counter0, k0, k1, t);
+    const auto cached = round_before_xwords(counter0, k0, k1, t);
     // Words 1 and 2 shifted down to word 0, and their sum moved to word 3.
     const auto sum = cached ^ wasm_i32x4_shuffle(cached, zero, 1, 2, 3, 4) ^
                      wasm_i32x4_shuffle(cached, zero, 2, 3, 4, 4);
-    const auto next = local(wasm_i32x4_shuffle(zero, sum, 0, 0, 0, 4), k2, k3, t);
+    const auto next = round_before_xwords(wasm_i32x4_shuffle(zero, sum, 0, 0, 0, 4), k2, k3, t);
     return wasm_i32x4_shuffle(cached, next, 0, 1, 2, 7);
 }
 
@@ -377,7 +383,7 @@ void simd128_prepare_prefixes(const Block* keys, const Iv96* nonces, Block* pref
     nonces += done;
     prefixes += done;
     count -= done;
-    const Box t;
+    const SboxRegisters t;
     const auto k0 = load(keys[0]), k1 = load(keys[1]), k2 = load(keys[2]), k3 = load(keys[3]);
     // Three nonces at a time; the last group repeats its last nonce.
     for (std::size_t base = 0; base < count; base += 3) {
@@ -393,34 +399,35 @@ void simd128_prepare_prefixes(const Block* keys, const Iv96* nonces, Block* pref
 }
 
 Block simd128_prepare_prefix(const Block* keys, const Iv96& nonce) noexcept {
-    const Box t;
+    const SboxRegisters t;
     return save(prefix1(load(counter_block(nonce, 0)), load(keys[0]), load(keys[1]), load(keys[2]),
                         load(keys[3]), t));
 }
 
-void simd128_twice(const Block* first, Block* states) noexcept {
-    const Box t;
+void simd128_double_round(const Block* first, Block* states) noexcept {
+    const SboxRegisters t;
     const auto zero = splat(0);
-    auto a = layer<true>(load(states[0]), load(first[0]), zero, t);
-    auto b = layer<true>(load(states[1]), load(first[1]), zero, t);
-    states[0] = save(layer<true>(a, zero, zero, t));
-    states[1] = save(layer<true>(b, zero, zero, t));
+    auto a = round_function<true>(load(states[0]), load(first[0]), zero, t);
+    auto b = round_function<true>(load(states[1]), load(first[1]), zero, t);
+    states[0] = save(round_function<true>(a, zero, zero, t));
+    states[1] = save(round_function<true>(b, zero, zero, t));
 }
 
 Block simd128_block(const Block* schedule, Block state) noexcept {
-    const Box t;
+    const SboxRegisters t;
     auto x = load(state);
     for (unsigned round = 0; round < 18; round += 2)
-        x = layer(x, load(schedule[round]), load(schedule[round + 1]), t);
+        x = round_function(x, load(schedule[round]), load(schedule[round + 1]), t);
     return save(x ^ load(schedule[18]));
 }
 
 Block simd128_inverse_block(const Block* schedule, Block state) noexcept {
-    const Box t;
-    const WasmInverseBox inverse;
+    const SboxRegisters t;
+    const WasmInverseSboxRegisters inverse;
     auto x = load(state) ^ load(schedule[18]);
     for (unsigned round = 18; round > 0; round -= 2)
-        x = inverse_layer(x, load(schedule[round - 2]), load(schedule[round - 1]), t, inverse);
+        x = inverse_round_function(x, load(schedule[round - 2]), load(schedule[round - 1]), t,
+                                   inverse);
     return save(x);
 }
 
@@ -460,14 +467,14 @@ void simd128_wide_ctr16(const WideKey* wide, const Block& prefix, std::uint32_t 
 
 // Exhaustive check of the SIMD128 S-box against the reference definition.
 bool simd128_sbox_selftest() noexcept {
-    const Box t;
+    const SboxRegisters t;
     for (unsigned base = 0; base < 256; base += 16) {
         Block in, out;
         for (unsigned i = 0; i < 16; ++i)
             in[i] = static_cast<Byte>(base + i);
         out = save(sbox(load(in), t));
         for (unsigned i = 0; i < 16; ++i)
-            if (out[i] != static_cast<Byte>(box(in[i]) ^ 1))
+            if (out[i] != static_cast<Byte>(detail::sbox(in[i]) ^ 1))
                 return false;
     }
     return true;

@@ -2,12 +2,12 @@
 // The portable block cipher. Each S-box layer is bitsliced: the block is
 // transposed into four 32-bit planes, where plane b holds bit b of the low
 // nibble of every byte in its low half and bit b of the high nibble in its
-// high half. The GF(16) arithmetic of box then works on all 32 nibbles at
+// high half. The GF(16) arithmetic of sbox then works on all 32 nibbles at
 // once with AND and XOR only, so it is constant-time without tables or
 // comparisons. The linear layers work on the block as four 32-bit words.
 // portable_pair runs two blocks in the halves of 64-bit words, which on
 // 64-bit targets costs less than two single blocks. The state stays in
-// planes across MixWords and the key before the next S-boxes, so the even
+// planes across XWords and the key before the next S-boxes, so the even
 // round keys are stored in planes (portable_prepare).
 
 #include "mkv128/mkv128.hpp"
@@ -195,10 +195,10 @@ Words<std::uint64_t> from_planes(const Planes<std::uint64_t>& planes) noexcept {
     return combine(one(0), one(1));
 }
 
-// box from mkv128.hpp on all 16 bytes of each block: with h and l the high
+// sbox from mkv128.hpp on all 16 bytes of each block: with h and l the high
 // and low nibbles, the low nibble becomes h^11 l, or h^14 if l is 0, and
 // the high nibble h^8 l^11, or l^14 if h is 0, plus 1.
-template <LaneWord Lane> Planes<Lane> box(const Planes<Lane>& x) noexcept {
+template <LaneWord Lane> Planes<Lane> sbox(const Planes<Lane>& x) noexcept {
     const auto p8 = square(square(square(x)));
     // x^11 = (x^14)^4.
     const auto p14 = inverse(x);
@@ -211,11 +211,11 @@ template <LaneWord Lane> Planes<Lane> box(const Planes<Lane>& x) noexcept {
     return {one(0) ^ repeat<Lane>(0xffffu), one(1), one(2), one(3)};
 }
 
-// inverse_box from mkv128.hpp on all 16 bytes of each block: with H and L
+// inverse_sbox from mkv128.hpp on all 16 bytes of each block: with H and L
 // the high and low nibbles after removing the constant, the high nibble
 // becomes L^7 H^13, or L^14 if H is 0, and the low nibble L^14 H^7, or H^14
 // if L is 0. With i = (H^14, L^14), L^7 = (L^14)^8 and H^13 = (H^14)^2.
-template <LaneWord Lane> Planes<Lane> inverse_box(Planes<Lane> y) noexcept {
+template <LaneWord Lane> Planes<Lane> inverse_sbox(Planes<Lane> y) noexcept {
     y.bit[0] ^= repeat<Lane>(0xffffu);
     const auto i = inverse(y);
     const auto i_swapped = swap_halves(i);
@@ -225,9 +225,9 @@ template <LaneWord Lane> Planes<Lane> inverse_box(Planes<Lane> y) noexcept {
     return {one(0), one(1), one(2), one(3)};
 }
 
-// MixWords in planes, where lane j of each 16-bit half is byte j of the
+// XWords in planes, where lane j of each 16-bit half is byte j of the
 // block: byte j gets the XOR of bytes j mod 4, j mod 4 + 4, + 8 and + 12.
-template <LaneWord Lane> Planes<Lane> mix_words(const Planes<Lane>& x) noexcept {
+template <LaneWord Lane> Planes<Lane> xwords(const Planes<Lane>& x) noexcept {
     const auto one = [&](unsigned b) {
         Lane sum = x.bit[b] ^ (x.bit[b] >> 8);
         sum = (sum ^ (sum >> 4)) & repeat<Lane>(0x000f'000fu);
@@ -242,7 +242,7 @@ constexpr Planes<Lane> xor_planes(const Planes<Lane>& a, const Planes<Lane>& b) 
     return {a.bit[0] ^ b.bit[0], a.bit[1] ^ b.bit[1], a.bit[2] ^ b.bit[2], a.bit[3] ^ b.bit[3]};
 }
 
-// Written out, like blend and the end of box, because GCC vectorized
+// Written out, like blend and the end of sbox, because GCC vectorized
 // such four-word loops and then moved the words back to general registers.
 template <LaneWord Lane>
 constexpr Words<Lane> xor_words(const Words<Lane>& a, const Words<Lane>& b) {
@@ -263,49 +263,51 @@ template <LaneWord Lane> void transpose_bytes(Words<Lane>& w) noexcept {
     }
 }
 
-// Doubles every byte modulo x^8 + x^5 + x^3 + x + 1 (0x2b).
-template <LaneWord Lane> Lane twice(Lane x) noexcept {
+// xtime: doubles every byte modulo x^8 + x^5 + x^3 + x + 1 (0x2b).
+template <LaneWord Lane> Lane xtime(Lane x) noexcept {
     const Lane top = (x >> 7) & repeat<Lane>(0x0101'0101u);
     return ((x & repeat<Lane>(0x7f7f'7f7fu)) << 1) ^
            (((top << 8) - top) & repeat<Lane>(0x2b2b'2b2bu));
 }
 
-// A round on planes, with the first key in planes and the second in words.
-// The state stays in planes from MixWords to the next round's S-boxes, so
+// A round (§2.2.5) on planes, with the first key in planes and the second
+// in words. MixWords rotates the words and runs its four LFSR steps on
+// words.
+// The state stays in planes from XWords to the next round's S-boxes, so
 // that only the LFSR steps need the words.
 template <LaneWord Lane>
 Planes<Lane> round(const Planes<Lane>& state, const Planes<Lane>& first,
                    const Words<Lane>& second) noexcept {
-    auto words = from_planes(box(xor_planes(state, first)));
+    auto words = from_planes(sbox(xor_planes(state, first)));
     // Word w starts from byte w, and after the transpose word i holds byte i
     // of each such word, so that the four steps run on all words at once.
     for (unsigned w = 1; w < 4; ++w)
         words[w] = rotate_halves(words[w], 8 * w);
     transpose_bytes(words);
     for (unsigned step = 0; step < 4; ++step) {
-        const Lane next = words[0] ^ words[2] ^ words[3] ^ twice(words[1] ^ words[3]);
+        const Lane next = words[0] ^ words[2] ^ words[3] ^ xtime(words[1] ^ words[3]);
         words = {words[1], words[2], words[3], next};
     }
     transpose_bytes(words);
-    return mix_words(box(to_planes(xor_words(words, second))));
+    return xwords(sbox(to_planes(xor_words(words, second))));
 }
 
-// The inverse of round with the same keys. MixWords in planes is its own
+// The inverse of round with the same keys. XWords in planes is its own
 // inverse, and each LFSR step runs backwards: from (s1, s2, s3, next) the
 // dropped s0 is next ^ s2 ^ s3 ^ 2 (s1 ^ s3).
 template <LaneWord Lane>
 Planes<Lane> inverse_round(const Planes<Lane>& state, const Planes<Lane>& first,
                            const Words<Lane>& second) noexcept {
-    auto words = xor_words(from_planes(inverse_box(mix_words(state))), second);
+    auto words = xor_words(from_planes(inverse_sbox(xwords(state))), second);
     transpose_bytes(words);
     for (unsigned step = 0; step < 4; ++step) {
-        const Lane dropped = words[3] ^ words[1] ^ words[2] ^ twice(words[0] ^ words[2]);
+        const Lane dropped = words[3] ^ words[1] ^ words[2] ^ xtime(words[0] ^ words[2]);
         words = {dropped, words[0], words[1], words[2]};
     }
     transpose_bytes(words);
     for (unsigned w = 1; w < 4; ++w)
         words[w] = rotate_halves(words[w], 32 - 8 * w);
-    return xor_planes(inverse_box(to_planes(words)), first);
+    return xor_planes(inverse_sbox(to_planes(words)), first);
 }
 
 // Round keys 0, 2, ..., 16 in planes, as portable_prepare stores them.
@@ -340,9 +342,9 @@ Bytes8 xor_bytes8(const Bytes8& a, const Bytes8& b) noexcept {
     return result;
 }
 
-// box on all 64 bytes: the low nibbles are planes 0 to 3, the high ones 4
+// sbox on all 64 bytes: the low nibbles are planes 0 to 3, the high ones 4
 // to 7, so no halves need swapping.
-Bytes8 box(const Bytes8& x) noexcept {
+Bytes8 sbox(const Bytes8& x) noexcept {
     const Planes<std::uint64_t> low{x.bit[0], x.bit[1], x.bit[2], x.bit[3]};
     const Planes<std::uint64_t> high{x.bit[4], x.bit[5], x.bit[6], x.bit[7]};
     const auto low14 = inverse(low), high14 = inverse(high);
@@ -359,8 +361,8 @@ Bytes8 box(const Bytes8& x) noexcept {
     return result;
 }
 
-// inverse_box on all 64 bytes, as the Planes version does with the halves.
-Bytes8 inverse_box(Bytes8 y) noexcept {
+// inverse_sbox on all 64 bytes, as the Planes version does with the halves.
+Bytes8 inverse_sbox(Bytes8 y) noexcept {
     y.bit[0] = ~y.bit[0];
     const Planes<std::uint64_t> low{y.bit[0], y.bit[1], y.bit[2], y.bit[3]};
     const Planes<std::uint64_t> high{y.bit[4], y.bit[5], y.bit[6], y.bit[7]};
@@ -400,10 +402,10 @@ void lfsr_step(Bytes8& x) noexcept {
     std::uint64_t f[8];
     for (unsigned k = 0; k < 8; ++k)
         f[k] = x.bit[k] ^ (x.bit[k] >> 32);
-    const std::uint64_t twice[8] = {f[7], f[0] ^ f[7], f[1], f[2] ^ f[7],
-                                    f[3], f[4] ^ f[7], f[5], f[6]};
+    const std::uint64_t doubled[8] = {f[7], f[0] ^ f[7], f[1], f[2] ^ f[7],
+                                      f[3], f[4] ^ f[7], f[5], f[6]};
     for (unsigned k = 0; k < 8; ++k) {
-        const std::uint64_t next = f[k] ^ (x.bit[k] >> 48) ^ (twice[k] >> 16);
+        const std::uint64_t next = f[k] ^ (x.bit[k] >> 48) ^ (doubled[k] >> 16);
         x.bit[k] = (x.bit[k] >> 16) | (next << 48);
     }
 }
@@ -415,17 +417,17 @@ void inverse_lfsr_step(Bytes8& x) noexcept {
     std::uint64_t g[8];
     for (unsigned k = 0; k < 8; ++k)
         g[k] = x.bit[k] ^ (x.bit[k] >> 32);
-    const std::uint64_t twice[8] = {g[7], g[0] ^ g[7], g[1], g[2] ^ g[7],
-                                    g[3], g[4] ^ g[7], g[5], g[6]};
+    const std::uint64_t doubled[8] = {g[7], g[0] ^ g[7], g[1], g[2] ^ g[7],
+                                      g[3], g[4] ^ g[7], g[5], g[6]};
     for (unsigned k = 0; k < 8; ++k) {
-        const std::uint64_t dropped = (g[k] >> 16) ^ (x.bit[k] >> 32) ^ twice[k];
+        const std::uint64_t dropped = (g[k] >> 16) ^ (x.bit[k] >> 32) ^ doubled[k];
         x.bit[k] = (x.bit[k] << 16) | (dropped & 0xffffu);
     }
 }
 
-// MixWords: within each segment, byte j of each word gets the XOR of byte
+// XWords: within each segment, byte j of each word gets the XOR of byte
 // j of all four words.
-std::uint64_t mix_words(std::uint64_t x) noexcept {
+std::uint64_t xwords(std::uint64_t x) noexcept {
     std::uint64_t sum = x ^ (x >> 8);
     sum = (sum ^ (sum >> 4)) & 0x000f'000f'000f'000fu;
     sum ^= sum << 4;
@@ -433,27 +435,27 @@ std::uint64_t mix_words(std::uint64_t x) noexcept {
 }
 
 Bytes8 quad_round(Bytes8 x, const Bytes8& first, const Bytes8& second) noexcept {
-    x = box(xor_bytes8(x, first));
+    x = sbox(xor_bytes8(x, first));
     for (auto& plane : x.bit)
         plane = gather_words(plane);
     for (unsigned step = 0; step < 4; ++step)
         lfsr_step(x);
-    x = box(xor_bytes8(x, second));
+    x = sbox(xor_bytes8(x, second));
     for (auto& plane : x.bit)
-        plane = mix_words(plane);
+        plane = xwords(plane);
     return x;
 }
 
 // The inverse of quad_round with the same keys.
 Bytes8 inverse_quad_round(Bytes8 x, const Bytes8& first, const Bytes8& second) noexcept {
     for (auto& plane : x.bit)
-        plane = mix_words(plane);
-    x = xor_bytes8(inverse_box(x), second);
+        plane = xwords(plane);
+    x = xor_bytes8(inverse_sbox(x), second);
     for (unsigned step = 0; step < 4; ++step)
         inverse_lfsr_step(x);
     for (auto& plane : x.bit)
         plane = scatter_words(plane);
-    return xor_bytes8(inverse_box(x), first);
+    return xor_bytes8(inverse_sbox(x), first);
 }
 
 // Swaps the block and byte indices of the lanes: lane 16 b + 4 w + j and
@@ -519,7 +521,7 @@ Bytes8 quad_key(const std::uint32_t* wide, unsigned round) noexcept {
 
 } // namespace
 
-void portable_twice(const Block* first, Block* states) noexcept {
+void portable_double_round(const Block* first, Block* states) noexcept {
     constexpr Words<std::uint64_t> zero_words{};
     constexpr Planes<std::uint64_t> zero_planes{};
     const auto keys = to_planes(combine(load(first[0]), load(first[1])));

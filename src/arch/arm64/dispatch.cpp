@@ -149,8 +149,8 @@ Ghash best_ghash() noexcept {
 
 void setup_cipher(Cipher id, std::span<const Byte, 32> key, CipherState& cipher) noexcept {
     const bool eor3 = id == Cipher::arm64_neon_sha3;
-    expand(key, cipher.keys, eor3 ? sha3::neon_twice : armv8::neon_twice);
-    fold_box_constant(cipher.keys);
+    expand(key, cipher.keys, eor3 ? sha3::neon_double_round : armv8::neon_double_round);
+    fold_sbox_constant(cipher.keys);
     cipher.engine = eor3 ? sha3_engine : armv8_engine;
 }
 

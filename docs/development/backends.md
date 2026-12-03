@@ -12,7 +12,7 @@
 | `src/arch/dispatch.hpp` | The interface each architecture implements: available implementations, runtime detection, and filling a key schedule and engine or GHASH powers |
 | `src/arch/prefix_planes.hpp` | The cached-prefix CTR kernel, shared by the SIMD backends of every architecture through an Ops object per backend |
 | `src/arch/block_planes.hpp` | The batches of independent blocks for ECB and XTS, encryption and decryption, built on the same Ops and round functions |
-| `src/arch/inverse_box.hpp` | The inverse S-box tables, and an inverse S-box from 16-entry table lookups for SSSE3; AVX2, NEON and SIMD128 have their own with the tricks of their forward S-boxes |
+| `src/arch/inverse_sbox.hpp` | The inverse S-box tables, and an inverse S-box from 16-entry table lookups for SSSE3; AVX2, NEON and SIMD128 have their own with the tricks of their forward S-boxes |
 | `src/arch/portable/` | Dispatch for builds without architecture-specific code |
 | `src/arch/x86/` | x86-64 kernels, runtime detection and their description as cipher engines |
 | `src/arch/wasm/` | WebAssembly SIMD128 kernels and their description as a cipher engine, and the SIMD128 GHASH, chosen at build time |
@@ -109,7 +109,7 @@ CPUs select it when they have GFNI, as Linux keeps 256-bit VAES there.
 | Implementation | Minimum hardware | Details |
 |---|---|---|
 | `Cipher::arm64_neon` | Any AArch64 processor (Advanced SIMD is part of the baseline) | Single-block and 16-block cached CTR kernels. The S-box uses one- and two-register TBL lookups and a TBX for the zero cases, in nine table registers |
-| `Cipher::arm64_neon_sha3` | FEAT_SHA3, detected at runtime (Armv9 cores such as the Cortex-A720, X4 and X925, and Apple M1 and later) | The same kernels built with EOR3: three-way XORs in the LFSR steps, and MixWords merged with the next round key. 6 to 9% fewer cycles than `arm64_neon` on the same core |
+| `Cipher::arm64_neon_sha3` | FEAT_SHA3, detected at runtime (Armv9 cores such as the Cortex-A720, X4 and X925, and Apple M1 and later) | The same kernels built with EOR3: three-way XORs in the LFSR steps, and XWords merged with the next round key. 6 to 9% fewer cycles than `arm64_neon` on the same core |
 | `Ghash::arm64_pmull` | PMULL (FEAT_PMULL), detected at runtime | Bit-reversed values (one RBIT), Karatsuba products and one two-multiply reduction per group of up to eight blocks, with H^1..H^8 in the key |
 
 The AArch64 implementations need a GNU-style compiler driver (GCC or Clang)
@@ -157,7 +157,7 @@ immediates at every use on x86-64 instead of spilling it to the stack.
 ## Shared kernel design
 
 A cached CTR batch reuses three nonce-dependent word transformations in its
-first round pair and one in its second. Full batches XOR data while writing
+first round and one in its second. Full batches XOR data while writing
 blocks out of the SIMD registers. Sealing can compute the tag mask from a
 spare counter lane. Opening verifies the full tag before writing any plaintext.
 Batches of every SIMD cipher use round keys with each byte replicated to 32

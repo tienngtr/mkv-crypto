@@ -3,8 +3,8 @@
 // namespace of each instruction set.
 
 // The NEON S-box omits the constant 0x01 output offset, so these take round
-// keys adjusted by fold_box_constant, except neon_twice for the key schedule.
-void neon_twice(const Block*, Block*) noexcept;
+// keys adjusted by fold_sbox_constant, except neon_double_round for the key schedule.
+void neon_double_round(const Block*, Block*) noexcept;
 Block neon_block(const Block*, Block) noexcept;
 // The inverse cipher on one block, with the same schedule.
 Block neon_inverse_block(const Block*, Block) noexcept;
@@ -37,7 +37,7 @@ bool neon_sbox_selftest() noexcept;
 // The kernels above, for code that takes one instruction set's kernels as a
 // template argument.
 struct Kernels {
-    static constexpr auto twice = neon_twice;
+    static constexpr auto double_round = neon_double_round;
     static constexpr auto block = neon_block;
     static constexpr auto prepare_prefix = neon_prepare_prefix;
     static constexpr auto prepare_prefixes = neon_prepare_prefixes;

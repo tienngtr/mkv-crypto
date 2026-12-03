@@ -81,7 +81,7 @@ constexpr WideBatch portable_wide{
 } // namespace
 
 void setup_portable(std::span<const Byte, 32> key, CipherState& state) noexcept {
-    expand(key, state.keys, portable_twice);
+    expand(key, state.keys, portable_double_round);
     portable_prepare(state.keys);
     state.engine = {
         .block = portable_block,
@@ -169,7 +169,7 @@ void portable_inverse_blocks(const Block* keys, const Byte* in, Byte* out, std::
 
 // The inverse cipher takes the same schedule as the forward one.
 void setup_portable_inverse(std::span<const Byte, 32> key, InverseCipherState& state) noexcept {
-    expand(key, state.keys, portable_twice);
+    expand(key, state.keys, portable_double_round);
     portable_prepare(state.keys);
     state.blocks = [](const Block*, const Block* inverse_keys, const Byte* in, Byte* out,
                       std::size_t count, const UnitTweaks* tweaks) noexcept {

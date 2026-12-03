@@ -6,10 +6,10 @@
 // include guard and no other file includes it.
 #include "arch/arm64/kernels.hpp"
 #include "arch/block_planes.hpp"
-#include "arch/inverse_box.hpp"
+#include "arch/inverse_sbox.hpp"
 #include "arch/prefix_planes.hpp"
 #include "common/compiler.hpp"
-#include "mkv128/box_tables.hpp"
+#include "mkv128/sbox_tables.hpp"
 
 #include <arm_neon.h>
 
@@ -33,18 +33,18 @@ struct NeonTables {
     Byte exp1[32]{}, exp11[32]{}, zero[32]{};
 
     constexpr NeonTables() {
-        log1 = box_tables.log1;
+        log1 = sbox_tables.log1;
         log1[0] = 0xd5;
-        log13 = box_tables.log13;
+        log13 = sbox_tables.log13;
         log13[0] = 0xe5;
         for (unsigned i = 0; i < 32; ++i) {
-            exp1[i] = box_tables.exp1[i % 15];
-            exp11[i] = box_tables.exp11[i % 15];
+            exp1[i] = sbox_tables.exp1[i % 15];
+            exp11[i] = sbox_tables.exp11[i % 15];
         }
         for (unsigned i = 0; i < 15; ++i) {
             // 7 = 1 / 13 mod 15.
-            zero[i] = box_tables.inverse[box_tables.exp1[(7 * i) % 15]];
-            zero[16 + i] = static_cast<Byte>(box_tables.inverse[box_tables.exp1[i]] << 4);
+            zero[i] = sbox_tables.inverse[sbox_tables.exp1[(7 * i) % 15]];
+            zero[16 + i] = static_cast<Byte>(sbox_tables.inverse[sbox_tables.exp1[i]] << 4);
         }
     }
 };
@@ -57,12 +57,12 @@ alignas(16) constexpr NeonTables neon_tables{};
 // tables stay visible: with 16 state planes there are too few registers to
 // hold them all, and reloading a table from read-only memory uses a load
 // pipe instead of spilling it to the stack.
-struct Box {
+struct SboxRegisters {
     Vector log1, log11, log13, mask, reduction;
     uint8x16x2_t exp1, exp11, zero;
 
-    MKV_INLINE Box()
-        : log1(load(neon_tables.log1)), log11(load(box_tables.log11)),
+    MKV_INLINE SboxRegisters()
+        : log1(load(neon_tables.log1)), log11(load(sbox_tables.log11)),
           log13(load(neon_tables.log13)), mask(vdupq_n_u8(15)), reduction(vdupq_n_u8(0x2b)),
           exp1(vld1q_u8_x2(neon_tables.exp1)), exp11(vld1q_u8_x2(neon_tables.exp11)),
           zero(vld1q_u8_x2(neon_tables.zero)) {
@@ -83,7 +83,7 @@ struct Box {
 //   output from a 32-byte table. Otherwise h + 0x2b is from 0x2b to 0x47, so
 //   TBX keeps the product. 0x2b is also the LFSR reduction constant, so the
 //   S-box needs no register of its own for it.
-MKV_INLINE Vector sbox(Vector x, const Box& t) {
+MKV_INLINE Vector sbox(Vector x, const SboxRegisters& t) {
     const auto b_log = vqtbl1q_u8(t.log1, vandq_u8(x, t.mask));
     const auto a = vshrq_n_u8(x, 4);
     const auto high_log = vaddq_u8(vqtbl1q_u8(t.log13, a), b_log);
@@ -93,7 +93,7 @@ MKV_INLINE Vector sbox(Vector x, const Box& t) {
 }
 
 // Multiplication by x in the LFSR field, and s ^ xtime(f).
-MKV_INLINE Vector xtime(Vector f, const Box& t) {
+MKV_INLINE Vector xtime(Vector f, const SboxRegisters& t) {
     return vaddq_u8(f, f) ^ (vcltzq_s8(vreinterpretq_s8_u8(f)) & t.reduction);
 }
 
@@ -105,7 +105,7 @@ MKV_INLINE Vector xor3(Vector a, Vector b, Vector c) {
 #endif
 }
 
-MKV_INLINE Vector xtime_xor(Vector f, Vector s, const Box& t) {
+MKV_INLINE Vector xtime_xor(Vector f, Vector s, const SboxRegisters& t) {
     return xor3(s, vaddq_u8(f, f), vcltzq_s8(vreinterpretq_s8_u8(f)) & t.reduction);
 }
 
@@ -114,7 +114,7 @@ struct Neon {
     using Vector = uint8x16_t;
     static constexpr unsigned width = 16;
     static constexpr bool xtime_offset = false;
-    // Words per round_pair group. One word at a time measured fastest with
+    // Words per round_on_words group. One word at a time measured fastest with
     // EOR3: 3.5% fewer cycles than two on a Cortex-X4 and Cortex-A720.
     // Without it, two words: the same as one on a Cortex-A76 and 3% faster
     // than one on a Cortex-A55; four were 2% slower on both.
@@ -123,7 +123,7 @@ struct Neon {
 #else
     static constexpr unsigned group = 2;
 #endif
-    Box box;
+    SboxRegisters box;
 
     static Vector byte(int b) { return vdupq_n_u8(static_cast<std::uint8_t>(b)); }
 
@@ -173,7 +173,7 @@ struct Neon {
 
     MKV_INLINE Vector xtime(Vector f) const { return MKV_NEON_ISA::xtime(f, box); }
 #if defined(__ARM_FEATURE_SHA3)
-    // With EOR3, prefix_rounds also folds the round keys into MixWords.
+    // With EOR3, prefix_rounds also folds the round keys into XWords.
     static Vector xor3(Vector a, Vector b, Vector c) { return veor3q_u8(a, b, c); }
 
     MKV_INLINE Vector xtime_xor(Vector f, Vector s) const {
@@ -189,17 +189,17 @@ struct NeonInverseTables {
     Byte exp7[32]{}, zero[32]{};
 
     constexpr NeonInverseTables() {
-        log1 = inverse_box_tables.log1;
+        log1 = inverse_sbox_tables.log1;
         log1[0] = 0xe5;
-        log2 = inverse_box_tables.log2;
-        log4 = inverse_box_tables.log4;
+        log2 = inverse_sbox_tables.log2;
+        log4 = inverse_sbox_tables.log4;
         log4[0] = 0xd5;
         for (unsigned i = 0; i < 32; ++i)
-            exp7[i] = inverse_box_tables.exp7[i % 15];
+            exp7[i] = inverse_sbox_tables.exp7[i % 15];
         for (unsigned i = 0; i < 15; ++i) {
-            zero[i] = static_cast<Byte>(box_tables.inverse[box_tables.exp1[i]] << 4);
+            zero[i] = static_cast<Byte>(sbox_tables.inverse[sbox_tables.exp1[i]] << 4);
             // 4 = 1 / 4 mod 15.
-            zero[16 + i] = box_tables.inverse[box_tables.exp1[(4 * i) % 15]];
+            zero[16 + i] = sbox_tables.inverse[sbox_tables.exp1[(4 * i) % 15]];
         }
     }
 };
@@ -214,17 +214,18 @@ alignas(16) constexpr NeonInverseTables neon_inverse_tables{};
 // the zero cases, and h + 0x2b is log L (H zero), 16 + 4 log H (L zero) or
 // past the table (both). One TBX then replaces the zero product with the
 // input from a 32-byte table: L^14 << 4 or H^14.
-struct NeonInverseBox {
+struct NeonInverseSboxRegisters {
     Vector log1, log2, log4;
     uint8x16x2_t exp7, zero;
 
-    MKV_INLINE NeonInverseBox()
+    MKV_INLINE NeonInverseSboxRegisters()
         : log1(load(neon_inverse_tables.log1)), log2(load(neon_inverse_tables.log2)),
           log4(load(neon_inverse_tables.log4)), exp7(vld1q_u8_x2(neon_inverse_tables.exp7)),
           zero(vld1q_u8_x2(neon_inverse_tables.zero)) {}
 };
 
-MKV_INLINE Vector inverse_sbox(Vector y, const NeonInverseBox& t, const Box& box) {
+MKV_INLINE Vector inverse_sbox(Vector y, const NeonInverseSboxRegisters& t,
+                               const SboxRegisters& box) {
     const auto low = vandq_u8(y, box.mask);
     const auto high = vshrq_n_u8(y, 4);
     const auto h = vaddq_u8(vqtbl1q_u8(t.log1, low), vqtbl1q_u8(t.log4, high));
@@ -234,10 +235,10 @@ MKV_INLINE Vector inverse_sbox(Vector y, const NeonInverseBox& t, const Box& box
 }
 
 // The Ops of the inverse batch, with the LFSR step of the forward one. The
-// inverse round pairs keep all four words per group: with EOR3, groups of
+// inverse rounds keep all four words per group: with EOR3, groups of
 // one or two words cost 2-7% more on a Cortex-X925 and Cortex-A720.
 struct NeonInverse : Neon {
-    NeonInverseBox inverse;
+    NeonInverseSboxRegisters inverse;
 
     MKV_INLINE Vector inverse_substitute(Vector y) const {
         return MKV_NEON_ISA::inverse_sbox(y, inverse, box);
@@ -245,7 +246,7 @@ struct NeonInverse : Neon {
 };
 
 // One block: the four words of a round side by side in one register.
-template <bool Canonical> MKV_INLINE Vector substitute(Vector x, const Box& t) {
+template <bool Canonical> MKV_INLINE Vector substitute(Vector x, const SboxRegisters& t) {
     const auto y = sbox(x, t);
     if constexpr (Canonical)
         return y ^ vdupq_n_u8(1);
@@ -262,8 +263,11 @@ alignas(16) constexpr std::uint32_t byte_masks[3][4] = {
     {0xff0000, 0xff0000, 0xff0000, 0xff0000}
 };
 
+// A round up to XWords in the single-block layout, as in ssse3.cpp: the
+// rotation and the byte broadcasts are TBL lookups.
 template <bool Canonical = false>
-MKV_INLINE Vector local(Vector x, Vector first, Vector second, const Box& t) {
+MKV_INLINE Vector round_before_xwords(Vector x, Vector first, Vector second,
+                                      const SboxRegisters& t) {
     x = vqtbl1q_u8(substitute<Canonical>(x ^ first, t), vld1q_u8(rotation));
     const auto index = vld1q_u8(first_byte);
     const auto one = vdupq_n_u8(1);
@@ -285,19 +289,20 @@ MKV_INLINE Vector local(Vector x, Vector first, Vector second, const Box& t) {
 }
 
 template <bool Canonical = false>
-MKV_INLINE Vector layer(Vector x, Vector first, Vector second, const Box& t) {
-    // MixWords: with e = x rotated by two words, each word becomes the XOR
+MKV_INLINE Vector round_function(Vector x, Vector first, Vector second, const SboxRegisters& t) {
+    // XWords: with e = x rotated by two words, each word becomes the XOR
     // of the other three, which is e ^ swap(x ^ e) for swap exchanging the
     // words in each half.
-    x = local<Canonical>(x, first, second, t);
+    x = round_before_xwords<Canonical>(x, first, second, t);
     const auto e = vextq_u8(x, x, 8);
     return e ^ vreinterpretq_u8_u32(vrev64q_u32(vreinterpretq_u32_u8(x ^ e)));
 }
 
-// The inverse of layer with the same keys: MixWords, which undoes itself,
-// then local backwards.
-MKV_INLINE Vector inverse_layer(Vector x, Vector first, Vector second, const Box& t,
-                                const NeonInverseBox& inverse) {
+// The inverse of round_function with the same keys: XWords, which undoes itself,
+// then round_before_xwords backwards.
+MKV_INLINE Vector inverse_round_function(Vector x, Vector first, Vector second,
+                                         const SboxRegisters& t,
+                                         const NeonInverseSboxRegisters& inverse) {
     const auto e = vextq_u8(x, x, 8);
     x = e ^ vreinterpretq_u8_u32(vrev64q_u32(vreinterpretq_u32_u8(x ^ e)));
     x = inverse_sbox(x, inverse, t) ^ second;
@@ -336,7 +341,7 @@ namespace {
 template <unsigned Registers>
 void small_ctr(const Block* keys, const Iv96& nonce, std::uint32_t counter, Byte* out,
                const Byte* in) noexcept {
-    const Box t;
+    const SboxRegisters t;
     Vector x[Registers];
     for (unsigned j = 0; j < Registers; ++j)
         x[j] = load(counter_block(nonce, counter + j));
@@ -344,7 +349,7 @@ void small_ctr(const Block* keys, const Iv96& nonce, std::uint32_t counter, Byte
         const auto first = load(keys[r]), second = load(keys[r + 1]);
         MKV_UNROLL
         for (unsigned j = 0; j < Registers; ++j)
-            x[j] = layer(x[j], first, second, t);
+            x[j] = round_function(x[j], first, second, t);
     }
     const auto last = load(keys[18]);
     for (unsigned j = 0; j < Registers; ++j) {
@@ -379,14 +384,14 @@ void neon_ctr6(const Block* keys, const Iv96& nonce, const Block&, std::uint32_t
 
 namespace {
 
-// neon_prepare_prefix on one nonce per register: the first round pair of
-// words 0..2, and the second of word 3 after MixWords.
+// neon_prepare_prefix on one nonce per register: the first round of
+// words 0..2, and the second of word 3 after XWords.
 MKV_INLINE Vector prefix1(Vector counter0, Vector k0, Vector k1, Vector k2, Vector k3,
-                          const Box& t) {
+                          const SboxRegisters& t) {
     const auto zero = vdupq_n_u8(0);
-    const auto cached = local(counter0, k0, k1, t);
+    const auto cached = round_before_xwords(counter0, k0, k1, t);
     const auto sum = cached ^ vextq_u8(cached, zero, 4) ^ vextq_u8(cached, zero, 8);
-    const auto next = local(vextq_u8(zero, sum, 4), k2, k3, t);
+    const auto next = round_before_xwords(vextq_u8(zero, sum, 4), k2, k3, t);
     return vreinterpretq_u8_u32(
         vcopyq_laneq_u32(vreinterpretq_u32_u8(cached), 3, vreinterpretq_u32_u8(next), 3));
 }
@@ -406,7 +411,7 @@ void neon_prepare_prefixes(const Block* keys, const Iv96* nonces, Block* prefixe
     nonces += done;
     prefixes += done;
     count -= done;
-    const Box t;
+    const SboxRegisters t;
     const auto k0 = load(keys[0]), k1 = load(keys[1]), k2 = load(keys[2]), k3 = load(keys[3]);
     // Three nonces at a time; the last group repeats its last nonce.
     for (std::size_t base = 0; base < count; base += 3) {
@@ -422,41 +427,43 @@ void neon_prepare_prefixes(const Block* keys, const Iv96* nonces, Block* prefixe
 }
 
 Block neon_prepare_prefix(const Block* keys, const Iv96& nonce) noexcept {
-    const Box t;
-    auto cached = save(local(load(counter_block(nonce, 0)), load(keys[0]), load(keys[1]), t));
+    const SboxRegisters t;
+    auto cached =
+        save(round_before_xwords(load(counter_block(nonce, 0)), load(keys[0]), load(keys[1]), t));
     Block next{};
     for (unsigned i = 0; i < 4; ++i)
         next[12 + i] = cached[i] ^ cached[4 + i] ^ cached[8 + i];
-    next = save(local(load(next), load(keys[2]), load(keys[3]), t));
+    next = save(round_before_xwords(load(next), load(keys[2]), load(keys[3]), t));
     for (unsigned i = 12; i < 16; ++i)
         cached[i] = next[i];
     return cached;
 }
 
-void neon_twice(const Block* first, Block* states) noexcept {
+void neon_double_round(const Block* first, Block* states) noexcept {
     // Two independent latency-bound chains, which the CPU overlaps.
-    const Box t;
+    const SboxRegisters t;
     const auto zero = vdupq_n_u8(0);
-    auto a = layer<true>(load(states[0]), load(first[0]), zero, t);
-    auto b = layer<true>(load(states[1]), load(first[1]), zero, t);
-    states[0] = save(layer<true>(a, zero, zero, t));
-    states[1] = save(layer<true>(b, zero, zero, t));
+    auto a = round_function<true>(load(states[0]), load(first[0]), zero, t);
+    auto b = round_function<true>(load(states[1]), load(first[1]), zero, t);
+    states[0] = save(round_function<true>(a, zero, zero, t));
+    states[1] = save(round_function<true>(b, zero, zero, t));
 }
 
 Block neon_block(const Block* schedule, Block state) noexcept {
-    const Box t;
+    const SboxRegisters t;
     auto x = load(state);
     for (unsigned round = 0; round < 18; round += 2)
-        x = layer(x, load(schedule[round]), load(schedule[round + 1]), t);
+        x = round_function(x, load(schedule[round]), load(schedule[round + 1]), t);
     return save(x ^ load(schedule[18]));
 }
 
 Block neon_inverse_block(const Block* schedule, Block state) noexcept {
-    const Box t;
-    const NeonInverseBox inverse;
+    const SboxRegisters t;
+    const NeonInverseSboxRegisters inverse;
     auto x = load(state) ^ load(schedule[18]);
     for (unsigned round = 18; round > 0; round -= 2)
-        x = inverse_layer(x, load(schedule[round - 2]), load(schedule[round - 1]), t, inverse);
+        x = inverse_round_function(x, load(schedule[round - 2]), load(schedule[round - 1]), t,
+                                   inverse);
     return save(x);
 }
 
@@ -502,14 +509,14 @@ void neon_inverse_blocks16(const Block* keys, const Block*, const Byte* in, Byte
 
 // Exhaustive check of the NEON S-box against the reference definition.
 bool neon_sbox_selftest() noexcept {
-    const Box t;
+    const SboxRegisters t;
     for (unsigned base = 0; base < 256; base += 16) {
         Block in, out;
         for (unsigned i = 0; i < 16; ++i)
             in[i] = static_cast<Byte>(base + i);
         out = save(sbox(load(in), t));
         for (unsigned i = 0; i < 16; ++i)
-            if (out[i] != static_cast<Byte>(box(in[i]) ^ 1))
+            if (out[i] != static_cast<Byte>(detail::sbox(in[i]) ^ 1))
                 return false;
     }
     return true;

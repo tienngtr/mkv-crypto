@@ -13,9 +13,9 @@
 namespace mkv::detail {
 
 // The SIMD128 S-box omits the constant 0x01 output offset, so these take
-// round keys adjusted by fold_box_constant, except simd128_twice for the key
+// round keys adjusted by fold_sbox_constant, except simd128_double_round for the key
 // schedule.
-void simd128_twice(const Block*, Block*) noexcept;
+void simd128_double_round(const Block*, Block*) noexcept;
 Block simd128_block(const Block*, Block) noexcept;
 // The inverse cipher on one block, with the same schedule.
 Block simd128_inverse_block(const Block*, Block) noexcept;

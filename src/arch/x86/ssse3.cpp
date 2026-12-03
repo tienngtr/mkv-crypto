@@ -5,9 +5,9 @@
 // shared). GCC is unaffected.
 #define MKV_NO_UNROLL
 #include "arch/block_planes.hpp"
-#include "arch/inverse_box.hpp"
+#include "arch/inverse_sbox.hpp"
 #include "arch/prefix_planes.hpp"
-#include "arch/x86/shuffle_box.hpp"
+#include "arch/x86/shuffle_sbox.hpp"
 #include "arch/x86/spread_key.hpp"
 
 namespace mkv::detail {
@@ -89,7 +89,7 @@ struct Sse {
 
 // The Ops of the inverse batch.
 struct SseInverse : Sse {
-    InverseBox<Sse> tables = load_inverse_box<Sse>();
+    InverseSboxRegisters<Sse> tables = load_inverse_sbox<Sse>();
 
     MKV_INLINE Vector inverse_substitute(Vector y) const { return inverse_sbox<Sse>(y, tables); }
 };
@@ -98,7 +98,13 @@ __m128i load(const Block& block) {
     return _mm_loadu_si128(reinterpret_cast<const __m128i*>(block.data()));
 }
 
-template <bool Canonical = false> __m128i local(__m128i x, __m128i first, __m128i second) {
+// The single-block layout: one block per register. A round up to XWords:
+// SubCells, then MixWords as a byte rotation of each word (PSHUFB), the
+// bytes j of all words broadcast into a, b, c and d, four LFSR steps on all
+// words at once and one byte of each picked back, then the second key and
+// SubCells. Canonical keeps the S-box constant, for the key schedule.
+template <bool Canonical = false>
+__m128i round_before_xwords(__m128i x, __m128i first, __m128i second) {
     x = detail::substitute<Sse, Canonical>(x ^ first);
     x = _mm_shuffle_epi8(x, _mm_setr_epi8(0, 1, 2, 3, 5, 6, 7, 4, 10, 11, 8, 9, 15, 12, 13, 14));
     const auto a_index = _mm_setr_epi8(0, 0, 0, 0, 4, 4, 4, 4, 8, 8, 8, 8, 12, 12, 12, 12);
@@ -121,18 +127,20 @@ template <bool Canonical = false> __m128i local(__m128i x, __m128i first, __m128
     return detail::substitute<Sse, Canonical>(x ^ second);
 }
 
-template <bool Canonical = false> __m128i layer(__m128i x, __m128i first, __m128i second) {
-    x = local<Canonical>(x, first, second);
+// A whole round: round_before_xwords, then XWords as two word shuffles.
+template <bool Canonical = false> __m128i round_function(__m128i x, __m128i first, __m128i second) {
+    x = round_before_xwords<Canonical>(x, first, second);
     auto sum = x ^ _mm_shuffle_epi32(x, 0x4e);
     sum ^= _mm_shuffle_epi32(sum, 0xb1);
     return x ^ sum;
 }
 
-// The inverse of layer with the same keys: MixWords, which undoes itself,
-// then local backwards: the LFSR steps run backwards (the dropped first
+// The inverse of round_function with the same keys: XWords, which undoes itself,
+// then round_before_xwords backwards: the LFSR steps run backwards (the dropped first
 // element is next ^ b ^ c ^ xtime(a ^ c) for the new a, b and c) and the
 // byte rotation reverses.
-__m128i inverse_layer(__m128i x, __m128i first, __m128i second, const InverseBox<Sse>& t) {
+__m128i inverse_round_function(__m128i x, __m128i first, __m128i second,
+                               const InverseSboxRegisters<Sse>& t) {
     auto sum = x ^ _mm_shuffle_epi32(x, 0x4e);
     sum ^= _mm_shuffle_epi32(sum, 0xb1);
     x = inverse_sbox<Sse>(x ^ sum, t) ^ second;
@@ -163,37 +171,38 @@ Block save(__m128i x) {
 } // namespace
 
 Block prepare_prefix(const Block* keys, const Iv96& nonce) noexcept {
-    auto cached = save(local(load(counter_block(nonce, 0)), load(keys[0]), load(keys[1])));
+    auto cached =
+        save(round_before_xwords(load(counter_block(nonce, 0)), load(keys[0]), load(keys[1])));
     Block next{};
     for (unsigned i = 0; i < 4; ++i)
         next[12 + i] = cached[i] ^ cached[4 + i] ^ cached[8 + i];
-    next = save(local(load(next), load(keys[2]), load(keys[3])));
+    next = save(round_before_xwords(load(next), load(keys[2]), load(keys[3])));
     for (unsigned i = 12; i < 16; ++i)
         cached[i] = next[i];
     return cached;
 }
 
-void ssse3_twice(const Block* first, Block* states) noexcept {
+void ssse3_double_round(const Block* first, Block* states) noexcept {
     // Two independent latency-bound chains, which the CPU overlaps.
     const auto zero = _mm_setzero_si128();
-    auto a = layer<true>(load(states[0]), load(first[0]), zero);
-    auto b = layer<true>(load(states[1]), load(first[1]), zero);
-    states[0] = save(layer<true>(a, zero, zero));
-    states[1] = save(layer<true>(b, zero, zero));
+    auto a = round_function<true>(load(states[0]), load(first[0]), zero);
+    auto b = round_function<true>(load(states[1]), load(first[1]), zero);
+    states[0] = save(round_function<true>(a, zero, zero));
+    states[1] = save(round_function<true>(b, zero, zero));
 }
 
 Block ssse3_block(const Block* schedule, Block state) noexcept {
     auto x = load(state);
     for (unsigned round = 0; round < 18; round += 2)
-        x = layer(x, load(schedule[round]), load(schedule[round + 1]));
+        x = round_function(x, load(schedule[round]), load(schedule[round + 1]));
     return save(x ^ load(schedule[18]));
 }
 
 Block ssse3_inverse_block(const Block* schedule, Block state) noexcept {
-    const auto t = load_inverse_box<Sse>();
+    const auto t = load_inverse_sbox<Sse>();
     auto x = load(state) ^ load(schedule[18]);
     for (unsigned round = 18; round > 0; round -= 2)
-        x = inverse_layer(x, load(schedule[round - 2]), load(schedule[round - 1]), t);
+        x = inverse_round_function(x, load(schedule[round - 2]), load(schedule[round - 1]), t);
     return save(x);
 }
 

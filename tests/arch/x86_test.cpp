@@ -11,12 +11,12 @@ namespace mkv::test {
 namespace {
 
 // The SIMD key schedule gives the standard round keys before
-// fold_box_constant adapts them to the SIMD S-boxes.
+// fold_sbox_constant adapts them to the SIMD S-boxes.
 TEST(X86, Ssse3KeyScheduleMatchesTcvnA13) {
     if (!backend::available(Cipher::x86_ssse3))
         GTEST_SKIP() << "SSSE3 unavailable";
     detail::Schedule keys;
-    detail::expand(hex_array<32>(tcvn::a13_key), keys, detail::ssse3_twice);
+    detail::expand(hex_array<32>(tcvn::a13_key), keys, detail::ssse3_double_round);
     for (unsigned i = 0; i < detail::round_keys; ++i)
         EXPECT_TRUE(std::ranges::equal(keys[i], hex_array<16>(tcvn::a13_round_keys[i])))
             << "round key " << i;
@@ -26,7 +26,7 @@ TEST(X86, Avx2KeyScheduleMatchesTcvnA13) {
     if (!backend::available(Cipher::x86_avx2))
         GTEST_SKIP() << "AVX2 unavailable";
     detail::Schedule keys;
-    detail::expand(hex_array<32>(tcvn::a13_key), keys, detail::avx2_twice);
+    detail::expand(hex_array<32>(tcvn::a13_key), keys, detail::avx2_double_round);
     for (unsigned i = 0; i < detail::round_keys; ++i)
         EXPECT_TRUE(std::ranges::equal(keys[i], hex_array<16>(tcvn::a13_round_keys[i])))
             << "round key " << i;
@@ -36,8 +36,8 @@ TEST(X86, Ssse3BlockWithFoldedKeysMatchesTcvnA13) {
     if (!backend::available(Cipher::x86_ssse3))
         GTEST_SKIP() << "SSSE3 unavailable";
     detail::Schedule keys;
-    detail::expand(hex_array<32>(tcvn::a13_key), keys, detail::ssse3_twice);
-    detail::fold_box_constant(keys);
+    detail::expand(hex_array<32>(tcvn::a13_key), keys, detail::ssse3_double_round);
+    detail::fold_sbox_constant(keys);
     const auto ciphertext = detail::ssse3_block(keys.data(), hex_array<16>(tcvn::a13_plaintext));
     EXPECT_TRUE(std::ranges::equal(ciphertext, hex_array<16>(tcvn::a13_ciphertext)));
 }
@@ -58,8 +58,8 @@ TEST(X86, Avx2PrefixesMatchPreparePrefix) {
     for (unsigned i = 0; i < key.size(); ++i)
         key[i] = static_cast<Byte>(7 * i + 1);
     detail::Schedule keys;
-    detail::expand(key, keys, detail::ssse3_twice);
-    detail::fold_box_constant(keys);
+    detail::expand(key, keys, detail::ssse3_double_round);
+    detail::fold_sbox_constant(keys);
     std::array<detail::Iv96, 70> nonces;
     for (unsigned k = 0; k < nonces.size(); ++k)
         for (unsigned i = 0; i < 12; ++i)
@@ -90,9 +90,9 @@ TEST(X86, CtrLanesMatchPortableBlocks) {
     for (unsigned i = 0; i < nonce.size(); ++i)
         nonce[i] = static_cast<Byte>(0x20 + i);
     detail::Schedule keys, canonical;
-    detail::expand(key, keys, detail::ssse3_twice);
-    detail::fold_box_constant(keys);
-    detail::expand(key, canonical, detail::portable_twice);
+    detail::expand(key, keys, detail::ssse3_double_round);
+    detail::fold_sbox_constant(keys);
+    detail::expand(key, canonical, detail::portable_double_round);
     detail::portable_prepare(canonical);
 
     struct Kernel {

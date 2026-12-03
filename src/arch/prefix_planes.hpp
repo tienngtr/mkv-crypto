@@ -43,12 +43,12 @@ concept PlaneOps = requires(const Ops& ops, typename Ops::Vector v, const Block&
     // The S-box without its 0x01 output offset, and the LFSR step.
     { ops.substitute(v) } -> std::same_as<typename Ops::Vector>;
     { ops.xtime(v) } -> std::same_as<typename Ops::Vector>;
-    // Optional: group, the number of words that round_pair interleaves (1,
+    // Optional: group, the number of words that round_on_words interleaves (1,
     // 2 or 4; default 4), and xor3 with xtime_xor (see HasXor3).
 };
 
 // LFSR state offset left by xtime(f) = x * f ^ 0x2b after the four steps of
-// one word; the second key of each round pair absorbs it.
+// one word; the second key of each round absorbs it.
 struct LfsrOffset {
     Byte d[4];
 
@@ -56,8 +56,8 @@ struct LfsrOffset {
         unsigned s[4] = {0, 0, 0, 0};
         for (unsigned step = 0; step < 4; ++step) {
             const unsigned f = s[1] ^ s[3];
-            const unsigned twice = ((f << 1) & 0xff) ^ ((f & 0x80) ? 0u : 0x2bu);
-            const unsigned next = s[0] ^ s[2] ^ s[3] ^ twice;
+            const unsigned doubled = ((f << 1) & 0xff) ^ ((f & 0x80) ? 0u : 0x2bu);
+            const unsigned next = s[0] ^ s[2] ^ s[3] ^ doubled;
             s[0] = s[1];
             s[1] = s[2];
             s[2] = s[3];
@@ -90,7 +90,7 @@ MKV_INLINE void make_wide_keys(const Block* keys, WideKey* wide) noexcept {
 }
 
 // Whether Ops has xor3 (a three-way XOR in one instruction) and xtime_xor
-// (s ^ xtime(f)). With them, MixWords also adds the next round key, so that
+// (s ^ xtime(f)). With them, XWords also adds the next round key, so that
 // every output is one xor3 of three inputs. The others use plain XORs:
 // wrapping those in helpers changed GCC's x86 code and cost 2% there.
 template <class Ops>
@@ -99,14 +99,19 @@ concept HasXor3 = requires(const Ops& ops, typename Ops::Vector v) {
     ops.xtime_xor(v, v);
 };
 
-// Round pair on words First..Last-1 written phase by phase (first S-box layer
-// of every word, LFSR steps interleaved across words, second layer), so the
+// A round up to XWords (AddRoundKey, SubCells, MixWords, AddRoundKey,
+// SubCells), which works on each word separately, on words First..Last-1.
+// The state is in byte planes: state[4 w + j] holds byte j of word w of
+// every block. MixWords's word rotation is a renaming of those planes, and
+// its matrix four LFSR steps (see mkv128.hpp). The words are written phase
+// by phase (first S-box layer of every word, LFSR steps interleaved across
+// words, second layer), so the
 // serial LFSR chains of different words overlap in the scheduler. All four
 // words at once measured 10% faster than two at a time for AVX2 on Zen 3,
 // and llvm-mca predicts 12% for GFNI and AVX-512 VBMI on Granite Rapids.
 // With Keyed, the state already includes the first round key.
 template <class Ops, unsigned First, unsigned Last, bool Keyed = false>
-MKV_INLINE void round_pair(const Ops& ops, typename Ops::Vector* state, const WideKey* keys) {
+MKV_INLINE void round_on_words(const Ops& ops, typename Ops::Vector* state, const WideKey* keys) {
     typename Ops::Vector t[16], sum[4];
     MKV_UNROLL
     for (unsigned w = First; w < Last; ++w) {
@@ -152,7 +157,7 @@ MKV_INLINE void round_pair(const Ops& ops, typename Ops::Vector* state, const Wi
     }
 }
 
-// Words per round_pair call: Ops::group if given, else all four.
+// Words per round_on_words call: Ops::group if given, else all four.
 template <class Ops> consteval unsigned words_per_group() {
     if constexpr (requires { Ops::group; })
         return Ops::group;
@@ -160,17 +165,20 @@ template <class Ops> consteval unsigned words_per_group() {
         return 4;
 }
 
-// A full round pair in groups of words_per_group words.
+// round_on_words on all four words, in groups of words_per_group words.
 template <class Ops, bool Keyed = false, unsigned First = 0>
-MKV_INLINE void round_pairs(const Ops& ops, typename Ops::Vector* state, const WideKey* keys) {
+MKV_INLINE void round_on_all_words(const Ops& ops, typename Ops::Vector* state,
+                                   const WideKey* keys) {
     if constexpr (First < 4) {
         constexpr unsigned last = First + words_per_group<Ops>();
-        round_pair<Ops, First, last, Keyed>(ops, state, keys);
-        round_pairs<Ops, Keyed, last>(ops, state, keys);
+        round_on_words<Ops, First, last, Keyed>(ops, state, keys);
+        round_on_all_words<Ops, Keyed, last>(ops, state, keys);
     }
 }
 
-template <class Ops> MKV_INLINE void mix_words(typename Ops::Vector* state) {
+// XWords: each word becomes the XOR of the other three, that is, the XOR of
+// all four added to it.
+template <class Ops> MKV_INLINE void xwords(typename Ops::Vector* state) {
     MKV_UNROLL
     for (unsigned i = 0; i < 4; ++i) {
         const auto sum = state[i] ^ state[4 + i] ^ state[8 + i] ^ state[12 + i];
@@ -181,10 +189,10 @@ template <class Ops> MKV_INLINE void mix_words(typename Ops::Vector* state) {
     }
 }
 
-// MixWords followed by the addition of the 16 words of key: each output is
+// XWords followed by the addition of the 16 words of key: each output is
 // the XOR of the other three words of its column and its key word.
 template <class Ops>
-MKV_INLINE void mix_words_keyed(typename Ops::Vector* state, const WideKey* keys) {
+MKV_INLINE void xwords_keyed(typename Ops::Vector* state, const WideKey* keys) {
     MKV_UNROLL
     for (unsigned i = 0; i < 4; ++i) {
         const auto a = state[i], b = state[4 + i], c = state[8 + i], d = state[12 + i];
@@ -243,40 +251,40 @@ MKV_INLINE void counter_planes(typename Ops::Vector* planes, std::uint32_t count
 }
 
 // The rounds of a cached-prefix batch. state holds the prefix planes of
-// words 0..2 and the counter planes. The first round pair only needs word 3,
+// words 0..2 and the counter planes. The first round only needs word 3,
 // which depends on the counter, and the second recomputes words 0..2 after
-// MixWords, restoring word 3 from prefix(12..15); see prepare_prefix. On
+// XWords, restoring word 3 from prefix(12..15); see prepare_prefix. On
 // return, state holds the keystream rows.
 template <class Ops, class Prefix>
 MKV_INLINE void prefix_rounds(const Ops& ops, const WideKey* keys,
                               typename Ops::Vector (&state)[16], Prefix prefix) {
     if constexpr (HasXor3<Ops>) {
-        // The same rounds with each MixWords adding the next round key, and
+        // The same rounds with each XWords adding the next round key, and
         // the last one the final key.
-        round_pair<Ops, 3, 4>(ops, state, keys);
-        mix_words_keyed<Ops>(state, keys + 32);
-        round_pair<Ops, 0, 3, true>(ops, state, keys + 32);
+        round_on_words<Ops, 3, 4>(ops, state, keys);
+        xwords_keyed<Ops>(state, keys + 32);
+        round_on_words<Ops, 0, 3, true>(ops, state, keys + 32);
         MKV_UNROLL
         for (unsigned i = 12; i < 16; ++i)
             state[i] = prefix(i);
-        mix_words_keyed<Ops>(state, keys + 64);
+        xwords_keyed<Ops>(state, keys + 64);
         MKV_NO_LOOP_UNROLL
         for (unsigned round = 4; round < 18; round += 2) {
-            round_pairs<Ops, true>(ops, state, keys + 16 * round);
-            mix_words_keyed<Ops>(state, keys + 16 * (round + 2));
+            round_on_all_words<Ops, true>(ops, state, keys + 16 * round);
+            xwords_keyed<Ops>(state, keys + 16 * (round + 2));
         }
     } else {
-        round_pair<Ops, 3, 4>(ops, state, keys);
-        mix_words<Ops>(state);
-        round_pair<Ops, 0, 3>(ops, state, keys + 32);
+        round_on_words<Ops, 3, 4>(ops, state, keys);
+        xwords<Ops>(state);
+        round_on_words<Ops, 0, 3>(ops, state, keys + 32);
         MKV_UNROLL
         for (unsigned i = 12; i < 16; ++i)
             state[i] = prefix(i);
-        mix_words<Ops>(state);
+        xwords<Ops>(state);
         MKV_NO_LOOP_UNROLL
         for (unsigned round = 4; round < 18; round += 2) {
-            round_pairs<Ops>(ops, state, keys + 16 * round);
-            mix_words<Ops>(state);
+            round_on_all_words<Ops>(ops, state, keys + 16 * round);
+            xwords<Ops>(state);
         }
         MKV_UNROLL
         for (unsigned i = 0; i < 16; ++i)
@@ -341,8 +349,8 @@ MKV_INLINE void lanes_ctr(const Ops& ops, const WideKey* keys, const Block* pref
 
 // The cached prefixes (see prepare_prefix) of Ops::width nonces at once:
 // in holds their counter blocks with counter 0 as rows, and out, which may
-// be in, receives the prefixes. In byte planes, the first round pair runs
-// on words 0..2 only, and word 3 of the second, whose input after MixWords
+// be in, receives the prefixes. In byte planes, the first round runs
+// on words 0..2 only, and word 3 of the second, whose input after XWords
 // is the XOR of words 0..2, so neither depends on the counter. keys holds
 // the wide keys of the first four round keys.
 template <PlaneOps Ops>
@@ -355,11 +363,11 @@ MKV_INLINE void prefixes_in_planes(const Ops& ops, const WideKey* keys, const By
     transpose_step<Ops, 2>(state, scratch);
     transpose_step<Ops, 4>(scratch, state);
     transpose_step<Ops, 8>(state, scratch);
-    round_pair<Ops, 0, 3>(ops, state, keys);
+    round_on_words<Ops, 0, 3>(ops, state, keys);
     MKV_UNROLL
     for (unsigned i = 0; i < 4; ++i)
         state[12 + i] = state[i] ^ state[4 + i] ^ state[8 + i];
-    round_pair<Ops, 3, 4>(ops, state, keys + 32);
+    round_on_words<Ops, 3, 4>(ops, state, keys + 32);
     transpose_step<Ops, 1>(scratch, state);
     transpose_step<Ops, 2>(state, scratch);
     transpose_step<Ops, 4>(scratch, state);

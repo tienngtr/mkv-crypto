@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "arch/block_planes.hpp"
-#include "arch/inverse_box.hpp"
+#include "arch/inverse_sbox.hpp"
 #include "arch/prefix_planes.hpp"
 #include "arch/x86/avx2_ops.hpp"
 #include "arch/x86/kernels.hpp"
@@ -17,12 +17,12 @@ struct WideTables {
     constexpr WideTables() : log1{}, log13{}, exp1{}, exp11_high{}, inverse{}, inverse_high{} {
         for (unsigned i = 0; i < 32; ++i) {
             const unsigned j = i & 15;
-            log1[i] = box_tables.log1[j];
-            log13[i] = box_tables.log13[j];
-            exp1[i] = box_tables.exp1[j];
-            exp11_high[i] = static_cast<Byte>(box_tables.exp11[j] << 4);
-            inverse[i] = box_tables.inverse[j];
-            inverse_high[i] = static_cast<Byte>(box_tables.inverse[j] << 4);
+            log1[i] = sbox_tables.log1[j];
+            log13[i] = sbox_tables.log13[j];
+            exp1[i] = sbox_tables.exp1[j];
+            exp11_high[i] = static_cast<Byte>(sbox_tables.exp11[j] << 4);
+            inverse[i] = sbox_tables.inverse[j];
+            inverse_high[i] = static_cast<Byte>(sbox_tables.inverse[j] << 4);
         }
     }
 };
@@ -37,10 +37,10 @@ MKV_INLINE __m256i load32(const Byte* p) {
 // The empty asm hides their constant values from the compiler so that it
 // keeps them in registers instead of re-loading each one before every use.
 // MSVC has no inline assembly and goes without.
-struct Box {
+struct SboxRegisters {
     __m256i log1, log13, exp1, exp11_high, inverse, inverse_high, reduction;
 
-    MKV_INLINE Box()
+    MKV_INLINE SboxRegisters()
         : log1(load32(wide_tables.log1)), log13(load32(wide_tables.log13)),
           exp1(load32(wide_tables.exp1)), exp11_high(load32(wide_tables.exp11_high)),
           inverse(load32(wide_tables.inverse)), inverse_high(load32(wide_tables.inverse_high)),
@@ -62,7 +62,7 @@ struct Box {
 //   the adds saturate). Then both products are zero and the output is
 //   inverse(a) | inverse(b) << 4, so one VPBLENDVB keyed on h handles both
 //   zero cases.
-MKV_INLINE __m256i sbox(__m256i x, __m256i mask, const Box& t) {
+MKV_INLINE __m256i sbox(__m256i x, __m256i mask, const SboxRegisters& t) {
     const auto b = _mm256_and_si256(x, mask);
     const auto a = _mm256_and_si256(_mm256_srli_epi16(x, 4), mask);
     const auto a_log13 = _mm256_shuffle_epi8(t.log13, a);
@@ -81,9 +81,9 @@ MKV_INLINE __m256i sbox(__m256i x, __m256i mask, const Box& t) {
 // up to a constant: x * f ^ 0x2b. PSHUFB of a uniform 0x2b table yields 0x2b
 // where the top bit of f is clear, so this takes three micro-ops instead of
 // four. The constant passes through the linear word LFSR to a fixed offset,
-// which make_wide_keys folds into the second key of each round pair.
+// which make_wide_keys folds into the second key of each round.
 //
-// Group is the number of words that each round pair interleaves: four on
+// Group is the number of words that each round interleaves: four on
 // most CPUs, two on Skylake-derived Intel cores, where byte shuffles have
 // one port. Two words took 4.5% fewer cycles on an i7-8700 and 4.4% more
 // on Zen 3+.
@@ -91,7 +91,7 @@ template <unsigned Group> struct Avx2Prefix : Avx2 {
     static constexpr bool xtime_offset = true;
     static constexpr unsigned group = Group;
     Vector mask = _mm256_set1_epi8(15);
-    Box box;
+    SboxRegisters box;
 
     MKV_INLINE Vector substitute(Vector x) const { return sbox(x, mask, box); }
 
@@ -100,13 +100,13 @@ template <unsigned Group> struct Avx2Prefix : Avx2 {
     }
 };
 
-// The inverse S-box tables, with the high-nibble ones shifted, as Box
+// The inverse S-box tables, with the high-nibble ones shifted, as SboxRegisters
 // holds the forward ones.
 struct InverseTables {
     Block log1{}, log2{}, log4{}, exp7{}, exp7_high{}, inverse{}, inverse_high{};
 
     constexpr InverseTables() {
-        const auto& t = inverse_box_tables;
+        const auto& t = inverse_sbox_tables;
         log1 = t.log1;
         log2 = t.log2;
         log4 = t.log4;
@@ -121,10 +121,10 @@ struct InverseTables {
 
 alignas(16) constexpr InverseTables inverse_tables{};
 
-struct InverseBox256 {
+struct InverseSboxRegisters256 {
     __m256i log1, log2, log4, exp7, exp7_high, inverse, inverse_high;
 
-    MKV_INLINE InverseBox256()
+    MKV_INLINE InverseSboxRegisters256()
         : log1(Avx2::table(inverse_tables.log1)), log2(Avx2::table(inverse_tables.log2)),
           log4(Avx2::table(inverse_tables.log4)), exp7(Avx2::table(inverse_tables.exp7)),
           exp7_high(Avx2::table(inverse_tables.exp7_high)),
@@ -138,7 +138,7 @@ struct InverseBox256 {
 // is zero (log 0 is 0xc0). Then both products are zero and the input is
 // L^14 << 4 | H^14 (one of them zero), so one VPBLENDVB keyed on h handles
 // both zero cases.
-MKV_INLINE __m256i avx2_inverse_sbox(__m256i y, __m256i mask, const InverseBox256& t) {
+MKV_INLINE __m256i avx2_inverse_sbox(__m256i y, __m256i mask, const InverseSboxRegisters256& t) {
     const auto low = _mm256_and_si256(y, mask);
     const auto high = _mm256_and_si256(_mm256_srli_epi16(y, 4), mask);
     const auto h =
@@ -155,11 +155,11 @@ MKV_INLINE __m256i avx2_inverse_sbox(__m256i y, __m256i mask, const InverseBox25
 }
 
 // The Ops of the inverse batch, with the LFSR step of the forward one, and
-// the same for Skylake-derived cores with the inverse round pairs in groups
+// the same for Skylake-derived cores with the inverse rounds in groups
 // of Group words.
 template <unsigned Group> struct SkylakeInverse : Avx2Prefix<2> {
     static constexpr unsigned inverse_group = Group;
-    InverseBox256 inverse;
+    InverseSboxRegisters256 inverse;
 
     MKV_INLINE Vector inverse_substitute(Vector y) const {
         return avx2_inverse_sbox(y, mask, inverse);
@@ -167,18 +167,19 @@ template <unsigned Group> struct SkylakeInverse : Avx2Prefix<2> {
 };
 
 struct Avx2Inverse : Avx2Prefix<4> {
-    InverseBox256 inverse;
+    InverseSboxRegisters256 inverse;
 
     MKV_INLINE Vector inverse_substitute(Vector y) const {
         return avx2_inverse_sbox(y, mask, inverse);
     }
 };
 
-// One round pair on two blocks, one per 128-bit lane, following the SSSE3
-// single-block layer: the four words of a round side by side. The key
+// round_before_xwords on two blocks, one per 128-bit lane, in the SSSE3
+// single-block layout: the four words of a block side by side. The key
 // schedule uses the canonical S-box; the CTR kernels take folded keys.
 template <bool Canonical>
-MKV_INLINE __m256i local2(__m256i x, __m256i first, __m256i second, const Box& t) {
+MKV_INLINE __m256i round_before_xwords2(__m256i x, __m256i first, __m256i second,
+                                        const SboxRegisters& t) {
     const auto mask = _mm256_set1_epi8(15);
     const auto offset = _mm256_set1_epi8(Canonical ? 1 : 0);
     x = sbox(x ^ first, mask, t) ^ offset;
@@ -208,20 +209,21 @@ MKV_INLINE __m256i local2(__m256i x, __m256i first, __m256i second, const Box& t
 }
 
 template <bool Canonical>
-MKV_INLINE __m256i layer2(__m256i x, __m256i first, __m256i second, const Box& t) {
-    x = local2<Canonical>(x, first, second, t);
+MKV_INLINE __m256i round_function2(__m256i x, __m256i first, __m256i second,
+                                   const SboxRegisters& t) {
+    x = round_before_xwords2<Canonical>(x, first, second, t);
     auto sum = x ^ _mm256_shuffle_epi32(x, 0x4e);
     sum ^= _mm256_shuffle_epi32(sum, 0xb1);
     return x ^ sum;
 }
 
-// prepare_prefix on two nonces, one per lane: the first round pair of words
-// 0..2, and the second of word 3 after MixWords.
+// prepare_prefix on two nonces, one per lane: the first round of words
+// 0..2, and the second of word 3 after XWords.
 MKV_INLINE __m256i prefix2(__m256i counter0, __m256i k0, __m256i k1, __m256i k2, __m256i k3,
-                           const Box& t) {
-    const auto cached = local2<false>(counter0, k0, k1, t);
+                           const SboxRegisters& t) {
+    const auto cached = round_before_xwords2<false>(counter0, k0, k1, t);
     const auto sum = cached ^ _mm256_srli_si256(cached, 4) ^ _mm256_srli_si256(cached, 8);
-    const auto next = local2<false>(_mm256_slli_si256(sum, 12), k2, k3, t);
+    const auto next = round_before_xwords2<false>(_mm256_slli_si256(sum, 12), k2, k3, t);
     return _mm256_blend_epi32(cached, next, 0x88);
 }
 
@@ -232,7 +234,7 @@ MKV_INLINE __m256i prefix2(__m256i counter0, __m256i k0, __m256i k1, __m256i k2,
 template <unsigned Registers>
 void small_ctr(const Block* keys, const Iv96& nonce, std::uint32_t counter, Byte* out,
                const Byte* in) noexcept {
-    const Box t;
+    const SboxRegisters t;
     __m256i x[Registers];
     for (unsigned j = 0; j < Registers; ++j) {
         const auto low = counter_block(nonce, counter + 2 * j);
@@ -248,7 +250,7 @@ void small_ctr(const Block* keys, const Iv96& nonce, std::uint32_t counter, Byte
         const auto first = key(r), second = key(r + 1);
         MKV_UNROLL
         for (unsigned j = 0; j < Registers; ++j)
-            x[j] = layer2<false>(x[j], first, second, t);
+            x[j] = round_function2<false>(x[j], first, second, t);
     }
     const auto last = key(18);
     for (unsigned j = 0; j < Registers; ++j) {
@@ -300,7 +302,7 @@ void avx2_prepare_prefixes(const Block* keys, const Iv96* nonces, Block* prefixe
     count -= done;
     if (!count)
         return;
-    const Box t;
+    const SboxRegisters t;
     const auto key = [keys](unsigned r) {
         return _mm256_broadcastsi128_si256(
             _mm_loadu_si128(reinterpret_cast<const __m128i*>(keys[r].data())));
@@ -326,15 +328,15 @@ void avx2_prepare_prefixes(const Block* keys, const Iv96* nonces, Block* prefixe
     }
 }
 
-void avx2_twice(const Block* first, Block* states) noexcept {
-    const Box t;
+void avx2_double_round(const Block* first, Block* states) noexcept {
+    const SboxRegisters t;
     const auto load2 = [](const Block* blocks) {
         return _mm256_loadu2_m128i(reinterpret_cast<const __m128i*>(blocks[1].data()),
                                    reinterpret_cast<const __m128i*>(blocks[0].data()));
     };
     const auto zero = _mm256_setzero_si256();
-    auto x = layer2<true>(load2(states), load2(first), zero, t);
-    x = layer2<true>(x, zero, zero, t);
+    auto x = round_function2<true>(load2(states), load2(first), zero, t);
+    x = round_function2<true>(x, zero, zero, t);
     _mm256_storeu2_m128i(reinterpret_cast<__m128i*>(states[1].data()),
                          reinterpret_cast<__m128i*>(states[0].data()), x);
 }
@@ -406,14 +408,14 @@ void skylake_inverse_blocks32(const Block* keys, const Block*, const Byte* in, B
 // Exhaustive check of the AVX2 S-box against the reference definition.
 bool avx2_sbox_selftest() noexcept {
     const auto mask = _mm256_set1_epi8(15);
-    const Box tables;
+    const SboxRegisters tables;
     for (unsigned base = 0; base < 256; base += 32) {
         alignas(32) Byte in[32], out[32];
         for (unsigned i = 0; i < 32; ++i)
             in[i] = static_cast<Byte>(base + i);
         _mm256_store_si256(reinterpret_cast<__m256i*>(out), sbox(load32(in), mask, tables));
         for (unsigned i = 0; i < 32; ++i)
-            if (out[i] != static_cast<Byte>(box(in[i]) ^ 1))
+            if (out[i] != static_cast<Byte>(detail::sbox(in[i]) ^ 1))
                 return false;
     }
     return true;

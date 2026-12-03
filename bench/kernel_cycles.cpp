@@ -75,8 +75,8 @@ constexpr Kernel kernels[] = {
     {"vbmi-wide", 64, nullptr, vbmi_wide_ctr64},
     {"pclmul", 88, nullptr, nullptr, pclmul_hash},
     {"vpclmul", 88, nullptr, nullptr, vpclmul_hash},
-    {"expand-ssse3", 1, nullptr, nullptr, nullptr, ssse3_twice},
-    {"expand-avx2", 1, nullptr, nullptr, nullptr, avx2_twice},
+    {"expand-ssse3", 1, nullptr, nullptr, nullptr, ssse3_double_round},
+    {"expand-avx2", 1, nullptr, nullptr, nullptr, avx2_double_round},
 };
 constexpr auto ghash_powers = pclmul_powers;
 #elif defined(__aarch64__)
@@ -90,7 +90,7 @@ constexpr Kernel kernels[] = {
     {"neon-6", 6, armv8::neon_ctr6, nullptr},
     {"neon-wide", 16, nullptr, armv8::neon_wide_ctr16},
     {"pmull", 88, nullptr, nullptr, pmull_hash},
-    {"expand-neon", 1, nullptr, nullptr, nullptr, armv8::neon_twice},
+    {"expand-neon", 1, nullptr, nullptr, nullptr, armv8::neon_double_round},
     // The EOR3 kernels need FEAT_SHA3.
     {"sha3-block", 1, nullptr, nullptr, nullptr, nullptr, sha3::neon_block},
     {"sha3", 16, sha3::neon_prefix_ctr16, nullptr},
@@ -99,7 +99,7 @@ constexpr Kernel kernels[] = {
     {"sha3-4", 4, sha3::neon_ctr4, nullptr},
     {"sha3-6", 6, sha3::neon_ctr6, nullptr},
     {"sha3-wide", 16, nullptr, sha3::neon_wide_ctr16},
-    {"expand-sha3", 1, nullptr, nullptr, nullptr, sha3::neon_twice},
+    {"expand-sha3", 1, nullptr, nullptr, nullptr, sha3::neon_double_round},
 };
 constexpr auto ghash_powers = pmull_powers;
 #endif
