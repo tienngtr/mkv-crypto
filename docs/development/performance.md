@@ -156,10 +156,9 @@ and two runs agreed within 2%.
 |---|---|---|
 | Paper, lookup tables (secret-indexed memory), ECB | 1,167 Mbit/s | 23–27 |
 | Paper, bitsliced, ECB | 233 Mbit/s | 117–137 |
-| `portable` (bitsliced), ECB encryption | 610 Mbit/s | 60 |
-| `x86-ssse3`, ECB encryption | 2.2 Gbit/s | 16 |
-| `x86-avx2`, ECB encryption | 6.2 Gbit/s | 5.8 |
-| `x86-avx2`, ECB decryption | 6.0 Gbit/s | 6.1 |
+| `portable` (bitsliced), ECB encryption / decryption | 610 / 570 Mbit/s | 60 / 64 |
+| `x86-ssse3`, ECB encryption / decryption | 2.2 / 2.1 Gbit/s | 16 / 17 |
+| `x86-avx2`, ECB encryption / decryption | 6.2 / 6.0 Gbit/s | 5.8 / 6.1 |
 | `x86-avx2` + `x86-pclmul`, GCM, 256 KiB records | 6.4 Gbit/s | 5.7 |
 | `x86-avx2` + `x86-pclmul`, GCM, 1,400-byte packets | 5.5 Gbit/s | |
 | `x86-ssse3` + `x86-pclmul`, GCM, 256 KiB records | 2.4 Gbit/s | 15 |
