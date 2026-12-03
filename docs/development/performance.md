@@ -362,35 +362,40 @@ In order of expected value:
 1. **`wasm-simd128` GHASH on AArch64 and in other engines.** V8 compiles
    `i32x4.dot_i16x8_s` to SMULL, SMULL2 and ADDP on AArch64, three
    instructions for one PMADDWD. Against `portable-mul` in the same build
-   (`mkv_microbench --hash`, alternating runs): headless Firefox 160 on
-   Zen 3+ (three runs each) seal 1,400 B −24%, reject 1,400 B −42%, GMAC
-   1,400 B −57%, seal 256 B −13%, GMAC 64 B −12%, key setup +6%. Chrome on
-   the Pixel 5a (four runs) seal 1,400 B −14%, reject −25%, GMAC −29%,
-   seal 256 B −10%, but GMAC 64 B +12%: the padded group of a 5-block
-   hash costs about six `portable-mul` blocks there, against about four
-   under V8 on x86-64. Chrome on the Oppo Find X8 (three runs) is slower at
-   every size: seal 1,400 B +1.4%, 256 B +2.7%, 64 B (6 blocks) +9%, GMAC
-   1,400 B +4%, 64 B +24%; `portable-mul`'s scalar multiplications are
-   relatively faster on its cores. Firefox 160 for Android (four runs each,
-   with the program in a Web Worker, since Firefox stops a page script
-   that blocks for about 35 s): on the Pixel 5a much as Chrome, seal
-   1,400 B −15%, reject −26%, GMAC −31%, GMAC 64 B +13%; on the Oppo seal
-   1,400 B +51%, reject +69%, GMAC 1,400 B +94%, 64 B +113%. Its CTR and
-   ECB, whose code did not change, took 2.9 times as long as in Chrome on
-   the Oppo and longer than on the Pixel, so the worker probably ran on the
-   Cortex-A720 cores (not checked), where the dot products cost far more
-   than `portable-mul`. Since phones are most of the web's traffic,
-   `portable-mul` is the automatic GHASH of WebAssembly builds again, and
-   `wasm-simd128` runs only when the caller selects it. The threshold stays at
-   5 blocks, since wasm cannot tell the CPU apart. A lowering cheaper on
-   AArch64 (`i32x4.extmul_low_i16x8_s` and `extmul_high` with the pair
-   sums deferred, costlier on x86-64), or one engine-independent choice by
-   timing both at first use, could recover the Armv9 phones. In the leaf loop, 32 of the 48 vector
-   instructions per leaf are not multiplications. Operands shifted within
-   the positive 16-bit range (the sets of bits 0 to 2 in place, and shifted
-   copies of two sets of each operand) would leave only three of the 16
-   products to shift after the masks, about four instructions fewer per
-   leaf (8%), for two more stored vectors of H per leaf.
+   (`mkv_microbench --hash`, alternating runs):
+   - Headless Firefox 160 on Zen 3+ (three runs each): seal 1,400 B −24%,
+     reject 1,400 B −42%, GMAC 1,400 B −57%, seal 256 B −13%, GMAC 64 B
+     −12%, key setup +6%.
+   - Chrome on the Pixel 5a (four runs): seal 1,400 B −14%, reject −25%,
+     GMAC −29%, seal 256 B −10%, but GMAC 64 B +12%: the padded group of a
+     5-block hash costs about six `portable-mul` blocks there, against about
+     four under V8 on x86-64.
+   - Chrome on the Oppo Find X8 (three runs), slower at every size: seal
+     1,400 B +1.4%, 256 B +2.7%, 64 B (6 blocks) +9%, GMAC 1,400 B +4%,
+     64 B +24%; `portable-mul`'s scalar multiplications are relatively
+     faster on its cores.
+   - Firefox 160 for Android (four runs each, with the program in a Web
+     Worker, since Firefox stops a page script that blocks for about
+     35 s): on the Pixel 5a much as Chrome, seal 1,400 B −15%, reject −26%,
+     GMAC −31%, GMAC 64 B +13%; on the Oppo seal 1,400 B +51%, reject +69%,
+     GMAC 1,400 B +94%, 64 B +113%. Its CTR and ECB, whose code did not
+     change, took 2.9 times as long as in Chrome on the Oppo and longer than
+     on the Pixel, so the worker probably ran on the Cortex-A720 cores (not
+     checked), where the dot products cost far more than `portable-mul`.
+
+   Since phones are most of the web's traffic, `portable-mul` is the
+   automatic GHASH of WebAssembly builds again, and `wasm-simd128` runs only
+   when the caller selects it. The threshold stays at 5 blocks, since wasm
+   cannot tell the CPU apart. Ideas that could recover the Armv9 phones:
+   - a lowering cheaper on AArch64 (`i32x4.extmul_low_i16x8_s` and
+     `extmul_high` with the pair sums deferred, costlier on x86-64), or one
+     engine-independent choice by timing both at first use;
+   - fewer non-multiplications in the leaf loop, where 32 of the 48 vector
+     instructions per leaf are not multiplications. Operands shifted within
+     the positive 16-bit range (the sets of bits 0 to 2 in place, and
+     shifted copies of two sets of each operand) would leave only three of
+     the 16 products to shift after the masks, about four instructions
+     fewer per leaf (8%), for two more stored vectors of H per leaf.
 2. **WebAssembly in Safari.** The SIMD128 plan costs come from V8 on
    x86-64. On the Pixel 5a the kernels cost about the same relative to a
    single block, so the plan differs only for runs of exactly 7 blocks
@@ -432,8 +437,8 @@ In order of expected value:
    10% of a VBMI packet. Stitching can at best hide that share.
 8. **A 512-bit VPCLMULQDQ GHASH** with 16 blocks per reduction would need
    16 stored powers (256 more bytes of key context) and AVX-512. A packet
-   has only 88 blocks, so measure step 5 first.
-9. **Stitch GHASH into the VBMI kernel**, only if step 5 shows a large share.
+   has only 88 blocks, so measure step 7 first.
+9. **Stitch GHASH into the VBMI kernel**, only if step 7 shows a large share.
    The Skylake result above came from the AVX2 kernel, where GHASH's share
    is smaller, so measure again rather than rely on it.
 10. **Copy-free VBMI S-box** on real Ice Lake hardware, where the model
@@ -449,7 +454,6 @@ In order of expected value:
    two registers and BCAX add nothing over the NEON forms used here, so
    SVE2 only helps on cores with longer vectors, such as Neoverse V1 (256
    bits), which needs that hardware.
-
 13. **XTS: tweaks in SIMD registers.** `mkv_microbench` times XTS per
    512- and 4,096-byte sector, the data units of disk encryption: with
    `x86-avx2` on Zen 3+, 3,490 and 22,500 cycles to encrypt and 3,600 and

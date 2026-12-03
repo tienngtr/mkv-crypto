@@ -10,25 +10,31 @@ ctest --preset release
 ```
 
 Each preset in [CMakePresets.json](../../CMakePresets.json) builds in
-`build-<preset>`; `cmake --list-presets=all` lists them. Set `CXX=g++` or
-`CXX=clang++` when configuring a fresh build directory to select a
-compiler, and pass `-B DIR` to configure a preset into another directory,
-for example one per compiler. Without presets, the usual
-`cmake -S . -B build -DCMAKE_BUILD_TYPE=Release` works too. The [CI workflow](../../.github/workflows/ci.yml) runs
-both compilers and also checks vendored source and installed-package
-integration. It also runs the tests on these targets:
+`build-<preset>`, and `cmake --list-presets=all` lists them.
 
-- Android arm64-v8a with the AArch64 implementations and armeabi-v7a under
-  QEMU, and Android x86_64 natively with the x86 implementations, all built
-  with the NDK
+- To select a compiler, set `CXX=g++` or `CXX=clang++` when configuring a
+  fresh build directory.
+- To configure a preset into another directory, for example one per
+  compiler, pass `-B DIR`.
+- Without presets, the usual `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`
+  works too.
+
+The [CI workflow](../../.github/workflows/ci.yml) builds with GCC and Clang
+on x86-64 Linux, checks vendored-source and installed-package integration,
+checks formatting and [REUSE](conventions.md#license-comments) compliance,
+and runs the tests on these targets:
+
+- Android, built with the NDK: arm64-v8a with the AArch64 implementations
+  and armeabi-v7a, both under QEMU, and x86_64 natively with the x86
+  implementations
 - WebAssembly built with Emscripten and run under Node.js, with SIMD128,
   without it, and with relaxed SIMD
-- Linux on aarch64 with GCC, riscv64 and s390x (big-endian) under QEMU
-- the unit tests under AddressSanitizer and UndefinedBehaviorSanitizer, with
-  GCC and Clang, for the x86 and portable-only builds
-- a five-minute run of the GCM fuzzer on x86-64 and on AArch64
+- Linux with GCC on aarch64, riscv64 and s390x (big-endian), under QEMU
+- AddressSanitizer and UndefinedBehaviorSanitizer, with GCC and Clang, for
+  the x86 and portable-only builds
+- both fuzz targets for 150 seconds each, on x86-64 and AArch64 runners
 - Windows x64 with MSVC and with clang-cl, with the x86 implementations, and
-  macOS with Apple Clang on arm64 with the AArch64 implementations
+  macOS with Apple Clang on arm64, with the AArch64 implementations
 
 The configure step reports which implementations it selected. x86-64
 targets with GCC, Clang, MSVC or clang-cl use the x86 implementations, and
@@ -55,19 +61,21 @@ build-release/mkv_tests --gtest_filter='Gcm.*'
 
 | File | Covers |
 |---|---|
-| `tests/mkv128_test.cpp` | MKV-128 key schedule, block function and inverse cipher against TCVN 14263:2024, and the portable batches |
+| `tests/mkv128_test.cpp` | The S-box against the specification's table, and the MKV-128 key schedule, block function and inverse cipher against TCVN 14263:2024, and the portable batches |
 | `tests/gcm_aes_test.cpp` | The GCM and GMAC code with AES engines against NIST CAVP and Wycheproof AES-GCM vectors |
 | `tests/gcm_test.cpp` | MKV-128-GCM fixtures, rejection, argument checks and agreement with the portable implementation |
 | `tests/ctr_test.cpp` | The CTR code with AES engines against NIST SP 800-38A, and `mkv::raw::Ctr`: GCM fixtures, start counters across byte carries and up to 2^32 - 1, rejection and agreement with the portable implementation |
 | `tests/gmac_test.cpp` | MKV-128-GMAC agreement with GCM, verification and implementation selection |
 | `tests/xts_test.cpp` | The XTS code with AES engines against IEEE 1619 vectors, including ciphertext stealing, and `mkv::raw::Xts`: XTS built from ECB of each key half for every size from 16 to 80 bytes and longer units, several units per call against one call per unit, in place, equal key halves, rejection and implementation selection |
 | `tests/ecb_test.cpp` | The block batches and inverse cipher with AES engines against NIST SP 800-38A, and `mkv::raw::Ecb`: TCVN vector, every block count up to 70 against single blocks, rejection and implementation selection |
-| `tests/backend_test.cpp` | Implementation lists, availability and selection |
+| `tests/backend_test.cpp` | Implementation lists, availability and selection, and key size checks of every mode's `create` |
+| `tests/secure_zero_test.cpp` | `mkv::secure_zero` |
 | `tests/arch/<arch>_test.cpp` | Architecture kernels, compiled only for that architecture |
-| `tests/support.hpp` | Shared helpers, including iteration over every available implementation |
+| `tests/main.cpp`, `tests/support.hpp`, `tests/fixtures.hpp` | The test runner with `--require-cipher` and `--require-ghash`, shared helpers including iteration over every available implementation, and the MKV-128-GCM fixtures |
 | `tests/aes.cpp` | A portable AES and its inverse, used only by the tests |
 | `tests/aes_engines.hpp` | Cipher engines over that AES with every batch layout the mode code handles |
-| `tests/tcvn_vectors.hpp`, `tests/aes_gcm_vectors.hpp` | The TCVN and NIST test vectors |
+| `tests/tcvn_vectors.hpp`, `tests/aes_gcm_vectors.hpp`, `tests/wycheproof_aes_gcm.hpp` | The TCVN, NIST and Project Wycheproof test vectors |
+| `tests/taint.cpp` | The optional Memcheck probe (see [constant-time checks](#constant-time-checks)), not part of `mkv_tests` |
 
 Tests must stay portable to other test runners, such as Zephyr's Ztest and
 a minimal runner for bare-metal microcontrollers. Use only `TEST`, `TEST_F`,
@@ -80,12 +88,14 @@ iostreams in test code.
 ## Build variants
 
 The `portable`, `fast-reject` and `sanitize` presets build the variants
-tested in CI; `sanitize` runs the tests under AddressSanitizer and
-UndefinedBehaviorSanitizer with GCC or Clang. The portable-only build leaves out the
-architecture-specific code, as on other architectures. Automatic dispatch
-selects the portable cipher and GHASH (`portable-mul` on x86-64, AArch64
-and WebAssembly), and `mkv::backend::available` reports the other
-implementations as unavailable.
+tested in CI. `sanitize` runs the tests under AddressSanitizer and
+UndefinedBehaviorSanitizer with GCC or Clang.
+
+The portable-only build leaves out the architecture-specific code, as on
+other architectures. Automatic dispatch selects the portable cipher and
+GHASH (`portable-mul` on x86-64, AArch64 and WebAssembly), and
+`mkv::backend::available` reports the other implementations as
+unavailable.
 
 ```sh
 cmake --preset portable
@@ -93,12 +103,15 @@ cmake --build --preset portable --parallel
 ctest --preset portable
 ```
 
-The fast-reject build computes the tag mask separately and waits for
-authentication before generating payload keystream, both for opens with a
-fast open path (the AVX2 prefix, GFNI, AVX-512 VBMI and NEON ciphers) and for
-opens of up to 512 bytes. The test run explicitly
-requires the AVX2 prefix cipher. Run it on a host with SSSE3, AVX2, and OS
-support for YMM state, and under Intel SDE for the other two.
+The fast-reject build computes the tag mask separately and generates no
+payload keystream until authentication succeeds. The default build instead
+takes the tag mask from the same batch as the first payload keystream
+blocks (see [shared kernel design](backends.md#shared-kernel-design)),
+which speeds up valid packets and adds work to rejecting forgeries.
+
+The command below requires `x86-avx2`, so run it on a host with AVX2.
+Under Intel SDE, also pass `--require-cipher x86-gfni` and
+`--require-cipher x86-avx512-vbmi`.
 
 ```sh
 cmake --preset fast-reject
@@ -153,7 +166,7 @@ chooses the instruction set. By default it uses SIMD128, which Chrome 91,
 Firefox 89, Safari 16.4 and Node.js 16.4 and later support. Set
 `MKV_WASM_SIMD128=OFF` for a portable build that loads everywhere, or
 `MKV_WASM_RELAXED_SIMD=ON` to also use relaxed SIMD, which Chrome 114,
-Firefox and Node.js 22 support, but not Safari. To serve every browser, build
+Firefox 146 and Node.js 22 support, but not Safari. To serve every browser, build
 twice and pick the module in JavaScript, for example with
 [wasm-feature-detect](https://github.com/GoogleChromeLabs/wasm-feature-detect).
 
@@ -249,41 +262,47 @@ fuzzer 14 times faster.
 
 ## Backend validation
 
-The block cipher and the mode are tested separately. The MKV-128 key
-schedule and block function are checked against TCVN 14263:2024, including
-every round key. The GCM code is checked against 168 NIST CAVP AES-GCM
-vectors and the 197 Project Wycheproof AES-GCM tests with 96-bit IVs and
-128-bit tags, by running it with AES engines that also exercise its CTR
-batching and fast open paths, so mode bugs show up independently of
-MKV-128. The Wycheproof vectors in `tests/wycheproof_aes_gcm.hpp` are under
-the Apache License 2.0, like their source.
-MKV-128-GCM itself is checked with synthetic fixtures generated
-independently of this code. The tests cover the AEAD fixtures, counter
-carries, unaligned buffers, batch boundaries, invalid lengths and rejection
-of altered ciphertext and tags. They check that successful in-place opening
-recovers the plaintext and that failed authentication leaves the output
-untouched. Baseline and SSSE3 ran under QEMU. GFNI and VBMI ran under
+The block cipher and the modes are tested separately:
+
+- **The cipher.** The S-box is checked against the specification's table,
+  and the MKV-128 key schedule and block function against TCVN
+  14263:2024, including every round key.
+- **The mode code.** GCM is checked against 168 NIST CAVP AES-GCM vectors
+  and the 197 Project Wycheproof AES-GCM tests with 96-bit IVs and 128-bit
+  tags; CTR, ECB and XTS against NIST SP 800-38A and IEEE 1619 vectors.
+  The tests run the mode code with AES engines that also exercise its CTR
+  batching and fast open paths, so mode bugs show up independently of
+  MKV-128.
+- **MKV-128-GCM.** Synthetic fixtures generated independently of this code
+  cover the AEAD results, counter carries, unaligned buffers, batch
+  boundaries, invalid lengths and rejection of altered ciphertext and tags.
+  The tests check that successful in-place opening recovers the plaintext
+  and that failed authentication leaves the output untouched.
+
+The x86 baseline and SSSE3 code also ran under QEMU, and GFNI and VBMI
+under
 [Intel SDE](https://www.intel.com/content/www/us/en/download/684897/intel-software-development-emulator.html).
 The AArch64 code ran on a Pixel 5a (Cortex-A76 and A55), an Oppo Find X8
 (Cortex-X925, X4 and A720, with SHA3) and under QEMU.
 
 The unit tests run every implementation listed by
 `mkv::backend::ciphers()` and `mkv::backend::ghashes()` that the machine
-supports. Use `--require-cipher`
-or `--require-ghash` to fail the run when a named implementation is
-unavailable. For example, use an accelerated Release build to test both
-GFNI and AVX-512 VBMI under Intel SDE.
+supports. Use `--require-cipher` or `--require-ghash` to fail the run when a
+named implementation is unavailable. For example, use a Release build to
+test both GFNI and AVX-512 VBMI under Intel SDE.
 
 ```sh
 sde64 -icx -- build-release/mkv_tests --require-cipher x86-gfni \
   --require-cipher x86-avx512-vbmi
 ```
 
+### Constant-time checks
+
 The optional Memcheck probe checks key expansion, sealing and `seal_many`
 for secret-dependent branches or addresses in backends supported by
-Memcheck’s CPU emulation.
-Local SDE trace comparisons checked instruction and memory-address sequences
-across different keys and data on the GFNI, VBMI and VPCLMUL paths.
+Memcheck's CPU emulation. Local SDE trace comparisons also checked
+instruction and memory-address sequences across different keys and data on
+the GFNI, VBMI and VPCLMUL paths.
 
 Install Valgrind and its headers, then compile the probe against the library
 from the default build above. Static linking lets Valgrind run on Linux
@@ -304,7 +323,7 @@ translation units. Expose `include/` publicly and `src/` privately.
 
 | Sources | Use |
 |---|---|
-| `src/backend.cpp`, `src/engine/*.cpp`, `src/gcm/*.cpp`, `src/mkv128/*.cpp` | Always |
+| `src/backend.cpp`, `src/secure_zero.cpp`, `src/engine/*.cpp`, `src/gcm/*.cpp`, `src/mkv128/*.cpp`, `src/raw/*.cpp` | Always |
 | `src/arch/portable/dispatch.cpp` | Targets without x86, AArch64 or WebAssembly SIMD128 implementations |
 | `src/arch/x86/*.cpp` | x86-64 with GCC or Clang, instead of the portable dispatch |
 | `src/arch/arm64/*.cpp` | Little-endian AArch64 with GCC or Clang, instead of the portable dispatch |

@@ -56,15 +56,20 @@ taskset -c 3 build-bench/mkv_bench --packet \
 
 `mkv_microbench` times single operations with
 [nanobench](https://github.com/martinus/nanobench), which CMake fetches for
-benchmark builds: key setup, seal, open and rejection of 16- to 1,400-byte
-packets, `seal_many` and `open_many` per packet, GMAC, raw CTR, and ECB
-encryption and decryption of the same sizes, and XTS encryption and
-decryption of 512- and 4,096-byte sectors, the data units of disk
-encryption, and of requests of consecutive sectors: 8 of 512 bytes (a
-random 4 KiB access) and 32 of 4,096 bytes (128 KiB sequential). It uses the automatically
-selected implementations unless `--cipher` and `--hash` name others; the
-other modes use the same ones. On Linux, including Android over `adb shell`, it also reports
-cycles and instructions per operation where perf events are allowed
+benchmark builds:
+
+- key setup, and seal, open and rejection of 16- to 1,400-byte packets;
+- `seal_many` and `open_many`, per packet;
+- GMAC, raw CTR, and ECB encryption and decryption of the same sizes;
+- XTS encryption and decryption of 512- and 4,096-byte sectors, the data
+  units of disk encryption, and of requests of consecutive sectors: 8 of
+  512 bytes (a random 4 KiB access) and 32 of 4,096 bytes (128 KiB
+  sequential).
+
+It uses the automatically selected implementations unless `--cipher` and
+`--hash` name others; the other modes use the same ones. On Linux,
+including Android over `adb shell`, it also reports cycles and
+instructions per operation where perf events are allowed
 (`perf_event_paranoid` of 2 or less); elsewhere it reports time only.
 
 ```sh
