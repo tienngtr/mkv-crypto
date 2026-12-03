@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 #include <mkv/gcm.hpp>
 #include <mkv/gmac.hpp>

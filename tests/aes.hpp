@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 #ifndef INCLUDED_AES_HPP_k3VxP7
 #define INCLUDED_AES_HPP_k3VxP7

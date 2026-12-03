@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // The WebAssembly SIMD128 kernels, after the NEON ones: i8x16.swizzle
 // returns zero for any index past its 16-byte table, like TBL.

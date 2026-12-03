@@ -34,10 +34,26 @@ differently, follow CI and update the pin when moving to a newer release.
 
 ### License comments
 
-Start every source, build and configuration file with an SPDX license
-identifier in its comment syntax, such as `// SPDX-License-Identifier: MIT`
-for C++ or `# SPDX-License-Identifier: MIT` for CMake and YAML. Put the
-identifier before a header's include guard.
+The repository follows the [REUSE specification](https://reuse.software/spec/),
+and CI runs `reuse lint`. Start every source, build and configuration file
+with its copyright and license in SPDX tags, in the file's comment syntax,
+before a header's include guard:
+
+<!-- REUSE-IgnoreStart -->
+```cpp
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
+// SPDX-License-Identifier: MIT
+```
+
+Use `#` for CMake, YAML, Python and shell scripts. Code or data taken from
+elsewhere keeps its own copyright and license: add an
+`SPDX-FileCopyrightText` line for its authors, as `src/gcm/ghash_portable.cpp`
+does for BearSSL, and use its license identifier, as
+`tests/wycheproof_aes_gcm.hpp` does for Apache-2.0. Put the license text in
+`LICENSES/` (`reuse download <identifier>`). Files that cannot hold
+comments, such as fuzz corpora, JSON and CSV, and Markdown documents get
+their tags from [`REUSE.toml`](../../REUSE.toml).
+<!-- REUSE-IgnoreEnd -->
 
 ### Header guards
 
@@ -50,13 +66,16 @@ Files meant to be included more than once, or once per configuration with
 a macro set before them, such as `src/arch/arm64/neon_kernels.inc`, end in
 `.inc` and have no guard.
 
+<!-- REUSE-IgnoreStart -->
 ```cpp
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 #ifndef INCLUDED_MKV_GCM_HPP_8S93HA
 #define INCLUDED_MKV_GCM_HPP_8S93HA
 ...
 #endif // INCLUDED_MKV_GCM_HPP_8S93HA
 ```
+<!-- REUSE-IgnoreEnd -->
 
 ## Names
 

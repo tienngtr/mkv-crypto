@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 # SPDX-License-Identifier: MIT
 # Runs the libFuzzer targets of a build configured with MKV_BUILD_FUZZERS.
 #

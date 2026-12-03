@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // The public mkv::Gcm class over gcm::State.
 #include "arch/dispatch.hpp"

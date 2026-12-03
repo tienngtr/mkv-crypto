@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 # SPDX-License-Identifier: MIT
 """Compares two mkv_microbench --json results, for example two builds.
 

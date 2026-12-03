@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 # SPDX-License-Identifier: MIT
 """Estimates cycles per block of the x86 CTR kernels with llvm-mca.
 

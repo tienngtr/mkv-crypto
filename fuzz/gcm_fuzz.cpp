@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // Differential fuzzer for GCM and GMAC. Every available implementation must
 // produce the portable ciphertext and tag, open its own output, and reject

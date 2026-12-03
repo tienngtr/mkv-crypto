@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // Dispatch for WebAssembly. SIMD128 is chosen at build time: the engine
 // either has it for the whole module or cannot load the module.

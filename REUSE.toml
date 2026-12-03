@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
+# SPDX-License-Identifier: MIT
+# Licensing of the files that cannot carry SPDX comments, or that would
+# show them to readers. See https://reuse.software/spec/.
+version = 1
+
+[[annotations]]
+path = [
+    "**/*.md",
+    "CMakePresets.json",
+    "bench/*.csv",
+    "fuzz/corpus/**",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 The mkv-crypto contributors"
+SPDX-License-Identifier = "MIT"
+
+# The MKV Internet-Draft, kept unmodified under the IETF Trust's terms.
+[[annotations]]
+path = "docs/draft-nbcuong-mkv-block-cipher-00.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "2026 IETF Trust and the persons identified as the document authors"
+SPDX-License-Identifier = "LicenseRef-IETF-Trust"

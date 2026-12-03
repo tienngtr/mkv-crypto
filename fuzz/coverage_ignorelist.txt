@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 # SPDX-License-Identifier: MIT
 # Functions that libFuzzer does not instrument. The portable S-box arithmetic
 # is constant-time, so tracing its loop comparisons gives no feedback, and

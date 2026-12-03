@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // Differential fuzzer for raw CTR, ECB and XTS. CTR from a start counter
 // chosen by the input must match the portable keystream, which GCM's

@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // The NEON kernels, included once per instruction set: by neon.cpp for
 // baseline Armv8-A into namespace armv8, and by neon_sha3.cpp, compiled with

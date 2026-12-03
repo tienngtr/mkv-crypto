@@ -196,4 +196,8 @@ See the [contributor guides](CONTRIBUTING.md) for development workflows.
 See [public references](docs/README.md) for the MKV Internet-Draft, the
 Math-Net design paper, the Vietnamese standard and the GCM specification.
 
-Project source is available under the [MIT License](LICENSE).
+Project source is available under the [MIT License](LICENSE). The
+Project Wycheproof test vectors are under the Apache License 2.0 and the
+Internet-Draft under the IETF Trust's terms; every file states its own
+copyright and license in [REUSE](https://reuse.software/) format, with the
+license texts in [`LICENSES/`](LICENSES/).

@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // Dispatch for builds without architecture-specific implementations.
 #include "arch/dispatch.hpp"

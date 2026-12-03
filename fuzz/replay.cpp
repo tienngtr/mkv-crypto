@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // Runs a fuzz target over saved inputs without libFuzzer, so that every
 // compiler and emulator in CI replays the seed corpus and past failures as

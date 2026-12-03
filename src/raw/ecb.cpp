@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // The public mkv::raw::Ecb class: independent blocks over the cipher engine
 // and the inverse cipher.

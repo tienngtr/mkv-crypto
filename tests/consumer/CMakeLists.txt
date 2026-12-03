@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 # SPDX-License-Identifier: MIT
 cmake_minimum_required(VERSION 3.21)
 project(mkv_consumer LANGUAGES CXX)

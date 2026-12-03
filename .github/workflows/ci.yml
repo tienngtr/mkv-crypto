@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 # SPDX-License-Identifier: MIT
 name: CI
 on: [push, pull_request]
@@ -19,6 +20,13 @@ jobs:
           "$mkv_format_env/bin/python" -m pip install --only-binary=:all: clang-format==23.1.5
           git ls-files -z -- '*.cpp' '*.hpp' '*.inc' |
             xargs -0 "$mkv_format_env/bin/clang-format" --dry-run --Werror
+      - name: Check copyright and license information (REUSE)
+        shell: bash
+        run: |
+          mkv_reuse_env="$RUNNER_TEMP/mkv-reuse"
+          python3 -m venv "$mkv_reuse_env"
+          "$mkv_reuse_env/bin/python" -m pip install reuse==6.3.0
+          "$mkv_reuse_env/bin/reuse" lint
 
   linux:
     runs-on: ubuntu-24.04

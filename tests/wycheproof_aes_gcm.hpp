@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: Google LLC and the Wycheproof contributors
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: Apache-2.0
 #ifndef INCLUDED_WYCHEPROOF_AES_GCM_HPP_Lq7vXe
 #define INCLUDED_WYCHEPROOF_AES_GCM_HPP_Lq7vXe

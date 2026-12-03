@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 # SPDX-License-Identifier: MIT
 docs/draft-nbcuong-mkv-block-cipher-00.txt -text
 fuzz/corpus/** binary

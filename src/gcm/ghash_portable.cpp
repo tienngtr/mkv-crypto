@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
+// SPDX-FileCopyrightText: 2016 Thomas Pornin
 // SPDX-License-Identifier: MIT
 #include "common/compiler.hpp"
 #include "gcm/ghash.hpp"

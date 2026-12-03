@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // Tests of the GCM and GMAC code with AES in place of MKV-128, against NIST
 // CAVP and Project Wycheproof AES-GCM vectors, in every test engine layout.

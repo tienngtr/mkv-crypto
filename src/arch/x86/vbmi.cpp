@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // The AVX-512 VBMI backend: 64-block batches whose S-box is the whole
 // 256-byte table in four registers, looked up with two two-register byte

@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // Declarations of one set of NEON kernels, included by kernels.hpp into the
 // namespace of each instruction set.

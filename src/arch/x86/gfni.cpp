@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // The GFNI backend: the AVX2 batches with an S-box from GF(2^8) affine
 // and inversion instructions. MKV's GF(16) is the subfield of the AES field

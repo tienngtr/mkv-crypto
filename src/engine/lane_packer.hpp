@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 #ifndef INCLUDED_ENGINE_LANE_PACKER_HPP_c8Rv3N
 #define INCLUDED_ENGINE_LANE_PACKER_HPP_c8Rv3N

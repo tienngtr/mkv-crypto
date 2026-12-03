@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // The SSSE3 backend: single blocks in one register each (the single-block
 // layout that the other SIMD backends copy) and 16-block byte-sliced

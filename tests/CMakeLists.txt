@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 # SPDX-License-Identifier: MIT
 # The unit tests, with GoogleTest. tests/consumer is a separate project that
 # CI builds against the source tree and the installed package.

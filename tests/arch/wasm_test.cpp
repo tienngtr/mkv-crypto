@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // Direct checks of the WebAssembly SIMD128 kernels against the portable MKV-128 code.
 #include "arch/wasm/kernels.hpp"

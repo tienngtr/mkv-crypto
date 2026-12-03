@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // XTS over the block cipher state, and the public mkv::raw::Xts class.
 #include "raw/xts.hpp"

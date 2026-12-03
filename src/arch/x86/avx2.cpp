@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // The AVX2 backend: 32-block byte-sliced batches with a PSHUFB S-box like
 // shuffle_sbox.hpp's but with fewer micro-ops, an xtime that leaves a

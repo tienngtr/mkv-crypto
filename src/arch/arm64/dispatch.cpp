@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // Runtime dispatch for AArch64. Compiled for baseline Armv8-A only.
 #include "arch/dispatch.hpp"

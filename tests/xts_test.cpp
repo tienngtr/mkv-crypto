@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // Tests of XTS: the mode code with AES engines against IEEE 1619, and
 // mkv::raw::Xts over MKV-128 against XTS built from ECB of each key half.

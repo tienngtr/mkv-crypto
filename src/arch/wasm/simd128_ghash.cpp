@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // GHASH on SIMD128, which has no carryless multiplication. As in
 // portable-mul (multiplication with holes), operands split into every

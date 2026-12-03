@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // Tests of CTR: the engine's CTR code with AES engines against NIST
 // SP 800-38A, and mkv::raw::Ctr over MKV-128.

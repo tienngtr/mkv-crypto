@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // Microbenchmarks of single operations with nanobench: key setup, seal, open
 // and rejection per packet size, seal_many and open_many per packet, GMAC,

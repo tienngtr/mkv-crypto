@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // The portable block cipher. Each S-box layer is bitsliced (Biham's
 // technique, which turns table lookups into fixed logic): the block is

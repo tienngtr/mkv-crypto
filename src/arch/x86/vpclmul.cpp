@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // GHASH with two blocks per 256-bit VPCLMULQDQ; see pclmul_common.hpp.
 #include "arch/x86/pclmul_common.hpp"

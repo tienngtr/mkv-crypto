@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // Runs one CTR kernel for cycle estimates and measurements. With a call
 // count, it runs that many calls, for example under `perf stat` or Android's

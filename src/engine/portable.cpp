@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // The engine of the portable cipher, which every build has: single blocks,
 // a two-block CTR batch, and a four-block batch whose round keys are spread

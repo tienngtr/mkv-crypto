@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // The public mkv::Gmac class over gcm::State: GCM's tag of AAD alone.
 #include "arch/dispatch.hpp"

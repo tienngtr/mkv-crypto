@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 #ifndef INCLUDED_ARCH_BLOCK_PLANES_HPP_h3Vn8D
 #define INCLUDED_ARCH_BLOCK_PLANES_HPP_h3Vn8D

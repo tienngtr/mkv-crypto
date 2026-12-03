@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 #ifndef INCLUDED_ARCH_DISPATCH_HPP_sXggDU
 #define INCLUDED_ARCH_DISPATCH_HPP_sXggDU

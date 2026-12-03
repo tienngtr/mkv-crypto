@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 #ifndef INCLUDED_MKV_RAW_CTR_HPP_gG7g39
 #define INCLUDED_MKV_RAW_CTR_HPP_gG7g39

@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 // GHASH with the 64-bit PMULL instructions. Values are kept with the bits of
 // each byte reversed (one RBIT), so that bit i of the little-endian 128-bit

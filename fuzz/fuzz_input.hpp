@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 // SPDX-License-Identifier: MIT
 #ifndef INCLUDED_FUZZ_INPUT_HPP_Qm3vT8
 #define INCLUDED_FUZZ_INPUT_HPP_Qm3vT8

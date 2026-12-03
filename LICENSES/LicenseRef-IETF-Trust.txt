@@ -1,0 +1,12 @@
+Copyright (c) 2026 IETF Trust and the persons identified as the document
+authors. All rights reserved.
+
+This Internet-Draft is submitted in full conformance with the provisions of
+BCP 78 and BCP 79. It is reproduced here unmodified, as the IETF Trust Legal
+Provisions Relating to IETF Documents allow:
+
+https://trustee.ietf.org/license-info
+https://trustee.ietf.org/documents/trust-legal-provisions/tlp-5/
+
+Those provisions, not the license of this repository, govern the use of
+this document.

@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: 2026 The mkv-crypto contributors
 # SPDX-License-Identifier: MIT
 # The fuzz targets, <name>_fuzz.cpp with the seed corpus corpus/<name>:
 # GCM and GMAC, and the modes of the raw cipher. fuzz/run.sh runs them.
