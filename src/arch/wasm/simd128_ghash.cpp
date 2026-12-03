@@ -35,8 +35,8 @@ constexpr std::size_t padded_group_min = 5;
 constexpr unsigned leaf_count = 27;
 
 struct Constants {
-    alignas(16) std::uint16_t digits[8];
-    alignas(16) std::uint32_t digits32[4];
+    // Bit k of each 4-bit column, in 16- and 32-bit lanes alike.
+    alignas(16) std::uint32_t column_bit[4][4];
     alignas(16) std::uint32_t low16[4];
     // Each nibble with its bits reversed, in the high and the low nibble.
     alignas(16) std::uint8_t reversed_high[16];
@@ -45,8 +45,10 @@ struct Constants {
 };
 
 alignas(16) constexpr Constants constants{
-    {0x1111, 0x1111, 0x1111, 0x1111, 0x1111, 0x1111, 0x1111, 0x1111},
-    {0x11111111, 0x11111111, 0x11111111, 0x11111111},
+    {{0x11111111, 0x11111111, 0x11111111, 0x11111111},
+     {0x22222222, 0x22222222, 0x22222222, 0x22222222},
+     {0x44444444, 0x44444444, 0x44444444, 0x44444444},
+     {0x88888888, 0x88888888, 0x88888888, 0x88888888}},
     {0xffff, 0xffff, 0xffff, 0xffff},
     {0x00, 0x80, 0x40, 0xc0, 0x20, 0xa0, 0x60, 0xe0, 0x10, 0x90, 0x50, 0xd0, 0x30, 0xb0, 0x70,
      0xf0},
@@ -107,16 +109,44 @@ MKV_INLINE void transpose(const Vector in[8], Vector out[8]) {
     }
 }
 
-// The four sets of every fourth bit of 16-bit pieces, each shifted down to
-// bits 0, 4, 8 and 12. As signed 16-bit values they stay positive, which the
-// signed dot product needs, and a product of two has at most four ones in
-// each 4-bit column, so the sum of two products never carries out of a
-// column.
-MKV_INLINE void split(Vector pieces, Vector sets[4], Vector digits) {
-    sets[0] = pieces & digits;
-    sets[1] = wasm_u16x8_shr(pieces, 1) & digits;
-    sets[2] = wasm_u16x8_shr(pieces, 2) & digits;
-    sets[3] = wasm_u16x8_shr(pieces, 3) & digits;
+// The masks of bit k of each 4-bit column.
+struct Masks {
+    Vector bit[4];
+};
+
+MKV_INLINE Masks load_masks(const Constants* k) {
+    return {
+        {wasm_v128_load(k->column_bit[0]), wasm_v128_load(k->column_bit[1]),
+         wasm_v128_load(k->column_bit[2]), wasm_v128_load(k->column_bit[3])}
+    };
+}
+
+// Each 16-bit piece splits into the four sets of every fourth bit, so that
+// an integer product of two sets has at most four ones in each 4-bit column
+// and the sum of two products never carries out of a column. The signed dot
+// product needs operands below bit 15, so the sets of bits 0 to 2 stay in
+// place and the set of bit 3 moves down to bit 2 (one place below its
+// value). H also keeps shifted copies of its sets, chosen so that 12 of the
+// 16 products of a leaf land at their value's position, as below.
+MKV_INLINE void split_data(Vector pieces, Vector sets[4], const Masks& m) {
+    sets[0] = pieces & m.bit[0];
+    sets[1] = pieces & m.bit[1];
+    sets[2] = pieces & m.bit[2];
+    sets[3] = wasm_u16x8_shr(pieces, 1) & m.bit[2];
+}
+
+// The sets of bits 0 to 2 in place, then bit 3 moved down to bit 2, bit 0
+// moved up to bit 1 and bit 1 moved up to bit 2.
+constexpr unsigned key_sets = 6;
+
+MKV_INLINE void split_key(Vector pieces, Vector sets[key_sets], const Masks& m) {
+    const auto up = wasm_i16x8_shl(pieces, 1);
+    sets[0] = pieces & m.bit[0];
+    sets[1] = pieces & m.bit[1];
+    sets[2] = pieces & m.bit[2];
+    sets[3] = wasm_u16x8_shr(pieces, 1) & m.bit[2];
+    sets[4] = up & m.bit[1];
+    sets[5] = up & m.bit[2];
 }
 
 // The Karatsuba operands of eight pieces: leaf 9 a + 3 b + c takes, at each
@@ -142,38 +172,41 @@ MKV_INLINE void karatsuba_leaves(const Vector pieces[8], Vector out[leaf_count])
 // The four sets of each leaf of H^8..H^1, one power per lane, prepared once
 // per call.
 struct Leaves {
-    Vector sets[leaf_count][4];
+    Vector sets[leaf_count][key_sets];
 };
 
 // powers[k] holds H^(k + 1) as portable-mul stores it: its high and low
 // 64-bit halves as native words.
 void prepare(const Block* powers, Leaves& out) noexcept {
-    const auto digits = wasm_v128_load(opaque(&constants)->digits);
+    const auto masks = load_masks(opaque(&constants));
     Vector rows[group_blocks], pieces[8], leaves[leaf_count];
     for (unsigned b = 0; b < group_blocks; ++b)
         rows[b] = swap_halves(wasm_v128_load(powers[group_blocks - 1 - b].data()));
     transpose(rows, pieces);
     karatsuba_leaves(pieces, leaves);
     for (unsigned q = 0; q < leaf_count; ++q)
-        split(leaves[q], out.sets[q], digits);
+        split_key(leaves[q], out.sets[q], masks);
 }
 
 // The carryless product of the 16-bit leaves of x and h in each 32-bit lane,
-// summed over the two blocks of the lane. Products of sets i and j belong
-// i + j bits up; those of i + j >= 4 go one column up first, so that four
-// masks keep the low bit of each column.
-MKV_INLINE Vector leaf_product(const Vector x[4], const Vector h[4], Vector digits) {
-    Vector sums[7];
-    for (unsigned s = 0; s < 7; ++s)
-        sums[s] = wasm_i64x2_const(0, 0);
-    for (unsigned i = 0; i < 4; ++i)
-        for (unsigned j = 0; j < 4; ++j)
-            sums[i + j] ^= wasm_i32x4_dot_i16x8(x[i], h[j]);
-    const auto r0 = (sums[0] ^ wasm_i32x4_shl(sums[4], 4)) & digits;
-    const auto r1 = (sums[1] ^ wasm_i32x4_shl(sums[5], 4)) & digits;
-    const auto r2 = (sums[2] ^ wasm_i32x4_shl(sums[6], 4)) & digits;
-    const auto r3 = sums[3] & digits;
-    return r0 ^ wasm_i32x4_shl(r1, 1) ^ wasm_i32x4_shl(r2, 2) ^ wasm_i32x4_shl(r3, 3);
+// summed over the two blocks of the lane. The product of x's set i and h's
+// set j belongs at bit i + j of each column. Products are added in four
+// sums by that position modulo 4; the few that the operand shifts leave one
+// or two places low, or a column low, are shifted up first. Each sum then
+// keeps the low bit of its columns, the parity of the column's ones.
+MKV_INLINE Vector leaf_product(Vector leaf, const Vector h[key_sets], const Masks& m) {
+    Vector x[4];
+    split_data(leaf, x, m);
+    const auto dot = [](Vector a, Vector b) { return wasm_i32x4_dot_i16x8(a, b); };
+    const auto at0 =
+        dot(x[0], h[0]) ^ dot(x[2], h[2]) ^ dot(x[3], h[5]) ^ wasm_i32x4_shl(dot(x[1], h[3]), 1);
+    const auto at1 =
+        dot(x[0], h[1]) ^ dot(x[1], h[0]) ^ wasm_i32x4_shl(dot(x[2], h[3]) ^ dot(x[3], h[2]), 1);
+    const auto at2 =
+        dot(x[0], h[2]) ^ dot(x[1], h[1]) ^ dot(x[2], h[0]) ^ wasm_i32x4_shl(dot(x[3], h[3]), 2);
+    const auto at3 =
+        dot(x[1], h[2]) ^ dot(x[2], h[1]) ^ dot(x[3], h[4]) ^ wasm_i32x4_shl(dot(x[0], h[3]), 1);
+    return (at0 & m.bit[0]) ^ (at1 & m.bit[1]) ^ (at2 & m.bit[2]) ^ (at3 & m.bit[3]);
 }
 
 // Lane i of the result is the XOR of the lanes of the i-th argument.
@@ -210,8 +243,7 @@ MKV_INLINE void reduce(std::uint64_t v0, std::uint64_t v1, std::uint64_t v2, std
 // called for whole and padded groups.
 Vector hash_group(Vector y, const Byte* data, const Leaves& h) noexcept {
     const auto* k = opaque(&constants);
-    const auto digits = wasm_v128_load(k->digits);
-    const auto digits32 = wasm_v128_load(k->digits32);
+    const auto masks = load_masks(k);
     Vector rows[group_blocks], pieces[8], leaves[leaf_count];
     for (unsigned b = 0; b < group_blocks; ++b)
         rows[b] = reverse_bytes(wasm_v128_load(data + 16 * b));
@@ -221,11 +253,8 @@ Vector hash_group(Vector y, const Byte* data, const Leaves& h) noexcept {
     // instructions than storing four times as many leaves.
     karatsuba_leaves(pieces, leaves);
     Vector products[leaf_count];
-    for (unsigned q = 0; q < leaf_count; ++q) {
-        Vector x[4];
-        split(leaves[q], x, digits);
-        products[q] = leaf_product(x, h.sets[q], digits32);
-    }
+    for (unsigned q = 0; q < leaf_count; ++q)
+        products[q] = leaf_product(leaves[q], h.sets[q], masks);
     // Karatsuba recombination, with each product as 32-bit values at 16-bit
     // offsets: three of 32-bit operands, then seven of 64-bit operands, then
     // fifteen of the whole.
