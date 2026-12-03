@@ -131,11 +131,15 @@ by a few percent between runs.
 
 ## Recorded results
 
-The Ryzen 7 PRO 6850HS results come from a single-worker Linux run pinned with
-`taskset -c 3`, using GCC 16.2.1 and OpenSSL 4.1.0. The run used seed 14263
-and six trials per case with at least 35 ms per trial.
-The CSV predates the backend renames: `scalar` is now `portable`, and the
-other names gained an `x86-` prefix (`vbmi` became `x86-avx512-vbmi`).
+The Ryzen 7 PRO 6850HS (Zen 3+) results come from `build-bench/mkv_bench
+14263` at commit `268c253` (December 2026), pinned with `taskset -c 3`, using
+GCC 16.2.1 and OpenSSL 4.1.0: six trials per case of at least 35 ms each.
+The CPU has no GFNI or AVX-512, so the fastest cipher is `x86-avx2`. With
+the browser closed, trials spread about 1% around their median, and a
+second run's medians agreed within 1.5%. Against the first recorded run
+(November 2026), the fastest MKV-128 pair sealed 64-byte records 58%
+faster, 1,200-byte records 26% faster and 16 KiB records 28% faster, while
+OpenSSL stayed within 2%.
 [Ryzen 7 PRO 6850HS results (CSV)](../../bench/ryzen-6850hs.csv)
 
 ## Hosted runner benchmarks
