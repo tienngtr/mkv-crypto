@@ -1,5 +1,7 @@
 # Contributing to MKV Crypto
 
+- [Reading the code](docs/development/reading-the-code.md) maps the MKV
+  specification and the standard techniques onto the source.
 - [Building and testing](docs/development/build-and-test.md) covers the local
   build, CI configurations, and backend validation tools.
 - [Conventions](docs/development/conventions.md) covers C++ formatting,

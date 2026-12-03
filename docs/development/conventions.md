@@ -58,6 +58,14 @@ a macro set before them, such as `src/arch/arm64/neon_kernels.inc`, end in
 #endif // INCLUDED_MKV_GCM_HPP_8S93HA
 ```
 
+## Names
+
+Name the cipher's steps and keys as the MKV specification does (SubCells,
+MixWords, XWords, round, RKᵢ), and techniques by their names in the
+literature or in established libraries, such as xtime, bitslicing or
+aggregated reduction. Add a technique the code adopts to
+[reading the code](reading-the-code.md), with a reference.
+
 ## Commit messages
 
 - Use an imperative subject of up to 72 characters.

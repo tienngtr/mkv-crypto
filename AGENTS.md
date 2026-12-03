@@ -7,6 +7,9 @@ style guides. Use the [README](README.md) for library integration and API usage.
 
 ## Working in the codebase
 
+- Read [reading the code](docs/development/reading-the-code.md) for how the
+  specification's steps and the standard techniques map onto the source,
+  and follow its names.
 - For API or dispatch changes, trace calls from [`include/mkv/gcm.hpp`](include/mkv/gcm.hpp)
   through [`src/gcm/gcm.cpp`](src/gcm/gcm.cpp), [`src/gcm/seal_open.cpp`](src/gcm/seal_open.cpp),
   [`src/engine/engine.hpp`](src/engine/engine.hpp) and
