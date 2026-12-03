@@ -41,17 +41,23 @@ rework. The fast-reject build now rejects forged packets in about 311 ns
 for every cipher (379 before). With `x86-vpclmul`, every case is 0.3–0.9%
 faster than with `x86-pclmul`; it was about 1% slower before the rework.
 
-On a Pixel 5a (Snapdragon 765G, big core at 2.4 GHz, Cortex-A76 class,
-pinned to CPU 7), with `arm64-pmull`. The first two rows predate the S-box
-with 32-entry exp tables; the third has it (`mkv_microbench` medians):
+On a Pixel 5a (Snapdragon 765G: a Cortex-A76 at 2.4 GHz on CPU 7 and
+Cortex-A55 cores on CPU 0 to 5), built with NDK r30 (Clang 21) at `fec0c70`,
+with `arm64-pmull`. Packet times are `mkv_microbench` medians on CPU 7;
+kernel cycles are `simpleperf` counts of `mkv_kernel_cycles`:
 
-| Cipher | Seal | Open | Kernel |
-|---|---|---|---|
-| `arm64-neon`, Clang 18 (NDK r27) | 9.07 µs | 9.06 µs | 211 cycles per block (`neon-wide`); a single block costs about 1,000 |
-| `arm64-neon`, GCC 16.2 (static glibc) | 8.66 µs | 8.65 µs | 200 cycles per block; a single block costs about 1,030 |
-| `arm64-neon`, Clang 18, current | 7.73 µs | 7.71 µs | 187 cycles per block; a single block costs 931. Cortex-A55: 512 and 1,239 |
-| `arm64-neon`, Clang 23 (static glibc) | | | 209 cycles per block |
-| `portable` | 1,102 µs | 1,096 µs | 12.0 µs per block before the bitsliced S-box below, 0.93 µs after |
+| Cipher | Seal, 1,400 B | Open, 1,400 B | Seal, 64 B | Cycles per block, A76 / A55 |
+|---|---|---|---|---|
+| `arm64-neon` | 7.89 µs | 7.88 µs | 1.00 µs | `neon-wide` 185 / 482, single block 835 / 938, PMULL 5.9 / 14.6 |
+| `portable` | 25.0 µs | 25.0 µs | 2.58 µs | |
+
+Two runs agreed within 0.1%. The same code built with NDK r27c (Clang 18)
+sealed 1,400 bytes about 2% faster on the A76 (7.77 µs, 18,513 cycles against
+18,940), with `neon-wide` at 181 cycles per block; on the A55 it was slower,
+497 cycles per block and 981 for a single block. Earlier `arm64-neon` results
+on the A76, before the S-box with 32-entry exp tables: 211 cycles per block
+and 9.07 µs per 1,400-byte seal with Clang 18, 200 and 8.66 µs with GCC 16.2
+(static glibc), and 209 cycles per block with Clang 23 (static glibc).
 
 On an Oppo Find X8 (MediaTek Dimensity 9400: one Cortex-X925 at 3.6 GHz,
 three Cortex-X4 and four Cortex-A720), Clang 18 (NDK r27), with
