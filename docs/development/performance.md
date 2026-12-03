@@ -317,7 +317,7 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | `tags_equal` compares 64-bit words instead of bytes, still with one OR of the differences and a value barrier | Per packet, two runs: `open_many` 16 B 338 to 318 and 337 to 321 cycles, 64 B 609 to 584 and 610 to 589; rejects of 256 and 1,400 bytes 3–4% fewer, other single packets within 2% | Zen 3+ (nanobench) |
 | `LanePacker::add` takes a run of counters and keeps the lane count in a local variable: with one call per block, the byte stores into the lane arrays made the compiler reload and store the count for every block | Per packet, two runs: `seal_many` 16 B 311 to 307 and 311 to 308 cycles, 64 B 578 to 567 twice; `open_many` 16 B 317 to 312 and 318 to 313, 64 B 584 to 558 and 583 to 560. Single packets, whose code did not change, moved by up to 3% with the code alignment | Zen 3+ (nanobench) |
 | One-byte lane counters: `fits_lanes` keeps every counter of a shared packet at most 2 × 64, so `LanePacker` stores bytes in an aligned array and `lanes_ctr` loads them as the low plane of word 3, the other three planes zero. The kernel built four planes from 32-bit counters with 128 byte stores and four loads that waited for them | `avx2_lanes_ctr32` 2,350 to 2,180 cycles per batch of 32 (`perf stat`; the single-nonce `avx2_wide_ctr32` takes 2,150). Cycles per packet, medians of five interleaved runs: `seal_many` 16 B 280 to 270, 64 B 538 to 515; `open_many` 16 B 282 to 279, 64 B 545 to 521. `x86-ssse3`, four runs: `seal_many` 16 B 648 to 640, 64 B 1,206 to 1,178; `open_many` 16 B 668 to 652, 64 B 1,243 to 1,188. Single packets, `ctr`, ECB and XTS have the same code and instruction counts; their cycles moved by −2% to +2% with its addresses. `wasm-simd128` under V8: within the noise of the runs | Zen 3+ (nanobench, `perf stat`) |
-| `Ghash::wasm_simd128`, a GHASH for SIMD128 builds (automatic until the phone measurements of open direction 1; now selected by the caller): `portable-mul`'s integer products of every fourth bit, on 16-bit pieces with `i32x4.dot_i16x8_s`, which V8 compiles to one PMADDWD on x86-64 (`i64x2.mul` takes eight instructions there, and `i64x2.extmul_low_i32x4_u` two unpacks and a PMULUDQ). A group of eight blocks has one 16-bit lane per block and its power of H, so each dot product also adds the products of two blocks. Three Karatsuba levels give 27 leaf products of 16-bit pieces, each 16 dot products of the four sets of bits, shifted down to bits 0, 4, 8 and 12 so that they stay positive and a sum of two products never carries out of a column. The leaves of H^8..H^1 are split into sets once per call, those of the data in the leaf loop. Runs of up to four blocks use `portable-mul`, final runs of five to seven a group padded with zero blocks, and the key holds H^1..H^8, with H^6 and H^8 as squares | GHASH per block against `portable-mul`, alternating runs: 1 to 4 blocks the same, 5 blocks 1.19×, 8 blocks 1.95×, 64 blocks (1 KiB) 2.3×, 4,096 blocks (64 KiB) 2.4× (17 against 41 ns in these runs). llvm-mca (`znver3`) on V8's code: about 460 cycles per group, 14 per leaf of 48 vector instructions with 16 PMADDWD. `mkv_microbench` medians of eight alternating runs: seal 1,400 B 9.24 to 7.19 µs, open 8.86 to 6.94 µs, reject 4.65 to 2.80 µs; 256 B 2.36 to 2.01, 1.98 to 1.66 and 1.80 to 1.45 µs; 64 B 7-9% less; GMAC 1,400 B 3.80 to 1.85 µs; 16-byte packets within the noise of the runs; key setup 1.30 to 1.47 µs for the four further powers. Wiping the 1,728 bytes of H's leaves from the stack after each call, as the cipher kernels wipe their wide keys, added 0–4% to most of these in six alternating runs (GMAC 256 B 526 to 561 ns), within runs that spread 15–30% | Zen 3+ (V8) |
+| `Ghash::wasm_simd128`, a GHASH for SIMD128 builds (automatic until the phone measurements under [open directions](#with-the-hardware-on-hand); now selected by the caller): `portable-mul`'s integer products of every fourth bit, on 16-bit pieces with `i32x4.dot_i16x8_s`, which V8 compiles to one PMADDWD on x86-64 (`i64x2.mul` takes eight instructions there, and `i64x2.extmul_low_i32x4_u` two unpacks and a PMULUDQ). A group of eight blocks has one 16-bit lane per block and its power of H, so each dot product also adds the products of two blocks. Three Karatsuba levels give 27 leaf products of 16-bit pieces, each 16 dot products of the four sets of bits, shifted down to bits 0, 4, 8 and 12 so that they stay positive and a sum of two products never carries out of a column. The leaves of H^8..H^1 are split into sets once per call, those of the data in the leaf loop. Runs of up to four blocks use `portable-mul`, final runs of five to seven a group padded with zero blocks, and the key holds H^1..H^8, with H^6 and H^8 as squares | GHASH per block against `portable-mul`, alternating runs: 1 to 4 blocks the same, 5 blocks 1.19×, 8 blocks 1.95×, 64 blocks (1 KiB) 2.3×, 4,096 blocks (64 KiB) 2.4× (17 against 41 ns in these runs). llvm-mca (`znver3`) on V8's code: about 460 cycles per group, 14 per leaf of 48 vector instructions with 16 PMADDWD. `mkv_microbench` medians of eight alternating runs: seal 1,400 B 9.24 to 7.19 µs, open 8.86 to 6.94 µs, reject 4.65 to 2.80 µs; 256 B 2.36 to 2.01, 1.98 to 1.66 and 1.80 to 1.45 µs; 64 B 7-9% less; GMAC 1,400 B 3.80 to 1.85 µs; 16-byte packets within the noise of the runs; key setup 1.30 to 1.47 µs for the four further powers. Wiping the 1,728 bytes of H's leaves from the stack after each call, as the cipher kernels wipe their wide keys, added 0–4% to most of these in six alternating runs (GMAC 256 B 526 to 561 ns), within runs that spread 15–30% | Zen 3+ (V8) |
 
 ## Tried and dropped
 
@@ -374,115 +374,83 @@ Gains are per 1,400-byte packet unless stated otherwise.
 | The lane batch's output as 32-byte stores of row pairs (`VPERM2I128` of two rows' vectors) instead of `VEXTRACTI128` and two 16-byte stores per vector | `avx2_lanes_ctr32` 2,195 to 2,183 cycles per batch, five runs | Zen 3+ (`perf stat`) | 16 fewer stores per batch save under one cycle per packet; not worth an Ops hook. Without the output transpose at all (wrong output), the batch took 2,125 |
 | Skipping the S-boxes of the three zero counter planes in the first round of the lane batch, whose outputs depend only on the key and could be stored with the wide keys | Upper bound, with the S-boxes left out (wrong output): 2,188 to 2,159 cycles per batch | Zen 3+ (`perf stat`) | About 2 cycles per 16-byte packet for three more wide-key words per key and a different first round for lanes |
 | `wasm-simd128` GHASH variants: the four sets of bits of the 27 data leaves stored per group (108 vector stores) instead of split in the leaf loop; the 27-leaf loop fully unrolled; a padded group from four blocks instead of five; H^5..H^8 by four multiplications instead of two and two squares | Stored sets: 2.0 to 2.2 times faster than `portable-mul` on long runs instead of 2.4, with 27 cycles per set of stores by llvm-mca. Unrolled, in a prototype: the same time per block. Four blocks: 0.93-0.94 times the speed of `portable-mul` as a padded group, 0.95-0.97 through `portable-mul` with H reversed per call. Key setup with four multiplications 17% slower than with `portable-mul` alone (1,497 to 1,751 ns), against 14% | Zen 3+ (V8) | Zen 3 stores one vector per cycle, and a padded group costs about as much as five `portable-mul` blocks |
+| Lowering the per-packet overhead of `seal_many` and `open_many` further | A 16-byte packet takes about 270 cycles in `seal_many` and 279 in `open_many`: the lane kernel about 137 for its two lanes, the nonce prefixes in byte planes about 14, GHASH with its input copy about 35–40, and about 60 spread over the checks, the lane packing, the handlers and the tag loop. Of the AVX2 lane batch's 2,180 cycles per 32 lanes, the input transpose takes about 35, the output transpose about 55, and the rest is the rounds, as in the single-nonce CTR batch (2,150 cycles) | Zen 3+ (`perf stat`) | The lane-specific attempts above save at most 2 cycles per packet each, and the benchmark's batches are full, so no lane has work to skip. Further gains need cheaper rounds, which every CTR batch would share |
+| Fewer register copies and spills in the NEON kernels | Clang 18's `sha3-wide` round loop has about 47 register copies and 50 stack loads and stores per round of 705 instructions. With EOR3, Clang's kernel takes 7–9% fewer cycles than GCC 16's on the X4 and A720; without it, GCC is 2% faster on the A76 | Find X8, Pixel 5a | Only hand-scheduled assembly is left, too costly to maintain for single-digit gains |
+| NEON plans per core type | The `arm64-neon` plan uses Cortex-A76 costs; on a Cortex-A55 the 3- and 4-block kernels gain nothing per block, so a 2-block run costs about 30% more there than two single blocks. The `arm64-neon-sha3` plan is a measured compromise for the X925, X4 and A720; the X925 alone would prefer the 16-block batch from 5 blocks on | Pixel 5a, Find X8 | Threads move between core types, so the plan cannot follow the core; the compromise stays |
+| XTS tweaks in SIMD registers, as the Linux XTS code multiplies a vector of tweaks by x^4 or x^8 with one carryless multiply (not built) | With `x86-avx2`, a 512- or 4,096-byte sector takes 3,490 and 22,500 cycles to encrypt and 3,600 and 23,800 to decrypt, about 88 cycles per block against 78 for ECB. The tweaks of a batch take about 5 cycles per block in two 64-bit general registers | Zen 3+ | It would save a few percent of a 4 KiB unit at most |
 
 ## Open directions
 
-In order of expected value:
+### With the hardware on hand
 
-1. **`wasm-simd128` GHASH on AArch64 and in other engines.** V8 compiles
-   `i32x4.dot_i16x8_s` to SMULL, SMULL2 and ADDP on AArch64, three
-   instructions for one PMADDWD. Against `portable-mul` in the same build
-   (`mkv_microbench --hash`, alternating runs):
-   - Headless Firefox 160 on Zen 3+ (three runs each): seal 1,400 B −24%,
-     reject 1,400 B −42%, GMAC 1,400 B −57%, seal 256 B −13%, GMAC 64 B
-     −12%, key setup +6%.
-   - Chrome on the Pixel 5a (four runs): seal 1,400 B −14%, reject −25%,
-     GMAC −29%, seal 256 B −10%, but GMAC 64 B +12%: the padded group of a
-     5-block hash costs about six `portable-mul` blocks there, against about
-     four under V8 on x86-64.
-   - Chrome on the Oppo Find X8 (three runs), slower at every size: seal
-     1,400 B +1.4%, 256 B +2.7%, 64 B (6 blocks) +9%, GMAC 1,400 B +4%,
-     64 B +24%; `portable-mul`'s scalar multiplications are relatively
-     faster on its cores.
-   - Firefox 160 for Android (four runs each, with the program in a Web
-     Worker, since Firefox stops a page script that blocks for about
-     35 s): on the Pixel 5a much as Chrome, seal 1,400 B −15%, reject −26%,
-     GMAC −31%, GMAC 64 B +13%; on the Oppo seal 1,400 B +51%, reject +69%,
-     GMAC 1,400 B +94%, 64 B +113%. Its CTR and ECB, whose code did not
-     change, took 2.9 times as long as in Chrome on the Oppo and longer than
-     on the Pixel, so the worker probably ran on the Cortex-A720 cores (not
-     checked), where the dot products cost far more than `portable-mul`.
+**`wasm-simd128` GHASH on AArch64 and in other engines.** V8 compiles
+`i32x4.dot_i16x8_s` to SMULL, SMULL2 and ADDP on AArch64, three
+instructions for one PMADDWD. Against `portable-mul` in the same build
+(`mkv_microbench --hash`, alternating runs):
+- Headless Firefox 160 on Zen 3+ (three runs each): seal 1,400 B −24%,
+  reject 1,400 B −42%, GMAC 1,400 B −57%, seal 256 B −13%, GMAC 64 B
+  −12%, key setup +6%.
+- Chrome on the Pixel 5a (four runs): seal 1,400 B −14%, reject −25%,
+  GMAC −29%, seal 256 B −10%, but GMAC 64 B +12%: the padded group of a
+  5-block hash costs about six `portable-mul` blocks there, against about
+  four under V8 on x86-64.
+- Chrome on the Oppo Find X8 (three runs), slower at every size: seal
+  1,400 B +1.4%, 256 B +2.7%, 64 B (6 blocks) +9%, GMAC 1,400 B +4%,
+  64 B +24%; `portable-mul`'s scalar multiplications are relatively
+  faster on its cores.
+- Firefox 160 for Android (four runs each, with the program in a Web
+  Worker, since Firefox stops a page script that blocks for about
+  35 s): on the Pixel 5a much as Chrome, seal 1,400 B −15%, reject −26%,
+  GMAC −31%, GMAC 64 B +13%; on the Oppo seal 1,400 B +51%, reject +69%,
+  GMAC 1,400 B +94%, 64 B +113%. Its CTR and ECB, whose code did not
+  change, took 2.9 times as long as in Chrome on the Oppo and longer than
+  on the Pixel, so the worker probably ran on the Cortex-A720 cores (not
+  checked), where the dot products cost far more than `portable-mul`.
 
-   Since phones are most of the web's traffic, `portable-mul` is the
-   automatic GHASH of WebAssembly builds again, and `wasm-simd128` runs only
-   when the caller selects it. The threshold stays at 5 blocks, since wasm
-   cannot tell the CPU apart. Ideas that could recover the Armv9 phones:
-   - a lowering cheaper on AArch64 (`i32x4.extmul_low_i16x8_s` and
-     `extmul_high` with the pair sums deferred, costlier on x86-64), or one
-     engine-independent choice by timing both at first use;
-   - fewer non-multiplications in the leaf loop, where 32 of the 48 vector
-     instructions per leaf are not multiplications. Operands shifted within
-     the positive 16-bit range (the sets of bits 0 to 2 in place, and
-     shifted copies of two sets of each operand) would leave only three of
-     the 16 products to shift after the masks, about four instructions
-     fewer per leaf (8%), for two more stored vectors of H per leaf.
-2. **WebAssembly in Safari.** The SIMD128 plan costs come from V8 on
-   x86-64. On the Pixel 5a the kernels cost about the same relative to a
-   single block, so the plan differs only for runs of exactly 7 blocks
-   (two 3-block kernels and a block, about 10% slower there than the
-   16-block batch). Safari (JavaScriptCore) needs a Mac or an iPhone.
-3. **The NEON plans across core types.** The `arm64-neon` plan uses
-   Cortex-A76 costs. On a Cortex-A55 the 3- and 4-block kernels gain
-   nothing per block, so a 2-block run costs about 30% more there than two
-   single blocks. The `arm64-neon-sha3` plan is a measured compromise for
-   the X925, X4 and A720 (see above); a wide core such as the X925 would
-   prefer the 16-block batch from 5 blocks on. Threads move between core
-   types, so any choice per core type needs a compromise.
-4. **Per-packet overhead of `seal_many` and `open_many`.** A 16-byte packet
-   takes about 270 cycles in `seal_many` and 279 in `open_many` on Zen 3+:
-   the lane kernel about 137 for its two lanes, the nonce prefixes in byte
-   planes about 14, GHASH with its input copy about 35–40, and the rest,
-   about 60, is spread over the checks, the lane packing, the handlers and
-   the tag loop, where the attempts above found nothing larger than a few
-   cycles. Of the AVX2 lane batch's 2,180 cycles per 32 lanes, the input
-   transpose takes about 35, the output transpose about 55, and the rest
-   is the rounds, as in the single-nonce CTR batch (2,150 cycles with
-   its output transpose). Every lane runs the same rounds, and the
-   benchmark's batches are full (two lanes per 16-byte packet, five per
-   64-byte one), so no lane has less work to skip. The lane-specific
-   attempts above save at most 2 cycles per packet each; further gains
-   need cheaper rounds, which every CTR batch would share.
-5. **AVX-512 VBMI on 256-bit registers** for Ice Lake and Tiger Lake, which
-   now use AVX2 to avoid their 512-bit clock penalty, and probably Zen 4: a
-   32-lane kernel with 256-bit VPERMI2B (4 permutes per S-box instead of
-   AVX2's 19 micro-ops) and VPTERNLOGD for the three-way XORs. Needs that
-   hardware to measure; SDE and llvm-mca can check and estimate it.
-6. **Check the automatic VBMI choice on Zen 4.** VBMI is now selected
-   automatically except on the Intel CPUs that Linux excludes for
-   downclocking. Zen 4 runs 512-bit instructions as two 256-bit halves, so
-   whether it beats AVX2 prefix there is unmeasured.
-7. **Measure GHASH's share** of a VBMI packet on the runner. On Zen 3+,
-   `vpclmul` now takes about 400 of the 9,000 cycles of an AVX2 packet, and
-   the VBMI cipher is 1.8 times faster than AVX2, so GHASH is likely under
-   10% of a VBMI packet. Stitching can at best hide that share.
-8. **A 512-bit VPCLMULQDQ GHASH** with 16 blocks per reduction would need
-   16 stored powers (256 more bytes of key context) and AVX-512. A packet
-   has only 88 blocks, so measure step 7 first.
-9. **Stitch GHASH into the VBMI kernel**, only if step 7 shows a large share.
-   The Skylake result above came from the AVX2 kernel, where GHASH's share
-   is smaller, so measure again rather than rely on it.
-10. **Copy-free VBMI S-box** on real Ice Lake hardware, where the model
-   predicts a gain.
-11. **Register copies and spills on NEON.** With the current S-box, Clang
-   18's `sha3-wide` round loop still has about 47 register copies and 50
-   stack loads and stores per round of 705 instructions. With EOR3,
-   Clang's kernel takes 7–9% fewer cycles than GCC 16's on the X4 and A720;
-   without it, GCC is 2% faster on the A76. Hand-scheduled assembly is the
-   remaining option.
-12. **SVE2.** The Find X8 has SVE2, but its vector length is probably 128
-   bits (not readable from the shell), the same as NEON. SVE2's TBL with
-   two registers and BCAX add nothing over the NEON forms used here, so
-   SVE2 only helps on cores with longer vectors, such as Neoverse V1 (256
-   bits), which needs that hardware.
-13. **XTS: tweaks in SIMD registers.** `mkv_microbench` times XTS per
-   512- and 4,096-byte sector, the data units of disk encryption: with
-   `x86-avx2` on Zen 3+, 3,490 and 22,500 cycles to encrypt and 3,600 and
-   23,800 to decrypt, about 88 cycles per block against 78 for ECB. The
-   tweaks of a batch are generated in two 64-bit general registers, about
-   5 cycles per block; the Linux XTS code multiplies a whole vector of
-   tweaks by x^4 or x^8 with one carryless multiply. Not tried: it would
-   save a few percent of a 4 KiB unit at most.
-14. **AVX-512 VBMI for 512-byte sectors.** A sector of 32 blocks fills half
-   of the 64-block VBMI batch; `encrypt_units` fills whole batches for
-   requests of two sectors or more, but single-sector calls do not. Needs
-   AVX-512 hardware to measure, like step 5.
+Since phones are most of the web's traffic, `portable-mul` is the
+automatic GHASH of WebAssembly builds again, and `wasm-simd128` runs only
+when the caller selects it. The threshold stays at 5 blocks, since wasm
+cannot tell the CPU apart. Ideas that could recover the Armv9 phones:
+- a lowering cheaper on AArch64 (`i32x4.extmul_low_i16x8_s` and
+  `extmul_high` with the pair sums deferred, costlier on x86-64), or one
+  engine-independent choice by timing both at first use;
+- fewer non-multiplications in the leaf loop, where 32 of the 48 vector
+  instructions per leaf are not multiplications. Operands shifted within
+  the positive 16-bit range (the sets of bits 0 to 2 in place, and
+  shifted copies of two sets of each operand) would leave only three of
+  the 16 products to shift after the masks, about four instructions
+  fewer per leaf (8%), for two more stored vectors of H per leaf.
+
+### Needing other hardware
+
+- **AVX-512.** Measure on Ice Lake, Tiger Lake or Zen 4. GitHub's runners
+  sometimes have AVX-512, but their timings are noisy.
+  - VBMI on 256-bit registers for Ice Lake and Tiger Lake, which now use
+    AVX2 to avoid their 512-bit clock penalty, and probably Zen 4: a
+    32-lane kernel with 256-bit VPERMI2B (4 permutes per S-box instead of
+    AVX2's 19 micro-ops) and VPTERNLOGD for the three-way XORs. SDE and
+    llvm-mca can check and estimate it before then.
+  - The automatic VBMI choice on Zen 4. VBMI is selected automatically
+    except on the Intel CPUs that Linux excludes for downclocking. Zen 4
+    runs 512-bit instructions as two 256-bit halves, so whether it beats
+    AVX2 prefix there is unmeasured.
+  - GHASH's share of a VBMI packet. On Zen 3+, `vpclmul` takes about 400
+    of the 9,000 cycles of an AVX2 packet, and the VBMI cipher is 1.8 times
+    faster than AVX2, so GHASH is likely under 10% of a VBMI packet. Only if
+    the share is large: a 512-bit VPCLMULQDQ GHASH with 16 blocks per
+    reduction (16 stored powers, 256 more bytes of key context; a packet has
+    only 88 blocks), or GHASH stitched into the VBMI kernel (the Skylake
+    result above came from the AVX2 kernel, where GHASH's share is smaller).
+  - The copy-free VBMI S-box on Ice Lake, where the model predicts a gain.
+  - VBMI for 512-byte sectors. A sector of 32 blocks fills half of the
+    64-block VBMI batch; `encrypt_units` fills whole batches for requests
+    of two sectors or more, but single-sector calls do not.
+- **Safari.** The SIMD128 plan costs come from V8 on x86-64. On the Pixel
+  5a the kernels cost about the same relative to a single block, so the
+  plan differs only for runs of exactly 7 blocks (two 3-block kernels and a
+  block, about 10% slower there than the 16-block batch). Safari
+  (JavaScriptCore) needs a Mac or an iPhone.
+- **SVE2 with vectors longer than 128 bits**, such as Neoverse V1 (256
+  bits). The Find X8 has SVE2, but its vector length is probably 128 bits
+  (not readable from the shell), the same as NEON. SVE2's TBL with two
+  registers and BCAX add nothing over the NEON forms used here.
